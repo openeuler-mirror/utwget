@@ -240,6 +240,10 @@ fn ftps_explicit_domain_name_download() {
                 "PBSZ 0" => tls.send("200 PBSZ=0\r\n").unwrap(),
                 "PBSZ 0" => tls.send("200 PBSZ=0\r\n").unwrap(),
                 "PROT P" => tls.send("200 PROT P\r\n").unwrap(),
+                // P1-10: the client offers EPSV before PASV; the fixture has
+                // no EPSV data path, so decline and let the client fall back
+                // to PASV (the client's enter_passive does this on 5xx).
+                "EPSV" => tls.send("502 EPSV not implemented\r\n").unwrap(),
                 "TYPE I" | "TYPE A" => tls.send("200 type set\r\n").unwrap(),
                 "PASV" => {
                     let l = TcpListener::bind("127.0.0.1:0").unwrap();

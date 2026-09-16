@@ -109,7 +109,7 @@ fn test_parsed_url_with_credentials() {
     use ut_core::ParsedUrl;
     let url = ParsedUrl::parse("https://user:pass@example.com/secret").unwrap();
     assert_eq!(url.user.as_deref(), Some("user"));
-    assert_eq!(url.password.as_deref(), Some("pass"));
+    assert_eq!(url.password.as_ref().map(|p| p.as_str()), Some("pass"));
 }
 
 #[test]
@@ -426,17 +426,17 @@ fn test_parent_filter_allows_child_paths() {
 fn test_hsts_store_basic() {
     use ut_core::HstsStore;
     let mut store = HstsStore::new();
-    store.add("example.com", true, 31536000);
+    store.add("example.com", 443, true, 31536000);
     assert_eq!(store.len(), 1);
-    assert!(store.lookup("example.com").is_some());
+    assert!(store.lookup("example.com", 443).is_some());
 }
 
 #[test]
 fn test_hsts_should_upgrade_http_to_https() {
     use ut_core::{HstsStore, Scheme};
     let mut store = HstsStore::new();
-    store.add("secure.example.com", true, 31536000);
-    let upgraded = store.should_upgrade("secure.example.com", Scheme::Http);
+    store.add("secure.example.com", 443, true, 31536000);
+    let upgraded = store.should_upgrade("secure.example.com", 443, Scheme::Http);
     assert_eq!(upgraded, Scheme::Https);
 }
 
@@ -444,7 +444,7 @@ fn test_hsts_should_upgrade_http_to_https() {
 fn test_hsts_should_not_upgrade_if_not_in_store() {
     use ut_core::{HstsStore, Scheme};
     let store = HstsStore::new();
-    let scheme = store.should_upgrade("unknown.com", Scheme::Http);
+    let scheme = store.should_upgrade("unknown.com", 443, Scheme::Http);
     assert_eq!(scheme, Scheme::Http);
 }
 
@@ -452,9 +452,9 @@ fn test_hsts_should_not_upgrade_if_not_in_store() {
 fn test_hsts_max_age_zero_removes() {
     use ut_core::HstsStore;
     let mut store = HstsStore::new();
-    store.add("example.com", true, 31536000);
+    store.add("example.com", 443, true, 31536000);
     assert_eq!(store.len(), 1);
-    store.add("example.com", true, 0);
+    store.add("example.com", 443, true, 0);
     assert_eq!(store.len(), 0);
 }
 
@@ -462,8 +462,8 @@ fn test_hsts_max_age_zero_removes() {
 fn test_hsts_include_subdomains() {
     use ut_core::HstsStore;
     let mut store = HstsStore::new();
-    store.add("example.com", true, 31536000);
-    assert!(store.lookup("sub.example.com").is_some());
+    store.add("example.com", 443, true, 31536000);
+    assert!(store.lookup("sub.example.com", 443).is_some());
 }
 
 #[test]
@@ -472,11 +472,11 @@ fn test_hsts_save_and_load() {
     use std::path::PathBuf;
     let path = PathBuf::from("/tmp/wget_test_hsts.json");
     let mut store = HstsStore::new();
-    store.add("example.com", true, 31536000);
+    store.add("example.com", 443, true, 31536000);
     store.save_to_file(&path).unwrap();
     let mut loaded = HstsStore::new();
     loaded.load_from_file(&path).unwrap();
-    assert!(loaded.lookup("example.com").is_some());
+    assert!(loaded.lookup("example.com", 443).is_some());
     let _ = std::fs::remove_file(&path);
 }
 
