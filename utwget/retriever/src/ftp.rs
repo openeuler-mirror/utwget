@@ -145,9 +145,13 @@ impl Retriever {
         let user = url.user.clone()
             .or(self.config.ftp.user.clone())
             .unwrap_or_else(|| "anonymous".to_string());
-        let password = url.password.clone()
-            .or(self.config.ftp.password.clone())
-            .unwrap_or_else(|| "-wget@".to_string());
+        let password: String = url
+            .password
+            .as_ref()
+            .map(|p| p.as_str())
+            .or(self.config.ftp.password.as_deref())
+            .unwrap_or("-wget@")
+            .to_string();
 
         // Determine if we should use FTPS
         let use_ftps = url.scheme == Scheme::Ftps || self.config.ftp.ftps_implicit;
@@ -510,9 +514,13 @@ impl Retriever {
         let user = url.user.clone()
             .or(self.config.ftp.user.clone())
             .unwrap_or_else(|| "anonymous".to_string());
-        let password = url.password.clone()
-            .or(self.config.ftp.password.clone())
-            .unwrap_or_else(|| "-wget@".to_string());
+        let password: String = url
+            .password
+            .as_ref()
+            .map(|p| p.as_str())
+            .or(self.config.ftp.password.as_deref())
+            .unwrap_or("-wget@")
+            .to_string();
 
         let use_ftps = url.scheme == Scheme::Ftps || self.config.ftp.ftps_implicit;
         let port = if url.scheme == Scheme::Ftps && url.port == 21 {
