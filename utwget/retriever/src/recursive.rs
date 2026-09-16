@@ -504,8 +504,12 @@ impl RecursiveRetriever {
         // only exits when the queue is empty AND active_count == 0, preventing
         // the race where a worker exits while another is about to push new URLs.
         let active_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        // Spawn workers, DEGRADING gracefully when the thread limit is hit
+        // (arch 4.2): the previous .expect() aborted the entire crawl on
+        // ResourceUnavailable (ulimit), even though one successful worker
+        // is strictly better than none.
         let worker_handles: Vec<_> = (0..num_workers)
-            .map(|worker_id| {
+            .filter_map(|worker_id| {
                 let queue = queue.clone();
                 let error_flag = error_flag.clone();
                 let any_downloaded = any_downloaded.clone();
@@ -721,7 +725,14 @@ impl RecursiveRetriever {
                             // workers don't exit early.
                         }
                     })
-                    .expect("failed to spawn worker thread")
+                    .map_err(|e| {
+                        warn!(
+                            "failed to spawn worker thread {} ({}); continuing with fewer workers",
+                            worker_id, e
+                        );
+                        e
+                    })
+                    .ok()
             })
             .collect();
 
