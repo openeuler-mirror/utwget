@@ -610,3 +610,60 @@ pub(crate) fn base64_encode(input: &str) -> String {
     use base64::Engine;
     base64::engine::general_purpose::STANDARD.encode(input.as_bytes())
 }
+
+/// Open (create/truncate-or-append) an output file WITHOUT following a
+/// symlink at the final path component (arch M1).
+///
+/// A local attacker who can pre-create a symlink at the computed output
+/// path (recursive downloads create predictable directory trees) would
+/// otherwise have every downloaded byte written through the link to an
+/// arbitrary target; `-c` even sizes the resume offset from the link
+/// target. On `ELOOP` (final component is a symlink) we fail CLOSED with
+/// a clear error rather than silently writing to a different name, which
+/// would break `-O` semantics.
+#[cfg(unix)]
+pub(crate) fn open_output_file(
+    path: &Path,
+    truncate: bool,
+    append: bool,
+) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(truncate)
+        .append(append)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+}
+
+/// Non-unix fallback: no O_NOFOLLOW available.
+#[cfg(not(unix))]
+pub(crate) fn open_output_file(
+    path: &Path,
+    truncate: bool,
+    append: bool,
+) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(truncate)
+        .append(append)
+        .open(path)
+}
+
+/// Enrich the raw io::Error from [`open_output_file`] with the security
+/// rationale when the path turned out to be a symlink (ELOOP / O_NOFOLLOW).
+pub(crate) fn map_nofollow_error(err: std::io::Error, path: &Path) -> std::io::Error {
+    #[cfg(unix)]
+    if err.raw_os_error() == Some(libc::ELOOP) {
+        return std::io::Error::new(
+            err.kind(),
+            format!(
+                "refusing to write through symlink {} (O_NOFOLLOW); remove the symlink or use --unlink",
+                path.display()
+            ),
+        );
+    }
+    err
+}
