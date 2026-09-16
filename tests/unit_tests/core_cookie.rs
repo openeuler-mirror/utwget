@@ -523,3 +523,22 @@ fn max_age_negative_expires_immediately() {
     assert!(jar.match_request("example.com", "/", Scheme::Http).is_empty(),
         "negative Max-Age cookie must be immediately expired and not matched");
 }
+
+#[test]
+fn test_cookie_jar_entry_cap() {
+    // A hostile server can send unbounded unique Set-Cookie headers; the
+    // jar must cap total entries (expired-first, then oldest eviction).
+    let mut jar = CookieJar::new();
+    for i in 0..3100 {
+        jar.parse_set_cookie(
+            &format!("n{}=v{}", i, i),
+            "example.com",
+            "/",
+        );
+    }
+    assert!(
+        jar.len() <= 3000,
+        "jar grew to {} entries (cap is 3000)",
+        jar.len()
+    );
+}
