@@ -4,7 +4,7 @@
 //! sanitization, size parsing, timestamp formatting, and rate limiting.
 
 use crate::types::{CaseRestriction, RestrictOs};
-use std::time::{Duration, Instant};
+
 
 /// Creates a safe filename by replacing unsafe characters.
 ///
@@ -198,72 +198,4 @@ pub fn parse_size_string(s: &str) -> Option<u64> {
     };
 
     num_str.trim().parse::<f64>().ok().map(|n| (n * multiplier as f64) as u64)
-}
-
-/// Token bucket rate limiter for download speed control.
-///
-/// Implements a token bucket algorithm to limit the rate of data transfer.
-pub struct RateLimiter {
-    /// Maximum bytes per second.
-    bytes_per_second: u64,
-    /// Current tokens in the bucket.
-    bucket: u64,
-    /// Maximum bucket capacity.
-    max_bucket: u64,
-    /// Time of last token refill.
-    last_refill: Instant,
-}
-
-impl RateLimiter {
-    /// Creates a new rate limiter.
-    ///
-    /// # Arguments
-    ///
-    /// * `bytes_per_second` - Maximum transfer rate in bytes per second.
-    ///   A value of 0 disables rate limiting.
-    ///
-    /// # Returns
-    ///
-    /// A new `RateLimiter` instance with a full bucket.
-    pub fn new(bytes_per_second: u64) -> Self {
-        RateLimiter {
-            bytes_per_second,
-            bucket: bytes_per_second,
-            max_bucket: bytes_per_second,
-            last_refill: Instant::now(),
-        }
-    }
-
-    /// Waits until the requested bytes can be transferred.
-    ///
-    /// This method will block until enough tokens are available in the bucket.
-    /// If rate limiting is disabled (bytes_per_second = 0), returns immediately.
-    ///
-    /// # Arguments
-    ///
-    /// * `bytes` - Number of bytes to transfer.
-    pub fn limit(&mut self, bytes: usize) {
-        if self.bytes_per_second == 0 {
-            return;
-        }
-
-        self.refill();
-
-        while self.bucket < bytes as u64 {
-            std::thread::sleep(Duration::from_millis(10));
-            self.refill();
-        }
-
-        self.bucket = self.bucket.saturating_sub(bytes as u64);
-    }
-
-    /// Refills the token bucket based on elapsed time.
-    fn refill(&mut self) {
-        let now = Instant::now();
-        let elapsed = now.duration_since(self.last_refill);
-        self.last_refill = now;
-
-        let refill_amount = (elapsed.as_secs_f64() * self.bytes_per_second as f64) as u64;
-        self.bucket = (self.bucket + refill_amount).min(self.max_bucket);
-    }
 }
