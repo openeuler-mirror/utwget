@@ -47,23 +47,36 @@ pub struct UrlPosition {
 ///
 /// Includes all standard HTML elements that can contain URLs.
 fn default_follow_tags() -> Vec<String> {
+    // Mirrors wget's known_tags table (html-url.c:96-124) — every tag with
+    // a URL attribute in URL_ATTR_MAP must appear here or it is filtered
+    // out before harvesting.
     vec![
         "a".into(),
+        "applet".into(),
         "area".into(),
-        "link".into(),
-        "img".into(),
-        "script".into(),
-        "iframe".into(),
-        "frame".into(),
+        "audio".into(),
+        "base".into(),
+        "bgsound".into(),
+        "body".into(),
         "embed".into(),
+        "fig".into(),
+        "form".into(),
+        "frame".into(),
+        "iframe".into(),
+        "img".into(),
+        "input".into(),
+        "layer".into(),
+        "link".into(),
+        "meta".into(),
         "object".into(),
+        "overlay".into(),
+        "script".into(),
         "source".into(),
+        "table".into(),
+        "td".into(),
+        "th".into(),
         "track".into(),
         "video".into(),
-        "body".into(),
-        "applet".into(),
-        "meta".into(),
-        "base".into(),
     ]
 }
 
