@@ -331,3 +331,35 @@ pub(super) fn load_crls_from_file(path: &std::path::Path) -> Result<Vec<rustls::
         Ok(vec![rustls::pki_types::CertificateRevocationListDer::from(data)])
     }
 }
+
+#[cfg(test)]
+mod cipher_parse_tests {
+    // Inline coverage for --ciphers parsing (arch 4.4: net crate had zero
+    // tests; rustls_impl's 1,395 lines were only exercised end-to-end).
+    use super::parse_cipher_list;
+
+    #[test]
+    fn empty_or_missing_list_yields_no_suites() {
+        assert!(parse_cipher_list("").is_empty());
+    }
+
+    #[test]
+    fn iana_names_resolve_to_suites() {
+        let suites = parse_cipher_list("TLS_AES_128_GCM_SHA256");
+        assert_eq!(suites.len(), 1);
+        let suites = parse_cipher_list("TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256");
+        assert_eq!(suites.len(), 2);
+    }
+
+    #[test]
+    fn unknown_names_are_skipped_without_killing_the_rest() {
+        let suites = parse_cipher_list("NOT_A_REAL_SUITE,TLS_AES_128_GCM_SHA256");
+        assert_eq!(suites.len(), 1);
+    }
+
+    #[test]
+    fn whitespace_and_empty_items_are_tolerated() {
+        let suites = parse_cipher_list(" TLS_AES_128_GCM_SHA256 , , ");
+        assert_eq!(suites.len(), 1);
+    }
+}
