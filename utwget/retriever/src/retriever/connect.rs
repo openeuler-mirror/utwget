@@ -170,8 +170,12 @@ impl Retriever {
                     let mut pfd = libc::pollfd { fd, events: libc::POLLOUT, revents: 0 };
                     // is_some() 已检查过；用 if let 让编译器知道 timeout 在该分支内非 None，
                     // 避免 unwrap 残留。
+                    // u128 毫秒数必须 clamp 到 c_int 正域：无界截断会把极大
+                    // 的 --connect-timeout（如 u64::MAX ms）变成负数，而
+                    // poll() 的负超时语义是"永久阻塞"（arch 4.3）。
+                    // 与 net/src/transport.rs 的 clamp 写法一致。
                     let timeout_ms = if let Some(t) = timeout {
-                        t.as_millis() as libc::c_int
+                        t.as_millis().min(libc::c_int::MAX as u128) as libc::c_int
                     } else {
                         unreachable!("timeout.is_some() guarded above")
                     };
