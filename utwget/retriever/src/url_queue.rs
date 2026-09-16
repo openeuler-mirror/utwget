@@ -3,11 +3,16 @@
 //! This module provides a breadth-first queue for URLs to be downloaded
 //! during recursive retrieval. It tracks visited URLs to prevent duplicates
 //! and enforces maximum depth limits.
+//!
+//! There is deliberately NO queue-size cap (GNU wget parity — the previous
+//! 10,000-entry hard cap silently dropped everything past the limit on
+//! large sites). Memory note: each queued entry costs ~200-400 bytes and
+//! the `blacklist` set grows unbounded regardless, so a hostile page with
+//! millions of unique links can consume memory in both utwget and wget
+//! alike; users who need a bound should use `--quota` (byte limit) or
+//! `--level` (depth limit).
 
 use std::collections::{HashSet, VecDeque};
-
-/// Maximum number of URLs in the queue to prevent memory exhaustion from malicious pages.
-const MAX_QUEUE_SIZE: usize = 10_000;
 
 /// Entry in the URL queue representing a URL to be downloaded.
 #[derive(Debug, Clone)]
@@ -82,8 +87,6 @@ pub struct UrlQueue {
     blacklist: HashSet<String>,
     /// Maximum recursion depth, if configured.
     max_depth: Option<u32>,
-    /// Whether the queue-cap warning has been emitted (emit once).
-    cap_warned: bool,
 }
 
 impl UrlQueue {
@@ -101,7 +104,6 @@ impl UrlQueue {
             queue: VecDeque::new(),
             blacklist: HashSet::new(),
             max_depth,
-            cap_warned: false,
         }
     }
 
@@ -122,21 +124,6 @@ impl UrlQueue {
             if entry.depth > md && !requisite_overstep {
                 return;
             }
-        }
-        if self.queue.len() >= MAX_QUEUE_SIZE {
-            // wget has no queue cap; ours is a memory guard against
-            // hostile pages. It previously dropped URLs SILENTLY — a large
-            // site quietly lost everything past 10k entries. Surface the
-            // truncation loudly (once per queue, not per drop).
-            if !self.cap_warned {
-                log::warn!(
-                    "URL queue reached its {}-entry cap; further URLs will be silently dropped \
-                     (memory guard, no wget equivalent)",
-                    MAX_QUEUE_SIZE
-                );
-                self.cap_warned = true;
-            }
-            return;
         }
         let normalized = normalize(&entry.url);
         if self.blacklist.contains(&normalized) {
