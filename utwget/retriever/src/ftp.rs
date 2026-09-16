@@ -149,7 +149,7 @@ impl Retriever {
             .password
             .as_ref()
             .map(|p| p.as_str())
-            .or(self.config.ftp.password.as_deref())
+            .or(self.config.ftp.password.as_deref().map(|p| p.as_str()))
             .unwrap_or("-wget@")
             .to_string();
 
@@ -508,7 +508,7 @@ impl Retriever {
             .password
             .as_ref()
             .map(|p| p.as_str())
-            .or(self.config.ftp.password.as_deref())
+            .or(self.config.ftp.password.as_deref().map(|p| p.as_str()))
             .unwrap_or("-wget@")
             .to_string();
 

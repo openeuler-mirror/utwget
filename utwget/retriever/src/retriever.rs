@@ -1676,7 +1676,12 @@ impl Retriever {
             // Use URL-embedded credentials as fallback for --proxy-user/--proxy-password
             let proxy_user = self.config.proxy.proxy_user.as_deref()
                 .or(proxy.user.as_deref());
-            let proxy_pass = self.config.proxy.proxy_password.as_deref()
+            let proxy_pass = self
+                .config
+                .proxy
+                .proxy_password
+                .as_deref()
+                .map(|p| p.as_str())
                 .or(proxy.password.as_deref());
             debug!("connecting via proxy {}:{}", proxy_host, proxy_port);
 
@@ -2131,7 +2136,7 @@ impl Retriever {
             return Some(ut_core::types::Credentials::new(u.clone(), p.as_str()));
         }
         if let (Some(ref u), Some(ref p)) = (&self.config.http.user, &self.config.http.password) {
-            return Some(ut_core::types::Credentials::new(u.clone(), p.clone()));
+            return Some(ut_core::types::Credentials::new(u.clone(), p.as_str()));
         }
         self.netrc.lookup(&url.host)
     }

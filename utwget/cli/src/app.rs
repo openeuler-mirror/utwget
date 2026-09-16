@@ -1065,13 +1065,13 @@ fn inherit_metalink_options(config: &ut_core::Config) -> Vec<String> {
         push!("--http-user", u);
     }
     if let Some(ref p) = config.http.password {
-        push!("--http-password", p);
+        push!("--http-password", p.as_str());
     }
     if let Some(ref u) = config.ftp.user {
         push!("--ftp-user", u);
     }
     if let Some(ref p) = config.ftp.password {
-        push!("--ftp-password", p);
+        push!("--ftp-password", p.as_str());
     }
     if config.auth_without_challenge {
         args.push("--auth-no-challenge".into());
@@ -1511,14 +1511,20 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
     }
 
     config.http.user = args.http_user.clone().or(args.user.clone()).or(config.http.user.take());
-    config.http.password = args.http_password.clone().or(args.password.clone()).or(config.http.password.take());
+    let http_password = args
+        .http_password
+        .clone()
+        .or(args.password.clone())
+        .or_else(|| config.http.password.take().map(|p| p.as_str().to_string()))
+        .map(zeroize::Zeroizing::new);
+    config.http.password = http_password;
 
     // Handle --ask-password: prompt for password interactively
     if args.ask_password && config.http.password.is_none() {
         if let Some(ref user) = config.http.user {
-            config.http.password = prompt_password(&format!("Password for {}: ", user));
+            config.http.password = prompt_password(&format!("Password for {}: ", user)).map(zeroize::Zeroizing::new);
         } else {
-            config.http.password = prompt_password("Password: ");
+            config.http.password = prompt_password("Password: ").map(zeroize::Zeroizing::new);
         }
     }
 
@@ -1533,7 +1539,7 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
                 Some(ref user) => format!("Password for {}: ", user),
                 None => "Password: ".to_string(),
             };
-            config.http.password = run_askpass(&program, &prompt);
+            config.http.password = run_askpass(&program, &prompt).map(zeroize::Zeroizing::new);
         }
     }
 
@@ -1647,7 +1653,13 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
     }
 
     config.ftp.user = args.ftp_user.clone().or(args.user.clone()).or(config.ftp.user.take());
-    config.ftp.password = args.ftp_password.clone().or(args.password.clone()).or(config.ftp.password.take());
+    let ftp_password = args
+        .ftp_password
+        .clone()
+        .or(args.password.clone())
+        .or_else(|| config.ftp.password.take().map(|p| p.as_str().to_string()))
+        .map(zeroize::Zeroizing::new);
+    config.ftp.password = ftp_password;
 
     if args.no_passive_ftp {
         config.ftp.passive = false;
@@ -1880,7 +1892,7 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
         config.proxy.proxy_user = args.proxy_user.clone();
     }
     if args.proxy_password.is_some() {
-        config.proxy.proxy_password = args.proxy_password.clone();
+        config.proxy.proxy_password = args.proxy_password.clone().map(zeroize::Zeroizing::new);
     }
 
     // Read the no_proxy environment variable (comma-separated list of hosts

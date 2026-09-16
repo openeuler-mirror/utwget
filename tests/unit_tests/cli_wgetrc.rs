@@ -435,7 +435,7 @@ fn test_apply_http_user_password() {
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
     assert_eq!(config.http.user, Some("testuser".to_string()));
-    assert_eq!(config.http.password, Some("testpass".to_string()));
+    assert_eq!(config.http.password.as_ref().map(|p| p.as_str()), Some("testpass"));
 }
 
 #[test]
@@ -448,7 +448,7 @@ fn test_apply_ftp_user_password() {
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
     assert_eq!(config.ftp.user, Some("ftpuser".to_string()));
-    assert_eq!(config.ftp.password, Some("ftppass".to_string()));
+    assert_eq!(config.ftp.password.as_ref().map(|p| p.as_str()), Some("ftppass"));
 }
 
 #[test]
@@ -812,7 +812,7 @@ max_redirect = 20
     assert!(config.verbose >= 1);
     assert_eq!(config.http.user_agent, Some("Mozilla/5.0 (compatible; MyDownloader/1.0)".to_string()));
     assert_eq!(config.http.user, Some("myuser".to_string()));
-    assert_eq!(config.http.password, Some("mypassword".to_string()));
+    assert_eq!(config.http.password.as_ref().map(|p| p.as_str()), Some("mypassword"));
     assert!(config.proxy.use_proxy);
     assert_eq!(config.proxy.http_proxy, Some("http://proxy.example.com:8080".to_string()));
     assert!(!config.recursive.enabled);

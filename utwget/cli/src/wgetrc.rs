@@ -314,19 +314,19 @@ impl WgetrcParser {
                 config.http.user = Some(value.to_string());
             }
             "http_password" | "http-password" => {
-                config.http.password = Some(value.to_string());
+                config.http.password = Some(zeroize::Zeroizing::new(value.to_string()));
             }
             "ftp_user" | "ftp-user" => {
                 config.ftp.user = Some(value.to_string());
             }
             "ftp_password" | "ftp-password" => {
-                config.ftp.password = Some(value.to_string());
+                config.ftp.password = Some(zeroize::Zeroizing::new(value.to_string()));
             }
             "proxy_user" | "proxy-user" => {
                 config.proxy.proxy_user = Some(value.to_string());
             }
             "proxy_password" | "proxy-password" => {
-                config.proxy.proxy_password = Some(value.to_string());
+                config.proxy.proxy_password = Some(zeroize::Zeroizing::new(value.to_string()));
             }
             "http_proxy" | "http-proxy" => {
                 config.proxy.http_proxy = Some(value.to_string());
@@ -537,8 +537,8 @@ impl WgetrcParser {
             }
             "password" => {
                 // Sets both HTTP and FTP password (GNU wget init.c:274)
-                config.http.password = Some(value.to_string());
-                config.ftp.password = Some(value.to_string());
+                config.http.password = Some(zeroize::Zeroizing::new(value.to_string()));
+                config.ftp.password = Some(zeroize::Zeroizing::new(value.to_string()));
             }
             "backups" => {
                 let n: u32 = value.parse().map_err(|_| ConfigError::InvalidValue {
