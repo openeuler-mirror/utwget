@@ -572,7 +572,10 @@ impl CookieJar {
     /// # Ok::<(), std::io::Error>(())
     /// ```
     pub fn load_from_reader<R: Read>(&mut self, reader: R) -> std::io::Result<()> {
-        let buf = BufReader::new(reader);
+        // Size cap (arch L3): bound how much of the reader is consumed so a
+        // multi-gigabyte cookie file cannot balloon memory.
+        const MAX_COOKIE_FILE_BYTES: u64 = 64 * 1024 * 1024;
+        let buf = BufReader::new(reader.take(MAX_COOKIE_FILE_BYTES));
         for line_result in buf.lines() {
             let line = line_result?;
             let line = line.trim();

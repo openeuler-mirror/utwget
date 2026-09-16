@@ -242,10 +242,11 @@ impl HstsStore {
         // (matches GNU wget hsts.c:344-361 hsts_file_access_valid). A
         // world-writable file can be tampered with by any user, which could
         // inject false HSTS entries or delete legitimate ones.
+        // Hoisted out of the unix block: the size cap below needs it too.
+        let metadata = file.metadata().map_err(|e| WgetError::Other(e.to_string()))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
-            let metadata = file.metadata().map_err(|e| WgetError::Other(e.to_string()))?;
             let mode = metadata.mode();
             if mode & 0o002 != 0 {
                 return Err(WgetError::Other(format!(
@@ -255,7 +256,17 @@ impl HstsStore {
             }
         }
 
-        // 从同一 fd 读取，消除 TOCTOU 窗口
+        // 从同一 fd 读取，消除 TOCTOU 窗口。
+        // 大小上限（arch L3）：文件是用户可替换的持久化状态，异常巨大
+        // 即为损坏/敌意，拒绝加载而非无界读入内存。
+        const MAX_HSTS_FILE_SIZE: u64 = 16 * 1024 * 1024;
+        if metadata.len() > MAX_HSTS_FILE_SIZE {
+            return Err(WgetError::Other(format!(
+                "HSTS file {} exceeds {} bytes; refusing to load",
+                path.display(),
+                MAX_HSTS_FILE_SIZE
+            )));
+        }
         use std::io::Read;
         let mut data = String::new();
         std::io::BufReader::new(file).read_to_string(&mut data)

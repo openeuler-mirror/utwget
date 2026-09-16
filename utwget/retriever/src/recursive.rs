@@ -1185,7 +1185,16 @@ fn fetch_robots_content(retriever: &mut Retriever, robots_url: &str) -> Option<S
     let result = retriever.retrieve(robots_url);
     retriever.config_mut().output_document = saved_doc;
 
-    let content = std::fs::read_to_string(&tmp).ok();
+    // Size cap (arch L3): robots.txt is network-sourced; a hostile server
+    // must not be able to balloon memory with an unbounded file.
+    const MAX_ROBOTS_SIZE: u64 = 16 * 1024 * 1024;
+    let content = match std::fs::metadata(&tmp) {
+        Ok(m) if m.len() > MAX_ROBOTS_SIZE => {
+            log::warn!("robots.txt larger than {} bytes; ignoring", MAX_ROBOTS_SIZE);
+            None
+        }
+        _ => std::fs::read_to_string(&tmp).ok(),
+    };
     let _ = std::fs::remove_file(&tmp);
     match result {
         Ok(RetrieveOutcome::Success(_)) => content,
