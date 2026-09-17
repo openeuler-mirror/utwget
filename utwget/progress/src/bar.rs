@@ -3,7 +3,7 @@
 //! This module provides a visual progress bar for download operations,
 //! displaying download progress with percentage, speed, and ETA information.
 
-use crate::{format_duration, format_eta, format_size, format_speed_with_prefix, FinishStatus, ProgressDisplay};
+use crate::{format_eta, format_size, format_speed_with_prefix, FinishStatus, ProgressDisplay};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthStr;
@@ -429,6 +429,8 @@ impl ProgressDisplay for BarProgress {
     fn finish(&mut self, status: FinishStatus) {
         self.finished = true;
 
+        // Terminal mechanics only; the message text is rendered by the
+        // pure functions in crate::status (架构 M6).
         match status {
             FinishStatus::Success { downloaded, elapsed } => {
                 let speed = if elapsed.as_millis() > 0 {
@@ -448,41 +450,33 @@ impl ProgressDisplay for BarProgress {
                 // Move to next line after the progress bar
                 eprintln!();
 
-        let speed_str = if self.report_speed_bytes {
-            format!("{:.0} B/s", speed)
-        } else {
-            crate::format_speed(speed)
-        };
-
-                // Format timestamp like wget: YYYY-MM-DD HH:MM:SS in local time
-                let timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
-
-                eprintln!("{}", ut_core::i18n::translate_with_args("utwget.status_saved", &[
-                    ("url", self.filename.clone()),
-                    ("downloaded", downloaded.to_string()),
-                    ("total", self.total_size.map_or(downloaded, |t| t).to_string()),
-                    ("duration", format_duration(elapsed)),
-                    ("speed", speed_str),
-                    ("timestamp", timestamp),
-                ]));
+                eprintln!(
+                    "{}",
+                    crate::status::bar_success_line(
+                        &self.filename,
+                        downloaded,
+                        self.total_size,
+                        elapsed,
+                        speed,
+                        self.report_speed_bytes,
+                    )
+                );
             }
             FinishStatus::Error(ref err) => {
-                // Format timestamp like wget: YYYY-MM-DD HH:MM:SS in local time
-                let timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
                 eprintln!();
-                eprintln!("{} {}", timestamp, err);
+                eprintln!("{}", crate::status::bar_error_line(err));
             }
             FinishStatus::AlreadyExists => {
                 eprintln!();
-                eprintln!("{}", ut_core::i18n::translate("utwget.status_already_exists"));
+                eprintln!("{}", crate::status::already_exists_line());
             }
             FinishStatus::NotModified => {
                 eprintln!();
-                eprintln!("{}", ut_core::i18n::translate("utwget.status_fully_retrieved"));
+                eprintln!("{}", crate::status::not_modified_line());
             }
             FinishStatus::Redirected(ref new_url) => {
                 eprintln!();
-                eprintln!("{}", ut_core::i18n::translate_with_args("utwget.status_redirected_to", &[("url", new_url.to_string())]));
+                eprintln!("{}", crate::status::redirected_line(new_url));
             }
         }
         self.flush_line();

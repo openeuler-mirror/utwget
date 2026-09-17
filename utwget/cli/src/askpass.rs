@@ -25,7 +25,7 @@ static ECHO_DISABLED: AtomicBool = AtomicBool::new(false);
 /// handler. Allocates the shared cell once; later calls overwrite it.
 #[cfg(unix)]
 fn stash_original_termios(original: libc::termios) {
-    use std::sync::atomic::{AtomicPtr, Ordering};
+    use std::sync::atomic::Ordering;
 
     let mut ptr = SAVED_TERMIOS.load(Ordering::SeqCst);
     if ptr.is_null() {
