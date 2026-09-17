@@ -395,7 +395,15 @@ impl WgetrcParser {
                 })?;
             }
             "timeout" => {
-                config.timeout = parse_duration(value)?;
+                // GNU wget cmd_spec_timeout (init.c:1771-1780): setting
+                // `timeout` sets all three timeout values at once.
+                let t = parse_duration(value)?;
+                config.timeout = t;
+                if let Some(t) = t {
+                    config.connect_timeout = Some(t);
+                    config.read_timeout = Some(t);
+                    config.dns_timeout = Some(t);
+                }
             }
             "connect_timeout" | "connect-timeout" => {
                 config.connect_timeout = parse_duration(value)?;

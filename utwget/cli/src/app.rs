@@ -1839,7 +1839,19 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
     config.max_redirect = args.max_redirect;
 
     if let Some(s) = args.timeout {
-        config.timeout = safe_duration_f64(s);
+        if let Some(t) = safe_duration_f64(s) {
+            // GNU wget cmd_spec_timeout (init.c:1771-1780): --timeout sets
+            // ALL three timeouts at once. Without this, the default
+            // read_timeout=900 (init.c:423) would swallow -T entirely —
+            // the .or() fallbacks never fire because read_timeout is
+            // always Some. The individual --connect-timeout/
+            // --read-timeout/--dns-timeout options applied just below
+            // override their own dimension.
+            config.timeout = Some(t);
+            config.connect_timeout = Some(t);
+            config.read_timeout = Some(t);
+            config.dns_timeout = Some(t);
+        }
     }
     if let Some(s) = args.connect_timeout {
         config.connect_timeout = safe_duration_f64(s);

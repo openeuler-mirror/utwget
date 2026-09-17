@@ -24,6 +24,15 @@ pub enum WgetError {
     #[error("connection timed out after {0:?}")]
     ConnectionTimeout(Duration),
 
+    /// Read timed out while waiting for data (`--read-timeout`/`--timeout`).
+    ///
+    /// GNU wget maps read timeouts to TIMEOUT, which exits.c reports as
+    /// NETWORK_FAIL (4). Kept distinct from `ConnectionTimeout` (which is
+    /// about establishing the connection) for diagnostics, but both share
+    /// the same exit code and retry semantics.
+    #[error("read timed out")]
+    ReadTimeout,
+
     /// Socket I/O error.
     #[error("socket error: {0}")]
     SocketError(#[from] std::io::Error),

@@ -24,6 +24,24 @@ use crate::types::RetrieveError;
 /// 64KB is a good balance between memory usage and syscall reduction.
 pub(crate) const IO_BUFFER_SIZE: usize = 64 * 1024;
 
+/// Classify a socket read error into a semantic `WgetError`.
+///
+/// A read timeout surfaces as `WouldBlock` (EAGAIN from SO_RCVTIMEO on
+/// Linux) or `TimedOut`; these must NOT be reported as a raw "os error 11"
+/// protocol error — GNU wget treats them as TIMEOUT (retr.c), which is
+/// retryable per `-t` and exits NETWORK_FAIL (4). Everything else remains
+/// a `ProtocolIo` carrying the context.
+pub(crate) fn classify_read_error(e: &std::io::Error, context: &str) -> WgetError {
+    if matches!(
+        e.kind(),
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+    ) {
+        WgetError::ReadTimeout
+    } else {
+        WgetError::ProtocolIo(format!("{}: {}", context, e))
+    }
+}
+
 /// Result of streaming a response body to disk.
 pub(crate) struct BodyReadResult {
     /// Number of bytes written (after de-chunking / decompression where applicable).
@@ -72,7 +90,7 @@ pub(crate) fn stream_response_body<R: Read, W: Write>(
         let mut chunked = ut_http::chunked::ChunkedReader::new(reader);
         while let Some(chunk) = chunked
             .read_next_chunk()
-            .map_err(|e| RetrieveError::Protocol(WgetError::ProtocolIo(format!("chunked body read error: {}", e))))?
+            .map_err(|e| RetrieveError::Protocol(classify_read_error(&e, "chunked body read error")))?
         {
             writer.write_all(&chunk).map_err(RetrieveError::Io)?;
             received += chunk.len() as u64;
@@ -92,7 +110,7 @@ pub(crate) fn stream_response_body<R: Read, W: Write>(
                 let want = ((len - received) as usize).min(tmp.len());
                 let n = reader
                     .read(&mut tmp[..want])
-                    .map_err(|e| RetrieveError::Protocol(WgetError::ProtocolIo(format!("body read error: {}", e))))?;
+                    .map_err(|e| RetrieveError::Protocol(classify_read_error(&e, "body read error")))?;
                 if n == 0 {
                     // Truncated body: the server closed the connection before
                     // delivering all promised bytes. Return an error so the caller
@@ -135,7 +153,7 @@ fn read_until_eof<R: Read, W: Write>(
     loop {
         let n = reader
             .read(&mut tmp)
-            .map_err(|e| RetrieveError::Protocol(WgetError::ProtocolIo(format!("body read error: {}", e))))?;
+            .map_err(|e| RetrieveError::Protocol(classify_read_error(&e, "body read error")))?;
         if n == 0 {
             break;
         }
@@ -227,7 +245,7 @@ fn read_one_response_head_with_prefix<R: Read>(
         }
         let n = reader
             .read(&mut tmp)
-            .map_err(|e| RetrieveError::Protocol(WgetError::ProtocolIo(format!("read response head: {}", e))))?;
+            .map_err(|e| RetrieveError::Protocol(classify_read_error(&e, "read response head")))?;
         if n == 0 {
             // Pooled keep-alive connection was closed by the peer before any
             // response bytes arrived. Mapped to StaleConnection (retryable):
