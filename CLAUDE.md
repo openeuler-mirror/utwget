@@ -105,7 +105,7 @@ utwget/
 
 | 原始 wget (C) | utwget (Rust) | 说明 |
 |--------------|---------------|------|
-| init.c, options.h | crates/core/src/config.rs | 配置管理 |
+| init.c, options.h | crates/core/src/config.rs（配置结构） + crates/cli/src/wgetrc.rs（wgetrc 解析） + crates/cli/src/args.rs（命令行解析） | 配置管理 |
 | utils.c | crates/core/src/utils.rs | 工具函数 |
 | url.c | crates/core/src/url.rs | URL 解析 |
 | host.c | crates/core/src/netrc.rs | 主机/认证 |
