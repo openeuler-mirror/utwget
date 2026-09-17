@@ -12,3 +12,5 @@
 #[path = "integration_tests/ftps_e2e.rs"] mod ftps_e2e;
 #[path = "integration_tests/ftp_proxy_e2e.rs"]
 mod ftp_proxy_e2e;
+#[path = "integration_tests/support/ftps_e2e_server.rs"]
+mod ftps_e2e_server;
