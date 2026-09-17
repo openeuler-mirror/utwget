@@ -3,13 +3,14 @@
 //! This crate provides the command-line interface for utwget,
 //! including argument parsing, application logic, and internationalization.
 
+pub mod app;
 pub mod args;
 pub mod askpass;
+pub mod entry;
 pub mod exit_status;
-pub mod app;
-pub mod wgetrc;
 pub mod i18n;
 pub mod signal;
+pub mod wgetrc;
 
 // Re-export commonly used items
 pub use i18n::{translate, translate_with_args, set_locale, current_locale, get_supported_locales, is_locale_supported};
