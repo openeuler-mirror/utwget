@@ -68,6 +68,13 @@ impl ExitStatus {
             | WgetError::DnsResolution(_)
             | WgetError::DnsTimeout => ExitStatus::NetworkFail,
 
+            // Transient protocol/FTP network I/O failures are network
+            // failures (wget retr.c read/write errors → NETWORK_FAIL).
+            WgetError::ProtocolIo(_) | WgetError::FtpIo(_) => ExitStatus::NetworkFail,
+
+            // Deterministic garbage from the server (wget HERR → exit 7).
+            WgetError::MalformedResponse(_) => ExitStatus::ProtocolError,
+
             WgetError::Tls(TlsError::HandshakeFailed(_))
             | WgetError::Tls(TlsError::CertError(_))
             | WgetError::Tls(TlsError::HostnameMismatch { .. })

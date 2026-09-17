@@ -170,8 +170,21 @@ pub enum WgetError {
     TaskJoin(String),
 
     /// Protocol-level I/O error during HTTP/FTP request/response read/write.
+    ///
+    /// These are transient network failures on an otherwise well-formed
+    /// exchange (connection reset mid-transfer, TLS write failure, ...),
+    /// so they are retryable per `--tries`, matching GNU wget's retr.c
+    /// behavior of re-attempting after read/write errors.
     #[error("protocol I/O error: {0}")]
     ProtocolIo(String),
+
+    /// Server sent bytes that do not parse as an HTTP response head.
+    ///
+    /// Distinct from `ProtocolIo`: a garbage response is a deterministic
+    /// protocol violation (wget HERR → PROTOCOL_ERROR, exit 7), NOT a
+    /// transient network condition, so it is never retried.
+    #[error("malformed response from server: {0}")]
+    MalformedResponse(String),
 
     /// HTTP/2 specific error (h2 stream, HPACK, etc.).
     #[error("HTTP/2 error: {0}")]
@@ -313,6 +326,13 @@ impl WgetError {
             self,
             WgetError::ConnectionRefused
                 | WgetError::ConnectionTimeout(_)
+                | WgetError::ReadTimeout
+                // Transient network I/O on the protocol channel (request
+                // write, response head/body read, FTP transfer): retr.c
+                // re-attempts these per --tries (read timeout included,
+                // mapped to ReadTimeout by classify_read_error).
+                | WgetError::ProtocolIo(_)
+                | WgetError::FtpIo(_)
                 | WgetError::SocketError(_)
                 | WgetError::Http { status: 500..=599, .. }
                 | WgetError::BodyTruncated { .. }
