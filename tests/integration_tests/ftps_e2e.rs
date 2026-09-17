@@ -238,7 +238,6 @@ fn ftps_explicit_domain_name_download() {
                 "USER u" => tls.send("331 need password\r\n").unwrap(),
                 "PASS p" => tls.send("230 logged in\r\n").unwrap(),
                 "PBSZ 0" => tls.send("200 PBSZ=0\r\n").unwrap(),
-                "PBSZ 0" => tls.send("200 PBSZ=0\r\n").unwrap(),
                 "PROT P" => tls.send("200 PROT P\r\n").unwrap(),
                 // P1-10: the client offers EPSV before PASV; the fixture has
                 // no EPSV data path, so decline and let the client fall back
@@ -276,7 +275,7 @@ fn ftps_explicit_domain_name_download() {
                     while dconn.wants_write() {
                         dconn.write_tls(&mut dstream).unwrap();
                     }
-                    let _ = dconn.send_close_notify();
+                    dconn.send_close_notify();
                     while dconn.wants_write() {
                         dconn.write_tls(&mut dstream).unwrap();
                     }

@@ -457,8 +457,8 @@ pub fn parse_content_disposition(header: &str) -> Option<String> {
         }
         let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '=');
 
-        let filename = if rest.starts_with('"') {
-            let end = rest[1..].find('"').map(|i| i + 1);
+        let filename = if let Some(stripped) = rest.strip_prefix('"') {
+            let end = stripped.find('"').map(|i| i + 1);
             if let Some(end) = end {
                 &rest[1..end]
             } else {

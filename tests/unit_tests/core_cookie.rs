@@ -85,7 +85,7 @@ fn test_parse_cookie_expires() {
         "/",
     );
 
-    let cookies = jar.match_request("example.com", "/", Scheme::Http);
+    let _cookies = jar.match_request("example.com", "/", Scheme::Http);
     // Note: This cookie may be expired, so we just check parsing worked
     assert_eq!(jar.len(), 1);
 }
@@ -492,7 +492,7 @@ fn max_age_i64_max_does_not_panic() {
     assert!(cookies[0].persistent, "Max-Age > 0 implies persistent");
     // Overflowing expiry is clamped to "far future" — the cookie must not
     // be considered expired.
-    assert!(cookies[0].is_expired() == false, "clamped far-future expiry must not be expired");
+    assert!(!cookies[0].is_expired(), "clamped far-future expiry must not be expired");
 }
 
 #[test]

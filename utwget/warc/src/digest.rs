@@ -42,6 +42,12 @@ pub struct WarcDigest {
     sha1: sha1::Sha1,
 }
 
+impl Default for WarcDigest {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl WarcDigest {
     /// Creates a new `WarcDigest` with an initialised SHA-1 hasher.
     ///

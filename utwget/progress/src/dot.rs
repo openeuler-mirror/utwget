@@ -156,7 +156,7 @@ impl ProgressDisplay for DotProgress {
 
         let mut stderr = io::stderr();
         let _ = stderr.write_all(b"\n");
-        let _ = stderr.write_all(format!("       0 ..........  ").as_bytes());
+        let _ = stderr.write_all("       0 ..........  ".to_string().as_bytes());
         let _ = stderr.flush();
     }
 

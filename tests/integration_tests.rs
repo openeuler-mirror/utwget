@@ -12,5 +12,5 @@
 #[path = "integration_tests/ftps_e2e.rs"] mod ftps_e2e;
 #[path = "integration_tests/ftp_proxy_e2e.rs"]
 mod ftp_proxy_e2e;
-#[path = "integration_tests/support/ftps_e2e_server.rs"]
-mod ftps_e2e_server;
+// ftps_e2e_server 经 ftp_proxy_e2e 内部 #[path] 引入一次即可，
+// 重复加载会触发 clippy duplicate_mod（两个副本，其一直接死代码）。

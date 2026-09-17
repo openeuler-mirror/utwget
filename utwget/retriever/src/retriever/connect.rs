@@ -224,14 +224,11 @@ impl Retriever {
             // specified local address, then connect to the remote.
             let stream_result = if let Some(ref bind_addr) = self.config.bind_address {
                 debug!("--bind-address={} requested for connection to {}", bind_addr, addr);
-                match Self::connect_with_bind(&addr, bind_addr, connect_timeout) {
-                    Ok(s) => Ok(s),
-                    Err(e) => Err(e),
-                }
+                Self::connect_with_bind(&addr, bind_addr, connect_timeout)
             } else if let Some(timeout) = connect_timeout {
                 std::net::TcpStream::connect_timeout(&addr, timeout)
             } else {
-                std::net::TcpStream::connect(&addr)
+                std::net::TcpStream::connect(addr)
             };
 
             match stream_result {

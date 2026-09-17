@@ -53,11 +53,14 @@ const MAX_POOL_ENTRIES: usize = 256;
 /// 内部状态用 `Arc<Mutex<...>>` 包装，多个 `TlsConnectionPool` 实例可
 /// 共享同一池（如 AsyncRetriever 在 N 个 `spawn_blocking` 任务里复用同一
 /// 个 pool），从而真正复用 keep-alive 连接。`Clone` 是廉价的 Arc 引用计数。
+/// Keyed by (host, port, is_tls) → pooled connections.
+type PoolMap = HashMap<(String, u16, bool), Vec<ConnectionEntry>>;
+
 #[derive(Clone)]
 pub struct TlsConnectionPool {
     /// Pooled connections keyed by (host, port, use_tls).
     /// Arc 让多个 Retriever / AsyncRetriever 任务共享同一连接池。
-    pools: Arc<Mutex<HashMap<(String, u16, bool), Vec<ConnectionEntry>>>>,
+    pools: Arc<Mutex<PoolMap>>,
     /// Maximum connections per pool key.
     /// 所有 clone 共享同一 max_per_pool（因为 Arc<Mutex<HashMap>> 共享，
     /// max_per_pool 在 clone 时复制为相同值即可）。
@@ -152,7 +155,7 @@ impl TlsConnectionPool {
                 pools.remove(&oldest_key);
             }
         }
-        let pool = pools.entry(key).or_insert_with(Vec::new);
+        let pool = pools.entry(key).or_default();
         if pool.len() < self.max_per_pool {
             pool.push(ConnectionEntry {
                 conn,

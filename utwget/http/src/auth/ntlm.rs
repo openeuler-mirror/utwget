@@ -804,7 +804,7 @@ impl Md4 {
 
         // Pad message
         let pad_len = if self.buffer_len < 56 { 56 - self.buffer_len } else { 120 - self.buffer_len };
-        let mut padding = vec![0u8; pad_len as usize];
+        let mut padding = vec![0u8; pad_len];
         padding[0] = 0x80;
 
         self.update(&padding);
@@ -954,14 +954,14 @@ fn create_des_key(key7: &[u8]) -> [u8; 8] {
     key[7] = key7[6] << 1;
 
     // Add parity bits
-    for i in 0..8 {
+    for b in key.iter_mut() {
         let mut parity = 1u8;
-        let mut b = key[i];
+        let mut v = *b;
         for _ in 0..7 {
-            parity ^= b & 1;
-            b >>= 1;
+            parity ^= v & 1;
+            v >>= 1;
         }
-        key[i] = (key[i] & 0xFE) | parity;
+        *b = (*b & 0xFE) | parity;
     }
 
     key
@@ -992,8 +992,8 @@ fn des_encrypt(plaintext: &[u8], key: &[u8], output: &mut [u8]) {
 
     let key_ga = GenericArray::from_slice(&k);
     let cipher = des::Des::new(key_ga);
-    let mut block = des::cipher::generic_array::GenericArray::from_mut_slice(&mut p);
-    cipher.encrypt_block(&mut block);
+    let block = des::cipher::generic_array::GenericArray::from_mut_slice(&mut p);
+    cipher.encrypt_block(block);
 
     let n = output.len().min(8);
     output[..n].copy_from_slice(&p[..n]);

@@ -1339,11 +1339,10 @@ fn parse_host_and_port(host_port: &str) -> Result<(String, u16), FtpError> {
         if let Some(bracket_end) = host_port.find(']') {
             let h = host_port[1..bracket_end].to_string();
             let rest = &host_port[bracket_end + 1..];
-            let p = if rest.starts_with(':') {
-                rest[1..].parse::<u16>().unwrap_or(21)
-            } else {
-                21
-            };
+            let p = rest
+                .strip_prefix(':')
+                .and_then(|port_str| port_str.parse::<u16>().ok())
+                .unwrap_or(21);
             Ok((h, p))
         } else {
             Err(FtpError::ParseError("unclosed IPv6 bracket".into()))

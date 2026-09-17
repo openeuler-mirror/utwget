@@ -186,5 +186,9 @@ pub fn md5_reader<R: Read>(reader: &mut R) -> std::io::Result<String> {
 ///
 /// A string of two hex digits per byte.
 fn hex_encode(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
+        let _ = write!(out, "{:02x}", b);
+        out
+    })
 }

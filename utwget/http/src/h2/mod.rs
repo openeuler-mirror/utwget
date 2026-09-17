@@ -218,15 +218,14 @@ impl H2Client {
         use std::future::poll_fn;
         use std::time::Duration;
         self.runtime.block_on(async {
-            match tokio::time::timeout(
-                Duration::from_millis(500),
-                poll_fn(|cx| self.sender.poll_ready(cx)),
+            matches!(
+                tokio::time::timeout(
+                    Duration::from_millis(500),
+                    poll_fn(|cx| self.sender.poll_ready(cx)),
+                )
+                .await,
+                Ok(Ok(()))
             )
-            .await
-            {
-                Ok(Ok(())) => true,
-                _ => false,
-            }
         })
     }
 
@@ -513,12 +512,12 @@ mod body_stream_tests {
         let (client_io, server_io) = tokio::io::duplex(64 * 1024);
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         serve_body(server_io, expected.clone(), false, done.clone());
-        let (recv, send_req) = client_recv(client_io);
+        let (recv, _send_req) = client_recv(client_io);
         let mut stream = H2BodyStream::new(recv, rt());
         let mut out = Vec::new();
         stream.read_to_end(&mut out).unwrap();
         assert_eq!(out, expected);
-        drop(send_req);
+        drop(_send_req);
         done.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
@@ -530,7 +529,7 @@ mod body_stream_tests {
         let (client_io, server_io) = tokio::io::duplex(64 * 1024);
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         serve_body(server_io, expected.clone(), false, done.clone());
-        let (recv, send_req) = client_recv(client_io);
+        let (recv, _send_req) = client_recv(client_io);
         let mut stream = H2BodyStream::new(recv, rt());
         let mut out = Vec::new();
         let mut buf = [0u8; 1024];
@@ -549,12 +548,12 @@ mod body_stream_tests {
         let (client_io, server_io) = tokio::io::duplex(16 * 1024);
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         serve_body(server_io, b"hello h2".to_vec(), false, done.clone());
-        let (recv, send_req) = client_recv(client_io);
+        let (recv, _send_req) = client_recv(client_io);
         let mut stream = H2BodyStream::new(recv, rt());
         let mut out = Vec::new();
         stream.read_to_end(&mut out).unwrap();
         assert_eq!(out, b"hello h2");
-        drop(send_req);
+        drop(_send_req);
         done.store(true, std::sync::atomic::Ordering::SeqCst);
         // Subsequent reads keep returning clean EOF.
         let mut buf = [0u8; 8];
@@ -567,11 +566,11 @@ mod body_stream_tests {
         let (client_io, server_io) = tokio::io::duplex(16 * 1024);
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         serve_body(server_io, body, true, done.clone());
-        let (recv, send_req) = client_recv(client_io);
+        let (recv, _send_req) = client_recv(client_io);
         let mut stream = H2BodyStream::new(recv, rt());
         let mut out = Vec::new();
         let result = stream.read_to_end(&mut out);
-        drop(send_req);
+        drop(_send_req);
         done.store(true, std::sync::atomic::Ordering::SeqCst);
         assert!(result.is_err(), "expected an error on abrupt close");
     }

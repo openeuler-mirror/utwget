@@ -222,7 +222,7 @@ impl MetalinkParser {
                                 .find(|a| a.as_ref().map(|a| a.key.as_ref() == b"type").unwrap_or(false))
                                 .and_then(|a| a.ok())
                                 .and_then(|a| String::from_utf8(a.value.to_vec()).ok())
-                                .and_then(|t| ChecksumType::from_str(&t));
+                                .and_then(|t| t.parse::<ChecksumType>().ok());
                             let value = if is_empty_elem {
                                 String::new()
                             } else {
@@ -262,7 +262,7 @@ impl MetalinkParser {
                                 .find(|a| a.as_ref().map(|a| a.key.as_ref() == b"type").unwrap_or(false))
                                 .and_then(|a| a.ok())
                                 .and_then(|a| String::from_utf8(a.value.to_vec()).ok())
-                                .and_then(|t| ChecksumType::from_str(&t));
+                                .and_then(|t| t.parse::<ChecksumType>().ok());
 
                             if let (Some(length), Some(ht)) = (piece_length, piece_hash_type) {
                                 pieces_ctx = Some((length, ht));

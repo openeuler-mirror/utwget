@@ -1,3 +1,4 @@
+#![allow(unexpected_cfgs)] // ftp-opie 是 retriever 侧历史 feature 门控，根包无此 feature
 // OPIE (One-Time Passwords in Everything) 认证单元测试
 //
 // 注意: OPIE 功能需要启用 `ftp-opie` feature
@@ -387,7 +388,6 @@ mod no_opie_tests {
     #[test]
     fn test_opie_feature_not_enabled() {
         // 当 ftp-opie feature 未启用时，此测试通过
-        // 这确保了编译不会因缺少 OPIE 支持而失败
-        assert!(true);
+        // 这确保了编译不会因缺少 OPIE 支持而失败（空测试即占位）
     }
 }

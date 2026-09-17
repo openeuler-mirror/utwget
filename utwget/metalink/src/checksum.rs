@@ -30,7 +30,9 @@ pub enum ChecksumType {
     Sha512,
 }
 
-impl ChecksumType {
+impl std::str::FromStr for ChecksumType {
+    type Err = String;
+
     /// Parses a checksum type from a string representation.
     ///
     /// Supports common variations of hash algorithm names, case-insensitively.
@@ -47,19 +49,19 @@ impl ChecksumType {
     ///
     /// ```
     /// use ut_metalink::checksum::ChecksumType;
-    /// assert_eq!(ChecksumType::from_str("md5"), Some(ChecksumType::Md5));
-    /// assert_eq!(ChecksumType::from_str("SHA-256"), Some(ChecksumType::Sha256));
-    /// assert_eq!(ChecksumType::from_str("unknown"), None);
+    /// assert_eq!("md5".parse::<ChecksumType>().ok(), Some(ChecksumType::Md5));
+    /// assert_eq!("SHA-256".parse::<ChecksumType>().ok(), Some(ChecksumType::Sha256));
+    /// assert_eq!("unknown".parse::<ChecksumType>().ok(), None);
     /// ```
-    pub fn from_str(s: &str) -> Option<Self> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_ascii_lowercase().as_str() {
-            "md5" => Some(ChecksumType::Md5),
-            "sha1" | "sha-1" => Some(ChecksumType::Sha1),
-            "sha224" | "sha-224" => Some(ChecksumType::Sha224),
-            "sha256" | "sha-256" => Some(ChecksumType::Sha256),
-            "sha384" | "sha-384" => Some(ChecksumType::Sha384),
-            "sha512" | "sha-512" => Some(ChecksumType::Sha512),
-            _ => None,
+            "md5" => Ok(ChecksumType::Md5),
+            "sha1" | "sha-1" => Ok(ChecksumType::Sha1),
+            "sha224" | "sha-224" => Ok(ChecksumType::Sha224),
+            "sha256" | "sha-256" => Ok(ChecksumType::Sha256),
+            "sha384" | "sha-384" => Ok(ChecksumType::Sha384),
+            "sha512" | "sha-512" => Ok(ChecksumType::Sha512),
+            _ => Err(format!("unknown checksum type: {}", s)),
         }
     }
 }
@@ -125,7 +127,7 @@ impl FileChecksum {
             if n == 0 { break; }
             hasher.update(&buf[..n]);
         }
-        Ok(hasher.finalize().iter().map(|b| format!("{:02x}", b)).collect())
+        Ok(to_hex(&hasher.finalize()))
     }
 
     /// Computes the SHA-1 hash of data from a reader.
@@ -151,7 +153,7 @@ impl FileChecksum {
             if n == 0 { break; }
             hasher.update(&buf[..n]);
         }
-        Ok(hasher.finalize().iter().map(|b| format!("{:02x}", b)).collect())
+        Ok(to_hex(&hasher.finalize()))
     }
 
     /// Computes the SHA-256 hash of data from a reader.
@@ -177,7 +179,7 @@ impl FileChecksum {
             if n == 0 { break; }
             hasher.update(&buf[..n]);
         }
-        Ok(hasher.finalize().iter().map(|b| format!("{:02x}", b)).collect())
+        Ok(to_hex(&hasher.finalize()))
     }
 
     /// Computes the SHA-224 hash of data from a reader.
@@ -189,7 +191,7 @@ impl FileChecksum {
             if n == 0 { break; }
             hasher.update(&buf[..n]);
         }
-        Ok(hasher.finalize().iter().map(|b| format!("{:02x}", b)).collect())
+        Ok(to_hex(&hasher.finalize()))
     }
 
     /// Computes the SHA-384 hash of data from a reader.
@@ -201,7 +203,7 @@ impl FileChecksum {
             if n == 0 { break; }
             hasher.update(&buf[..n]);
         }
-        Ok(hasher.finalize().iter().map(|b| format!("{:02x}", b)).collect())
+        Ok(to_hex(&hasher.finalize()))
     }
 
     /// Computes the SHA-512 hash of data from a reader.
@@ -213,7 +215,7 @@ impl FileChecksum {
             if n == 0 { break; }
             hasher.update(&buf[..n]);
         }
-        Ok(hasher.finalize().iter().map(|b| format!("{:02x}", b)).collect())
+        Ok(to_hex(&hasher.finalize()))
     }
 
     /// Computes a hash of data from a reader using the specified algorithm.
@@ -244,3 +246,12 @@ impl FileChecksum {
     }
 }
 
+
+/// Lowercase hex encoding shared by all checksum formatters.
+fn to_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
+        let _ = write!(out, "{:02x}", b);
+        out
+    })
+}

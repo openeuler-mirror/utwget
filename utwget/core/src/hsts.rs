@@ -207,10 +207,8 @@ impl HstsStore {
     ///
     /// `Scheme::Https` if HSTS policy requires upgrade, otherwise the original scheme.
     pub fn should_upgrade(&self, host: &str, port: u16, scheme: Scheme) -> Scheme {
-        if scheme == Scheme::Http {
-            if self.lookup(host, port).is_some() {
-                return Scheme::Https;
-            }
+        if scheme == Scheme::Http && self.lookup(host, port).is_some() {
+            return Scheme::Https;
         }
         scheme
     }

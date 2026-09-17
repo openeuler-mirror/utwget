@@ -194,12 +194,10 @@ impl Cookie {
             if host_lc.ends_with(&domain_lc) {
                 return true;
             }
-        } else {
-            if host_lc.len() > domain_lc.len() {
-                let idx = host_lc.len() - domain_lc.len();
-                if host_lc.as_bytes().get(idx.saturating_sub(1)) == Some(&b'.') {
-                    return host_lc[idx..] == domain_lc;
-                }
+        } else if host_lc.len() > domain_lc.len() {
+            let idx = host_lc.len() - domain_lc.len();
+            if host_lc.as_bytes().get(idx.saturating_sub(1)) == Some(&b'.') {
+                return host_lc[idx..] == domain_lc;
             }
         }
         false
@@ -344,7 +342,7 @@ impl CookieJar {
                                 // the same as "far future". The HSTS module
                                 // (hsts.rs) already uses this checked pattern.
                                 let far_future = Utc::now() + chrono::Duration::try_days(3650)
-                                    .unwrap_or_else(|| chrono::Duration::zero());
+                                    .unwrap_or_else(chrono::Duration::zero);
                                 let dur = chrono::Duration::try_seconds(secs)
                                     .filter(|d| {
                                         // Reject if the resulting expiry would overflow

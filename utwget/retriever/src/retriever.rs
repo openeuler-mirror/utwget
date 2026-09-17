@@ -418,8 +418,10 @@ impl Retriever {
 
         for attempt in 0..max_tries {
             // Reset state for each retry attempt (redirect_count etc. should not persist)
-            let mut state = ProtocolState::default();
-            state.retry_count = attempt;
+            let mut state = ProtocolState {
+                retry_count: attempt,
+                ..Default::default()
+            };
 
             match self.retrieve_inner(&parsed, &mut state, None) {
                 Ok(outcome) => return Ok(outcome),
@@ -596,7 +598,7 @@ impl Retriever {
                 if self.config.ftp.glob && ftp_url_has_glob(&effective_url) {
                     self.retrieve_ftp_glob(&effective_url, referer)
                 } else {
-                    self.retrieve_ftp(&effective_url, &mut opts, state, &output_path)
+                    self.retrieve_ftp(&effective_url, &opts, state, &output_path)
                 }
             }
         }
@@ -626,7 +628,7 @@ impl Retriever {
 
         // Absolute ftp:// URI for the proxy. wget includes the URL's
         // userinfo in the request target (ftp.c:452-470).
-        let mut target = format!("ftp://");
+        let mut target = "ftp://".to_string();
         if let Some(ref user) = url.user {
             target.push_str(user);
             if let Some(ref pass) = url.password {
@@ -652,7 +654,7 @@ impl Retriever {
         // Proxy authentication (Basic), distinct from the FTP target's creds.
         if let (Some(ref user), Some(ref pass)) = (&proxy.user, &proxy.password) {
             let creds = crate::utils::base64_encode(&format!("{}:{}", user, pass));
-            req.header("Proxy-Authorization", &format!("Basic {}", creds));
+            req.header("Proxy-Authorization", format!("Basic {}", creds));
         }
 
         let mut stream = self.create_tcp_stream(&proxy.host, proxy.port)?;
@@ -735,7 +737,7 @@ impl Retriever {
 
         let start = Instant::now();
         let cookie_str = self.cookie_jar.serialize_for_header(&url.host, &url.path, url.scheme);
-        let creds = self.resolve_credentials(&url);
+        let creds = self.resolve_credentials(url);
         let auth_header = if opts.auth_without_challenge {
             if let Some(ref c) = creds {
                 let method = opts.method.as_str();
@@ -955,7 +957,7 @@ impl Retriever {
         // and Strict-Transport-Security (http.c:3676-3690) in gethttp
         // regardless of --spider. The previous spider early-return below
         // skipped both.
-        self.process_cookies(&url, &response.headers);
+        self.process_cookies(url, &response.headers);
 
         // Process HSTS policy from the Strict-Transport-Security header.
         // Only HTTPS responses can establish HSTS policy (RFC 6797 §8.1).
@@ -1067,7 +1069,7 @@ impl Retriever {
                             r
                         };
                         state.auth_finished = true;
-                        self.process_cookies(&url, &response.headers);
+                        self.process_cookies(url, &response.headers);
                         #[cfg(feature = "hsts")]
                         {
                             if self.config.hsts.enabled && url.scheme == Scheme::Https {
@@ -1173,7 +1175,7 @@ impl Retriever {
                 // is_private_ip 覆盖 loopback（V4/V6）、IPv4-mapped IPv6
                 // （::ffff:127.0.0.1 等已归一化为内嵌 IPv4 再分类）与
                 // ULA/link-local，无需再单独检查 is_loopback。
-                if let Some(ref ip) = std::net::IpAddr::from_str(&redirect_url.host).ok() {
+                if let Ok(ref ip) = std::net::IpAddr::from_str(&redirect_url.host) {
                     if is_private_ip(ip) {
                         // 同时打 log 和 stderr，因为 warn! 在 -q 模式下被静音，
                         // 而 SSRF 是用户应该始终看到的安全信号。
@@ -1274,13 +1276,11 @@ impl Retriever {
             }));
         }
 
-        if response.is_server_error() {
-            if !opts.content_on_error {
-                return Err(RetrieveError::Response(WgetError::Http {
-                    status: response.status_code,
-                    message: response.reason.clone(),
-                }));
-            }
+        if response.is_server_error() && !opts.content_on_error {
+            return Err(RetrieveError::Response(WgetError::Http {
+                status: response.status_code,
+                message: response.reason.clone(),
+            }));
         }
 
         // Determine output path, considering Content-Disposition header
@@ -1854,8 +1854,10 @@ impl Retriever {
         referer: Option<&str>,
         resume_pos: Option<u64>,
     ) -> RequestOptions {
-        let mut opts = RequestOptions::default();
-        opts.method = self.config.http.method.unwrap_or(ut_core::types::HttpMethod::Get);
+        let mut opts = RequestOptions {
+            method: self.config.http.method.unwrap_or(ut_core::types::HttpMethod::Get),
+            ..Default::default()
+        };
         // --spider: GNU wget issues HEAD instead of GET to check existence
         // without downloading the body (http.c:1861). Only override when
         // the user hasn't explicitly set --method.
@@ -1987,7 +1989,7 @@ impl Retriever {
         // Directory components from url.dir, sanitized and with --cut-dirs applied.
         let dir_parts: Vec<String> = url.dir.split('/')
             .filter(|s| !s.is_empty())
-            .map(|s| sanitize(s))
+            .map(&sanitize)
             // Final guard: never allow a ".." component into the path, even
             // if it somehow survived normalization (e.g. from a malformed dir).
             .filter(|s| s != ".." && s != ".")

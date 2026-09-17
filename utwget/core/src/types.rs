@@ -58,22 +58,19 @@ impl Scheme {
         }
     }
 
-    /// Parses a scheme from a string.
-    ///
-    /// # Arguments
-    ///
-    /// * `s` - The scheme string (case-insensitive).
-    ///
-    /// # Returns
-    ///
-    /// `Some(Scheme)` if valid, `None` otherwise.
-    pub fn from_str(s: &str) -> Option<Self> {
+}
+
+impl std::str::FromStr for Scheme {
+    type Err = String;
+
+    /// Parses a scheme from a string (case-insensitive).
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
         match s.to_ascii_lowercase().as_str() {
-            "http" => Some(Scheme::Http),
-            "https" => Some(Scheme::Https),
-            "ftp" => Some(Scheme::Ftp),
-            "ftps" => Some(Scheme::Ftps),
-            _ => None,
+            "http" => Ok(Scheme::Http),
+            "https" => Ok(Scheme::Https),
+            "ftp" => Ok(Scheme::Ftp),
+            "ftps" => Ok(Scheme::Ftps),
+            other => Err(format!("unsupported scheme: {}", other)),
         }
     }
 }
@@ -163,8 +160,10 @@ pub enum AddressFamily {
 
 /// Progress display style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum ProgressStyle {
     /// Bar-style progress indicator.
+    #[default]
     Bar,
     /// Dot-style progress indicator.
     Dot { bytes_per_dot: usize, dots_per_line: usize, spacing: usize },
@@ -174,11 +173,6 @@ pub enum ProgressStyle {
     Verbose,
 }
 
-impl Default for ProgressStyle {
-    fn default() -> Self {
-        ProgressStyle::Bar
-    }
-}
 
 /// TLS protocol version selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -220,30 +214,22 @@ pub enum KeyFileType {
 
 /// Operating system for filename restrictions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum RestrictOs {
     /// Unix-style restrictions.
+    #[default]
     Unix,
     /// Windows-style restrictions.
     Windows,
 }
 
-impl Default for RestrictOs {
-    fn default() -> Self {
-        #[cfg(target_os = "windows")]
-        {
-            RestrictOs::Windows
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            RestrictOs::Unix
-        }
-    }
-}
 
 /// Case restriction for filenames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum CaseRestriction {
     /// No case restriction.
+    #[default]
     None,
     /// Force lowercase.
     Lowercase,
@@ -251,16 +237,13 @@ pub enum CaseRestriction {
     Uppercase,
 }
 
-impl Default for CaseRestriction {
-    fn default() -> Self {
-        CaseRestriction::None
-    }
-}
 
 /// Compression mode for downloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum CompressionMode {
     /// Automatically handle compression based on Content-Encoding.
+    #[default]
     Auto,
     /// Request and handle gzip compression.
     Gzip,
@@ -268,11 +251,6 @@ pub enum CompressionMode {
     None,
 }
 
-impl Default for CompressionMode {
-    fn default() -> Self {
-        CompressionMode::Auto
-    }
-}
 
 /// Username and password credentials.
 ///

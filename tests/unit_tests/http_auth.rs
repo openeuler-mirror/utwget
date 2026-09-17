@@ -1,3 +1,4 @@
+#![allow(unexpected_cfgs)] // auth-digest 是 ut-http 的 feature，根包无同名 feature
 //! Unit tests for HTTP authentication module.
 //!
 //! Tests cover Basic, Digest, and NTLM authentication schemes,
@@ -216,20 +217,20 @@ fn test_parse_challenge_with_charset() {
 
 #[test]
 fn test_auth_scheme_from_str() {
-    assert_eq!(AuthScheme::from_str("Basic"), Some(AuthScheme::Basic));
-    assert_eq!(AuthScheme::from_str("basic"), Some(AuthScheme::Basic));
-    assert_eq!(AuthScheme::from_str("BASIC"), Some(AuthScheme::Basic));
+    assert_eq!(("Basic").parse::<AuthScheme>().ok(), Some(AuthScheme::Basic));
+    assert_eq!(("basic").parse::<AuthScheme>().ok(), Some(AuthScheme::Basic));
+    assert_eq!(("BASIC").parse::<AuthScheme>().ok(), Some(AuthScheme::Basic));
 
-    assert_eq!(AuthScheme::from_str("Digest"), Some(AuthScheme::Digest));
-    assert_eq!(AuthScheme::from_str("digest"), Some(AuthScheme::Digest));
+    assert_eq!(("Digest").parse::<AuthScheme>().ok(), Some(AuthScheme::Digest));
+    assert_eq!(("digest").parse::<AuthScheme>().ok(), Some(AuthScheme::Digest));
 
-    assert_eq!(AuthScheme::from_str("NTLM"), Some(AuthScheme::Ntlm));
-    assert_eq!(AuthScheme::from_str("ntlm"), Some(AuthScheme::Ntlm));
+    assert_eq!(("NTLM").parse::<AuthScheme>().ok(), Some(AuthScheme::Ntlm));
+    assert_eq!(("ntlm").parse::<AuthScheme>().ok(), Some(AuthScheme::Ntlm));
 
-    assert_eq!(AuthScheme::from_str("Bearer"), Some(AuthScheme::Bearer));
-    assert_eq!(AuthScheme::from_str("bearer"), Some(AuthScheme::Bearer));
+    assert_eq!(("Bearer").parse::<AuthScheme>().ok(), Some(AuthScheme::Bearer));
+    assert_eq!(("bearer").parse::<AuthScheme>().ok(), Some(AuthScheme::Bearer));
 
-    assert_eq!(AuthScheme::from_str("Unknown"), None);
+    assert_eq!(("Unknown").parse::<AuthScheme>().ok(), None);
 }
 
 #[test]

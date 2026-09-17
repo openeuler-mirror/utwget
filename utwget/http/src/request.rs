@@ -225,6 +225,9 @@ pub use ut_core::types::HttpMethod;
 /// # Returns
 ///
 /// A complete `HttpRequest` ready to send.
+// 参数面镜像 GNU wget http.c 的请求构建输入（11 项，1:1 对应选项），
+// 结构体化属于 API 重构，超出 clippy 清理范围（架构 M10）。
+#[allow(clippy::too_many_arguments)]
 pub fn build_request(
     url: &ut_core::url::ParsedUrl,
     config: &ut_core::config::Config,

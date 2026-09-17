@@ -509,7 +509,7 @@ impl WarcWriterImpl {
         self.cdx_entries.push(crate::cdx::cdx_line(
             &url,
             &ts,
-            &mime,
+            mime,
             response_code,
             &checksum,
             &redirect,
@@ -535,6 +535,9 @@ impl WarcWriterImpl {
     /// # Returns
     ///
     /// A `WarcHeader` struct with all fields populated.
+    // 参数面与 WARC 头部字段一一对应（9 项），结构体化属于 API 重构，
+    // 超出 clippy 清理范围（架构 M10）。
+    #[allow(clippy::too_many_arguments)]
     fn make_header(
         &self,
         record_type: WarcRecordType,
@@ -1164,11 +1167,11 @@ impl WarcWriterImpl {
         // handle.
         if self.keep_log && !self.produced_files.is_empty() {
             let now = Utc::now();
-            let manifest = self
-                .produced_files
-                .iter()
-                .map(|f| format!("{}\n", f))
-                .collect::<String>();
+            use std::fmt::Write as _;
+            let mut manifest = String::new();
+            for f in &self.produced_files {
+                let _ = writeln!(manifest, "{}", f);
+            }
             let args_line = std::env::args().collect::<Vec<_>>().join(" ");
             let records: Vec<(&str, String)> = vec![
                 (

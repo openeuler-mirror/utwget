@@ -166,9 +166,8 @@ pub fn enter_passive_mode(
     data_timeout: Option<std::time::Duration>,
 ) -> Result<DataConnection, FtpCommandError> {
     if prefer_ipv6 {
-        match enter_epsv(ctrl, data_timeout) {
-            Ok(conn) => return Ok(conn),
-            Err(_) => {}
+        if let Ok(conn) = enter_epsv(ctrl, data_timeout) {
+            return Ok(conn);
         }
     }
 
@@ -356,11 +355,8 @@ pub fn enter_active_mode(
     ctrl: &mut dyn Transport<Error = io::Error>,
     prefer_ipv6: bool,
 ) -> Result<(), FtpCommandError> {
-    if prefer_ipv6 {
-        match enter_eprt(ctrl) {
-            Ok(()) => return Ok(()),
-            Err(_) => {}
-        }
+    if prefer_ipv6 && enter_eprt(ctrl).is_ok() {
+        return Ok(());
     }
     enter_port(ctrl)
 }
@@ -478,12 +474,10 @@ fn bind_for_control(
     // Advertised IP: control connection's local IP if known, else the
     // wildcard address (last resort — same as the old behavior but the
     // port is at least correct).
-    let advertise_ip = ctrl_ip.unwrap_or_else(|| {
-        if want_ipv4 {
-            std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
-        } else {
-            std::net::IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
-        }
+    let advertise_ip = ctrl_ip.unwrap_or(if want_ipv4 {
+        std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
+    } else {
+        std::net::IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
     });
     Ok((socket, advertise_ip, port))
 }

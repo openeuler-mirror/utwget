@@ -2,12 +2,11 @@
 //! Uses the proven ftps_e2e server implementation behind an in-process
 //! CONNECT proxy. The client tunnels through the proxy to reach FTPS.
 
-use std::io::{Read as _, Write as _};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[path = "support/ftps_e2e_server.rs"]
-mod ftps_e2e_server;
+pub mod ftps_e2e_server;
 
 use ftps_e2e_server::spawn_ftps_server;
 

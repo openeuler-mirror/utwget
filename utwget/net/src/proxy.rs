@@ -67,6 +67,9 @@ use std::time::Duration;
 ///     Some("pass"),
 /// )?;
 /// ```
+// 参数面镜像 GNU wget 的代理连接上下文（host/port/target/timeout/凭据），
+// 结构体化属于 API 重构，超出 clippy 清理范围（架构 M10）。
+#[allow(clippy::too_many_arguments)]
 pub fn connect_via_proxy(
     proxy_host: &str,
     proxy_port: u16,

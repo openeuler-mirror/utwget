@@ -93,9 +93,9 @@ fn detect_format(lines: &[&str]) -> ListingFormat {
     let mut vms = 0usize;
 
     for line in &lines[..sample_size] {
-        if looks_like_unix(*line) { unix += 1; }
-        if looks_like_windows(*line) { windows += 1; }
-        if looks_like_vms(*line) { vms += 1; }
+        if looks_like_unix(line) { unix += 1; }
+        if looks_like_windows(line) { windows += 1; }
+        if looks_like_vms(line) { vms += 1; }
     }
 
     let max = unix.max(windows).max(vms);
@@ -366,7 +366,7 @@ fn parse_windows_entry(line: &str) -> Option<FtpEntry> {
         return None;
     }
 
-    let date_str = parts.get(0)?;
+    let date_str = parts.first()?;
     let time_str = parts.get(1)?;
 
     // Check if it's a directory
@@ -434,7 +434,7 @@ fn parse_windows_datetime(date_str: &str, time_str: &str) -> Option<DateTime<Utc
         return None;
     }
 
-    let hour_raw: u32 = time_parts.get(0)?.parse().ok()?;
+    let hour_raw: u32 = time_parts.first()?.parse().ok()?;
     let minute: u32 = time_parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
 
     let hour = if is_pm && hour_raw != 12 {
@@ -494,9 +494,9 @@ fn parse_vms_entry(line: &str) -> Option<FtpEntry> {
         };
 
         let rest = &trimmed[idx..];
-        let size: Option<u64> = rest.split_whitespace()
-            .skip(1)
-            .next()
+        let size: Option<u64> = rest
+            .split_whitespace()
+            .nth(1)
             .and_then(|s| s.parse().ok());
 
         let date = parse_vms_date(rest);

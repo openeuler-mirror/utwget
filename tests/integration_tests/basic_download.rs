@@ -643,8 +643,10 @@ fn test_html_extractor_ignore_tags() {
 <a href="http://example.com/a">Link</a>
 <img src="http://example.com/img.png">
 </body></html>"#;
-    let mut opts = ExtractOptions::default();
-    opts.ignore_tags = vec!["a".to_string()];
+    let opts = ExtractOptions {
+        ignore_tags: vec!["a".to_string()],
+        ..Default::default()
+    };
     let extractor = HtmlExtractor;
     let mut cursor = Cursor::new(html.as_bytes());
     let results = extractor.extract_urls(&mut cursor, "http://example.com/", &opts).unwrap();

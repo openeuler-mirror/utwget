@@ -21,7 +21,7 @@ fn test_extract_urls_from_anchor() {
     let html = r#"<a href="https://example.com/page1">Link 1</a>
 <a href="https://example.com/page2">Link 2</a>"#;
 
-    let urls: Vec<&str> = html.matches("href=\"")
+    let _urls: Vec<&str> = html.matches("href=\"")
         .map(|_| {
             let start = html.find("href=\"").unwrap() + 6;
             let end = html[start..].find('"').unwrap() + start;

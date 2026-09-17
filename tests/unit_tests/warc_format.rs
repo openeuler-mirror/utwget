@@ -364,7 +364,7 @@ fn test_format_date_now() {
 
     let before = Utc::now();
     let formatted = format_date(before);
-    let after = Utc::now();
+    let _after = Utc::now();
 
     // 格式化字符串应该在 before 和 after 之间
     assert!(formatted.starts_with("20"));

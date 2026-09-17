@@ -127,7 +127,7 @@ impl RobotParser {
                     // A User-agent line after any rule directive (Disallow,
                     // Allow, etc.) starts a NEW group (RFC 9309).
                     if current_group.is_some()
-                        && (current_group.as_ref().unwrap().rules.len() > 0
+                        && (!current_group.as_ref().unwrap().rules.is_empty()
                             || current_group.as_ref().unwrap().crawl_delay.is_some())
                     {
                         if let Some(g) = current_group.take() {
@@ -279,11 +279,9 @@ impl RobotParser {
         let mut longest_len = 0usize;
 
         for rule in &group.rules {
-            if path_matches_rule(path, &rule.path) {
-                if rule.path.len() > longest_len {
-                    longest_len = rule.path.len();
-                    longest_match = Some(rule);
-                }
+            if path_matches_rule(path, &rule.path) && rule.path.len() > longest_len {
+                longest_len = rule.path.len();
+                longest_match = Some(rule);
             }
         }
 

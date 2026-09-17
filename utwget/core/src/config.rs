@@ -607,6 +607,7 @@ impl Default for WarcConfig {
 /// downloading from multiple mirrors with automatic verification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct MetalinkConfig {
     /// Enable Metalink processing (--metalink)
     pub enabled: bool,
@@ -620,17 +621,6 @@ pub struct MetalinkConfig {
     pub preferred_protocols: Vec<String>,
 }
 
-impl Default for MetalinkConfig {
-    fn default() -> Self {
-        MetalinkConfig {
-            enabled: false,
-            over_http: false,
-            input_file: None,
-            preferred_location: None,
-            preferred_protocols: Vec::new(),
-        }
-    }
-}
 
 /// HSTS (HTTP Strict Transport Security) configuration.
 ///
@@ -726,6 +716,7 @@ impl Default for ProxyConfig {
 /// Contains settings for progress bar style and behavior.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct ProgressConfig {
     /// Progress display style (--progress)
     pub style: ProgressStyle,
@@ -733,14 +724,6 @@ pub struct ProgressConfig {
     pub force_noscroll: bool,
 }
 
-impl Default for ProgressConfig {
-    fn default() -> Self {
-        ProgressConfig {
-            style: ProgressStyle::default(),
-            force_noscroll: false,
-        }
-    }
-}
 
 /// Filename restriction configuration.
 ///
