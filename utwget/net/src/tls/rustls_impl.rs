@@ -650,9 +650,27 @@ impl Transport for TlsTransport {
             writer.flush().map_err(TlsError::Io)?;
         }
 
+        // NOTE: this method has write-all semantics by contract (the doc on
+        // the Transport trait says "writes all data, blocking if necessary")
+        // — callers like retriever.rs request serialization rely on it.
+        // Plaintext is fully absorbed by write_all above; this loop then
+        // drains every pending TLS record. A partial TCP write is fine:
+        // rustls keeps the unsent tail in its buffer and `wants_write()`
+        // stays true, so the next write_tls flushes the remainder.
         loop {
             if conn.wants_write() {
-                let _ = conn.write_tls(&mut *stream).map_err(TlsError::Io)?;
+                // write_tls returns the number of bytes handed to the socket.
+                // Ok(0) with records still pending means the peer closed the
+                // connection (a blocking write would otherwise either accept
+                // ≥1 byte or return an error) — bail out instead of spinning
+                // forever on a closed socket.
+                let n = conn.write_tls(&mut *stream).map_err(TlsError::Io)?;
+                if n == 0 {
+                    return Err(TlsError::Io(std::io::Error::new(
+                        std::io::ErrorKind::ConnectionReset,
+                        "peer closed connection during TLS record flush",
+                    )));
+                }
             } else {
                 break;
             }
