@@ -732,243 +732,26 @@ impl Retriever {
         state: &mut ProtocolState,
         output_path: &Path,
     ) -> Result<RetrieveOutcome, RetrieveError> {
-        // Remove expired cookies before each request
-        self.cookie_jar.remove_expired();
-
         let start = Instant::now();
-        let cookie_str = self.cookie_jar.serialize_for_header(&url.host, &url.path, url.scheme);
-        let creds = self.resolve_credentials(url);
-        let auth_header = if opts.auth_without_challenge {
-            if let Some(ref c) = creds {
-                let method = opts.method.as_str();
-                self.auth_dispatcher.preemptive_auth(c, &url.full_path(), method)
-            } else {
-                None
-            }
-        } else if self
-            .basic_authed_hosts
-            .contains(&basic_auth_host_key(&url.host, url.port))
-        {
-            // Preemptive Basic for a host that already completed a 401
-            // exchange in this session (wget maybe_send_basic_creds,
-            // http.c:421-460) — saves the repeated challenge round-trip.
-            creds.as_ref().map(|c| {
-                format!(
-                    "Basic {}",
-                    base64_encode(&format!("{}:{}", c.username, c.password.as_str()))
-                )
-            })
-        } else {
-            None
-        };
-
-        let req = build_request(
-            url,
-            &self.config,
-            &opts.headers,
-            Some(opts.method),
-            opts.post_data.clone().or(opts.body_data.clone()),
-            opts.range_start,
-            opts.if_modified_since.as_ref(),
-            opts.if_none_match.as_deref(),
-            cookie_str.as_deref(),
-            auth_header.as_deref(),
-            opts.use_proxy,
-        );
+        let (cookie_str, creds, req) = self.prepare_request(url, opts);
 
         debug!("HTTP request: {} {}", req.method, req.path);
-
-        // Always show timestamp and URL (like wget does)
-        if !self.config.quiet {
-            let now = Local::now();
-            let display_url = url.display().trim_end_matches('#').to_string();
-            eprintln!("--{}--  {}", now.format("%Y-%m-%d %H:%M:%S"), display_url);
-        }
-
-        // Debug: show request headers (mask sensitive values)
-        if self.config.debug {
-            eprintln!("---请求头---");
-            eprintln!("{} {} HTTP/1.1", req.method, req.path);
-            eprintln!("Host: {}", url.host);
-            for (key, value) in req.headers.iter() {
-                let display_value = if key.eq_ignore_ascii_case("Authorization")
-                    || key.eq_ignore_ascii_case("Proxy-Authorization")
-                {
-                    // Mask credentials: show scheme but hide the actual token
-                    let parts: Vec<&str> = value.splitn(2, ' ').collect();
-                    if parts.len() == 2 {
-                        format!("{} ****", parts[0])
-                    } else {
-                        "****".to_string()
-                    }
-                } else if key.eq_ignore_ascii_case("Cookie")
-                    || key.eq_ignore_ascii_case("Set-Cookie")
-                {
-                    // Session cookies are credentials too — mask the value
-                    // (M-security: the previous code echoed them verbatim,
-                    // leaking sessions into pasted debug logs).
-                    "****".to_string()
-                } else {
-                    value.clone()
-                };
-                eprintln!("{}: {}", key, display_value);
-            }
-            eprintln!("---请求头结束---");
-        }
-
-        // Always show DNS resolution and connection info
-        if !self.config.quiet {
-            let host = &url.host;
-            let port = url.port;
-            eprint!("正在解析主机 {} ({})... ", host, host);
-            // Resolve through the shared DNS cache (M24): the display path
-            // previously called to_socket_addrs() directly, doubling every
-            // download's DNS traffic (the connect path caches; this one
-            // didn't).
-            let resolved = if self.config.no_dns_cache {
-                crate::dns::resolve_with_timeout(
-                    host,
-                    port,
-                    self.config.dns_timeout.or(self.config.timeout),
-                )
-            } else {
-                match crate::dns::cache_lookup(host, port) {
-                    Some(addrs) => Ok(addrs),
-                    None => {
-                        let result = crate::dns::resolve_with_timeout(
-                            host,
-                            port,
-                            self.config.dns_timeout.or(self.config.timeout),
-                        );
-                        if let Ok(ref addrs) = result {
-                            if !addrs.is_empty() {
-                                crate::dns::cache_insert(host, port, addrs.clone());
-                            }
-                        }
-                        result
-                    }
-                }
-            };
-            let first_ip = match resolved {
-                Ok(addrs) => {
-                    let ip_list: Vec<String> = addrs.iter().map(|a| a.ip().to_string()).collect();
-                    let first = ip_list.first().cloned().unwrap_or_default();
-                    eprintln!("{}", ip_list.join(", "));
-                    first
-                }
-                Err(_) => {
-                    eprintln!("（解析失败）");
-                    String::new()
-                }
-            };
-
-            eprint!("正在连接 {} ({})|{}|:{}... ", host, host, first_ip, port);
-            eprintln!("已连接。");
-        }
+        self.log_request_phase(url, &req);
 
         // Try HTTP/2 if enabled and applicable. On success the real response
         // (status/headers/body) flows into the same handling as HTTP/1.1 below
         // (server-response, cookies, redirects, auth, file writing). Any failure
         // falls back to HTTP/1.1.
-        #[cfg(feature = "http2")]
-        let mut response: HttpResponse = {
-            let mut h2_response: Option<(HttpResponse, H2BodyStream)> = None;
-            // HTTP/2 streaming (arch item 2): bodies stream to disk through
-            // H2BodyStream — no in-memory cap, so EVERY method (GET/HEAD/
-            // POST/PUT/DELETE) is eligible. The fallback boundary is exactly
-            // "request not yet sent" (connect errors → HTTP/1.1) vs "sent"
-            // (send errors → terminal): transparently re-running after the
-            // request went out would double-execute non-idempotent methods.
-            if crate::h2_integration::should_use_http2(url, &self.config) {
-                debug!("attempting HTTP/2 for {}", url.display());
-                match crate::h2_integration::H2Retriever::connect(url, &self.config) {
-                    Ok(mut h2_retriever) => {
-                        match h2_retriever.send_request_streaming(&req) {
-                            Ok((r, reader)) => {
-                                info!("HTTP/2 response {} for {}", r.status_code, url.display());
-                                h2_response = Some((r, reader));
-                            }
-                            // The request went out; a silent HTTP/1.1 retry
-                            // here would double-execute it. Terminal.
-                            Err(e) => {
-                                return Err(e);
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        debug!("HTTP/2 connection failed, falling back to HTTP/1.1: {}", e);
-                    }
-                }
-            }
-            match h2_response {
-                Some((r, reader)) => {
-                    // The body streams from the h2 RecvStream — no buffering.
-                    self.pending_body_reader =
-                        Some((Vec::new(), BodySource::Plain(Box::new(reader))));
-                    self.pending_return_info = None;
-                    self.pending_keep_alive = false;
-                    r
-                }
-                None => {
-                    let (r, leftover, source, return_info) = self.do_http_request(&req, url)?;
-                    self.pending_keep_alive = r.keep_alive() && return_info.is_some();
-                    self.pending_return_info = return_info;
-                    self.pending_body_reader = Some((leftover, source));
-                    r
-                }
-            }
-        };
-        #[cfg(not(feature = "http2"))]
-        let mut response = {
-            let (r, leftover, source, return_info) = self.do_http_request(&req, url)?;
-            self.pending_keep_alive = r.keep_alive() && return_info.is_some();
-            self.pending_return_info = return_info;
-            self.pending_body_reader = Some((leftover, source));
-            r
-        };
+        let response = self.send_request(url, &req)?;
 
-        if self.config.debug {
-            eprintln!("---响应头---");
-            eprintln!("{} {} {}", response.version, response.status_code, response.reason);
-            for (key, value) in response.headers.iter() {
-                eprintln!("{}: {}", key, value);
-            }
-            eprintln!("---响应头结束---");
-        }
-
-        // Show server response headers if --server-response is enabled.
-        // This must come BEFORE the spider early-return so that
-        // `wget -S --spider` prints the headers (matching GNU wget).
-        //
-        // GNU wget prints the response via LOG_ALWAYS (http.c:881
-        // print_response_line), so --server-response bypasses --quiet:
-        // `wget -q -S` still shows the headers. All lines, including the
-        // status line, are prefixed with two spaces (http.c:3491 passes
-        // "  " as the prefix to print_server_response).
-        if self.config.server_response {
-            eprintln!("  {} {} {}", response.version, response.status_code, response.reason);
-            for (key, value) in response.headers.iter() {
-                eprintln!("  {}: {}", key, value);
-            }
-        }
+        self.log_response_phase(&response);
 
         // Cookie + HSTS processing runs for EVERY response, including
         // spider/HEAD ones — wget handles Set-Cookie (http.c:3535-3561)
         // and Strict-Transport-Security (http.c:3676-3690) in gethttp
         // regardless of --spider. The previous spider early-return below
         // skipped both.
-        self.process_cookies(url, &response.headers);
-
-        // Process HSTS policy from the Strict-Transport-Security header.
-        // Only HTTPS responses can establish HSTS policy (RFC 6797 §8.1).
-        #[cfg(feature = "hsts")]
-        {
-            if self.config.hsts.enabled && url.scheme == Scheme::Https {
-                if let Some(sts) = response.headers.get("strict-transport-security") {
-                    self.hsts.add_from_header(&url.host, url.port, sts);
-                }
-            }
-        }
+        self.update_session_state(url, &response);
 
         // Spider mode: if response is successful, report file exists and return
         // without downloading the body (matches wget --spider behavior).
@@ -989,230 +772,17 @@ impl Retriever {
             }
         }
 
-        // Always show content length
-        if !self.config.quiet {
-            if let Some(len) = response.content_length() {
-                let human = ut_progress::format_size(len);
-                let ct = response.headers.content_type().unwrap_or("unknown");
-                eprintln!("长度：{} ({}) [{}]", len, human, ct);
-            }
+        self.log_transfer_plan(&response, output_path);
 
-            // Always show saving to
-            eprintln!("正在保存至: \"{}\"", output_path.file_name().unwrap_or_default().to_string_lossy());
-        }
-
-        // Authentication retry loop. Supports multi-round-trip auth schemes
-        // like NTLM which require 2 exchanges after the initial 401:
-        //   1. client → Type 1, server → 401 Type 2 challenge
-        //   2. client → Type 3, server → 200 (or another 401)
-        // We loop up to 3 times to allow NTLM's extra round trip.
-        let mut auth_round = 0u32;
-        const MAX_AUTH_ROUNDS: u32 = 3;
-        while response.status_code == 401 && creds.is_some() && auth_round < MAX_AUTH_ROUNDS {
-            auth_round += 1;
-            // Drain the 401 response body so the connection can go back to
-            // the pool for the authenticated retry, instead of being
-            // discarded by the pending_body_reader overwrite below (GNU
-            // wget skip_short_body, http.c). Only bodies with a known,
-            // bounded Content-Length are drained; anything else (chunked,
-            // EOF-delimited, huge) drops the connection as before.
-            self.discard_pending_body(response.headers.content_length(), 64 * 1024);
-            let www_auth = response.headers.www_authenticate();
-            if www_auth.is_empty() {
-                break;
-            }
-            let mut challenges = AuthChallenge::from_www_authenticate(&www_auth.join(", "));
-            // Try the strongest challenge first: NTLM > Digest > Basic
-            // (GNU wget http.c:2407-2445 stops scanning at NTLM as "the
-            // most secure" challenge). The previous header-order iteration
-            // sent Basic credentials to a server advertising
-            // `Basic, Digest` — a security downgrade. Stable sort keeps
-            // the relative order of equal-strength challenges.
-            challenges.sort_by_key(|c| match c.scheme {
-                AuthScheme::Ntlm => 0,
-                AuthScheme::Digest => 1,
-                AuthScheme::Bearer => 2,
-                AuthScheme::Basic => 3,
-            });
-            let mut auth_succeeded = false;
-            for challenge in &challenges {
-                // Log stale nonce — server says credentials are fine but nonce expired
-                if challenge.stale == Some(true) {
-                    debug!("nonce is stale for {}, retrying with new nonce", url.display());
-                }
-                if let Some(ref c) = creds {
-                    if let Ok(Some(auth_val)) = self.auth_dispatcher.authenticate(
-                        challenge,
-                        c,
-                        opts.method.as_str(),
-                        &url.full_path(),
-                        opts.post_data.as_deref(),
-                    ) {
-                        let retry_req = build_request(
-                            url,
-                            &self.config,
-                            &opts.headers,
-                            Some(opts.method),
-                            opts.post_data.clone().or(opts.body_data.clone()),
-                            opts.range_start,
-                            opts.if_modified_since.as_ref(),
-                            opts.if_none_match.as_deref(),
-                            cookie_str.as_deref(),
-                            Some(&auth_val),
-                            opts.use_proxy,
-                        );
-                        response = {
-                            let (r, leftover, source, return_info) = self.do_http_request(&retry_req, url)?;
-                            self.pending_keep_alive = r.keep_alive() && return_info.is_some();
-                            self.pending_return_info = return_info;
-                            self.pending_body_reader = Some((leftover, source));
-                            r
-                        };
-                        state.auth_finished = true;
-                        self.process_cookies(url, &response.headers);
-                        #[cfg(feature = "hsts")]
-                        {
-                            if self.config.hsts.enabled && url.scheme == Scheme::Https {
-                                if let Some(sts) = response.headers.get("strict-transport-security") {
-                                    self.hsts.add_from_header(&url.host, url.port, sts);
-                                }
-                            }
-                        }
-                        auth_succeeded = true;
-                        // Register Basic-authenticated hosts so later
-                        // requests to the same host:port send credentials
-                        // preemptively (wget register_basic_auth_host
-                        // http.c:2500) — without the memory every request
-                        // in a session/recursive crawl repeats the 401
-                        // round-trip.
-                        if challenge.scheme == AuthScheme::Basic {
-                            self.basic_authed_hosts
-                                .insert(basic_auth_host_key(&url.host, url.port));
-                        }
-                        break; // try next auth round (may be another 401 for NTLM)
-                    }
-                }
-            }
-            if !auth_succeeded {
-                break; // no challenge succeeded, give up
-            }
-        }
+        // Authentication retry loop (up to 3 rounds for NTLM's extra
+        // round trip) — see handle_auth_retry.
+        let response = self.handle_auth_retry(url, opts, state, response, cookie_str.as_deref(), creds.as_ref())?;
 
         let ct = response.headers.content_type().map(|s| s.to_string());
         let resp_meta = self.http_response_to_meta(&response, ct.as_deref());
 
         if response.is_redirect() {
-            state.redirect_count += 1;
-            // Arch 6.6-8: also track the hop at SESSION level. The per-hop
-            // ProtocolState dies between CLI-level follow-ups, so the check
-            // below previously never accumulated; chain_redirect_count
-            // survives across retrieve_with_retry calls within one chain
-            // (reset only at chain start in retrieve()).
-            self.chain_redirect_count += 1;
-            if self.chain_redirect_count > self.config.max_redirect {
-                self.chain_redirect_count = 0; // next independent download starts clean
-                return Err(RetrieveError::Response(WgetError::TooManyRedirects {
-                    max: self.config.max_redirect,
-                }));
-            }
-            if let Some(location) = response.location() {
-                let redirect_url = url.merge(location).map_err(RetrieveError::Protocol)?;
-
-                // RFC 9110: when a POST is redirected with 301/302/303, the
-                // follow-up request must be a GET without a body.  GNU wget
-                // (http.c:3912-3933) only downgrades POST to GET for 301/302;
-                // other custom methods (PUT, DELETE, etc.) are preserved.
-                // 303 always downgrades to GET; 307/308 always preserve.
-                let method_is_post = opts.method == ut_core::types::HttpMethod::Post;
-                if method_is_post && (response.status_code == 301
-                    || response.status_code == 302
-                    || response.status_code == 303)
-                {
-                    debug!(
-                        "{} redirect for POST: follow-up will use GET without body",
-                        response.status_code
-                    );
-                    self.redirect_get_method_urls.insert(redirect_url.display());
-                    // Chain-level suspension (wget SUSPEND_METHOD): also set
-                    // the session flag so the downgrade survives an HSTS
-                    // scheme rewrite of the target URL between hops.
-                    self.redirect_method_suspended = true;
-                }
-                // For non-POST methods with 303, also downgrade to GET.
-                if opts.method != ut_core::types::HttpMethod::Get
-                    && opts.method != ut_core::types::HttpMethod::Head
-                    && response.status_code == 303
-                {
-                    self.redirect_get_method_urls.insert(redirect_url.display());
-                    self.redirect_method_suspended = true;
-                }
-
-                // Security: block HTTPS -> HTTP downgrade when --https-only is set
-                if self.config.http.https_only && !redirect_url.scheme.is_secure() {
-                    warn!("blocking HTTPS->HTTP downgrade (https_only): {} -> {}",
-                        url.display(), redirect_url.display());
-                    return Err(RetrieveError::Protocol(WgetError::Other(
-                        format!("HTTPS->HTTP redirect blocked (--https-only): {}", redirect_url.display())
-                    )));
-                }
-
-                // Warn about cross-scheme or cross-host redirects for security awareness
-                if url.scheme != redirect_url.scheme {
-                    warn!("Cross-scheme redirect: {} -> {}", url.scheme, redirect_url.scheme);
-                }
-                if url.host != redirect_url.host {
-                    debug!("Cross-host redirect: {} -> {}", url.host, redirect_url.host);
-                }
-
-                // SSRF awareness: warn if redirect targets a private/loopback address.
-                // GNU wget 默认跟随所有重定向（包括私有 IP），保持兼容性不阻断。
-                // 但通过 eprintln! 直接打到 stderr 让用户立即看到 —— 这是一个
-                // 重要的安全信号：如果该 URL 来自不可信来源（如用户输入或上游
-                // 重定向链），SSRF 攻击者可能借此触达云元数据端点（169.254.169.254）、
-                // 内网服务、loopback 上的管理端口。
-                //
-                // --block-private-redirects 启用时阻断而非仅警告。
-                // is_private_ip 覆盖 loopback（V4/V6）、IPv4-mapped IPv6
-                // （::ffff:127.0.0.1 等已归一化为内嵌 IPv4 再分类）与
-                // ULA/link-local，无需再单独检查 is_loopback。
-                if let Ok(ref ip) = std::net::IpAddr::from_str(&redirect_url.host) {
-                    if is_private_ip(ip) {
-                        // 同时打 log 和 stderr，因为 warn! 在 -q 模式下被静音，
-                        // 而 SSRF 是用户应该始终看到的安全信号。
-                        warn!("SSRF risk: redirect targets private/loopback IP {}: {}",
-                            ip, redirect_url.display());
-                        eprintln!("utwget: WARNING: redirect to private/loopback IP {} (potential SSRF): {}",
-                            ip, redirect_url.display());
-
-                        // --block-private-redirects: 阻断重定向到私有 IP
-                        if self.config.block_private_redirects {
-                            return Err(RetrieveError::Protocol(WgetError::Other(
-                                format!("redirect to private/loopback IP {} blocked (--block-private-redirects): {}",
-                                    ip, redirect_url.display())
-                            )));
-                        }
-                    }
-                }
-
-                self.registry().register_redirection(&url.display(), &redirect_url.display());
-                self.progress.set_redirected(&redirect_url.display());
-                info!("redirected to {}", redirect_url.display());
-                // Drain the (usually tiny) redirect body so the keep-alive
-                // connection returns to the pool for the next hop — wget
-                // skip_short_body's exactly this before following
-                // (http.c:3866-3875). Without it every redirect hop opened
-                // a fresh TCP/TLS connection.
-                self.discard_pending_body(response.headers.content_length(), 64 * 1024);
-                // The outcome carries the RAW target (wget passes mynewloc
-                // unmasked internally, retr.c:1000-1013): the caller
-                // re-fetches it, and a masked string would turn embedded
-                // credentials into literal "***:***" userinfo that
-                // resolve_credentials would then treat as real ones
-                // (P2-5). Logging above stays masked for safety.
-                return Ok(RetrieveOutcome::Redirected(
-                    redirect_url.display_with_credentials(),
-                ));
-            }
+            return self.handle_redirect(url, opts, state, &response);
         }
 
         if response.not_modified() {
@@ -1283,56 +853,10 @@ impl Retriever {
             }));
         }
 
-        // Determine output path, considering Content-Disposition header
-        let output_path = if self.config.content_disposition {
-            // Try to get filename from Content-Disposition header
-            let content_disp_filename = response.headers.get("Content-Disposition")
-                .and_then(parse_content_disposition);
+        // Content-Disposition 文件名、目录创建（--no/--force-directories）
+        // 与 --unlink：见 resolve_output_location（架构 M3）。
+        let output_path = self.resolve_output_location(&response, output_path)?;
 
-            if let Some(ref filename) = content_disp_filename {
-                // Sanitize filename to prevent path traversal attacks
-                let safe_filename = sanitize_filename(filename);
-                debug!("using filename from Content-Disposition: {} (sanitized from: {})", safe_filename, filename);
-                let mut new_path = output_path.parent().unwrap_or(Path::new(".")).to_path_buf();
-                new_path.push(&safe_filename);
-                new_path
-            } else {
-                output_path.to_path_buf()
-            }
-        } else {
-            output_path.to_path_buf()
-        };
-
-        // Handle directory creation based on --no-directories / --force-directories
-        if let Some(parent) = output_path.parent() {
-            if !parent.as_os_str().is_empty() {
-                if self.config.no_directories {
-                    // --no-directories: don't create directory hierarchy
-                    // Only create if parent already exists
-                    if !parent.exists() {
-                        return Err(RetrieveError::Io(io::Error::new(
-                            io::ErrorKind::NotFound,
-                            format!("directory {} does not exist (--no-directories)", parent.display())
-                        )));
-                    }
-                } else if self.config.force_directories {
-                    // --force-directories: always create directory hierarchy
-                    fs::create_dir_all(parent).map_err(|e| {
-                        RetrieveError::Io(io::Error::new(e.kind(), format!("cannot create {:?}: {}", parent, e)))
-                    })?;
-                } else {
-                    // Default: create directory hierarchy
-                    fs::create_dir_all(parent).map_err(|e| {
-                        RetrieveError::Io(io::Error::new(e.kind(), format!("cannot create {:?}: {}", parent, e)))
-                    })?;
-                }
-            }
-        }
-
-        // Remove existing file if --unlink is set
-        if self.config.unlink && output_path.exists() {
-            fs::remove_file(&output_path).map_err(RetrieveError::Io)?;
-        }
 
         // Handle --start-pos: use configured start position or computed resume position
         let mut effective_resume_pos = self.config.start_position.unwrap_or(state.resume_position);
@@ -1557,6 +1081,86 @@ impl Retriever {
         // was None, file is dropped at end of function with no data to write.
 
         let elapsed = start.elapsed();
+        self.finalize_success(url, &response, &resp_meta, &output_path, body_bytes_read, elapsed, state)
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // retrieve_http 的阶段方法（架构 M3：原 913 行巨型函数按阶段拆分，
+    // 每个方法对应一个职责边界；控制流与提取前逐行等价）。
+    // ─────────────────────────────────────────────────────────────
+
+    /// Content-Disposition 文件名覆盖（--content-disposition）、目录创建
+    /// （--no-directories / --force-directories / 默认逐级创建）与
+    /// --unlink 预删除。返回最终输出路径。
+    fn resolve_output_location(
+        &mut self,
+        response: &HttpResponse,
+        output_path: &Path,
+    ) -> Result<PathBuf, RetrieveError> {
+        // Determine output path, considering Content-Disposition header
+        let output_path = if self.config.content_disposition {
+            // Try to get filename from Content-Disposition header
+            let content_disp_filename = response.headers.get("Content-Disposition")
+                .and_then(parse_content_disposition);
+
+            if let Some(ref filename) = content_disp_filename {
+                // Sanitize filename to prevent path traversal attacks
+                let safe_filename = sanitize_filename(filename);
+                debug!("using filename from Content-Disposition: {} (sanitized from: {})", safe_filename, filename);
+                let mut new_path = output_path.parent().unwrap_or(Path::new(".")).to_path_buf();
+                new_path.push(&safe_filename);
+                new_path
+            } else {
+                output_path.to_path_buf()
+            }
+        } else {
+            output_path.to_path_buf()
+        };
+
+        // Handle directory creation based on --no-directories / --force-directories
+        if let Some(parent) = output_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                if self.config.no_directories {
+                    // --no-directories: don't create directory hierarchy
+                    // Only create if parent already exists
+                    if !parent.exists() {
+                        return Err(RetrieveError::Io(io::Error::new(
+                            io::ErrorKind::NotFound,
+                            format!("directory {} does not exist (--no-directories)", parent.display())
+                        )));
+                    }
+                } else {
+                    // --force-directories 或默认路径：都创建目录层级
+                    fs::create_dir_all(parent).map_err(|e| {
+                        RetrieveError::Io(io::Error::new(e.kind(), format!("cannot create {:?}: {}", parent, e)))
+                    })?;
+                }
+            }
+        }
+
+        // Remove existing file if --unlink is set
+        if self.config.unlink && output_path.exists() {
+            fs::remove_file(&output_path).map_err(RetrieveError::Io)?;
+        }
+
+        Ok(output_path)
+    }
+
+    /// 下载成功收尾：进度完成行、配额检查、服务器时间戳、WARC 记录、
+    /// xattr、--adjust-extension 重命名、下载注册表（--convert-links）、
+    /// --preserve-permissions、--delete-after，构造 Success outcome。
+    // 参数面 = 成功收尾上下文（架构 M3 拆分保持行为优先）。
+    #[allow(clippy::too_many_arguments)]
+    fn finalize_success(
+        &mut self,
+        url: &ParsedUrl,
+        response: &HttpResponse,
+        resp_meta: &ResponseMeta,
+        output_path: &Path,
+        body_bytes_read: u64,
+        elapsed: std::time::Duration,
+        state: &mut ProtocolState,
+    ) -> Result<RetrieveOutcome, RetrieveError> {
         self.progress.finish(ut_progress::FinishStatus::Success {
             downloaded: body_bytes_read,
             elapsed,
@@ -1570,10 +1174,10 @@ impl Retriever {
         state.last_content_length = Some(body_bytes_read);
         state.head_done = true;
 
-        self.apply_server_timestamp(&output_path, &resp_meta);
+        self.apply_server_timestamp(output_path, resp_meta);
 
         #[cfg(feature = "warc")]
-        self.write_warc_record(&url.display(), &response, &resp_meta, &output_path);
+        self.write_warc_record(&url.display(), response, resp_meta, output_path);
 
         // Set extended attributes if enabled
         if self.config.xattr {
@@ -1583,7 +1187,7 @@ impl Retriever {
                 last_modified: resp_meta.last_modified.as_ref().map(|dt| dt.to_rfc2822()),
                 etag: resp_meta.etag.clone(),
             };
-            if let Err(e) = crate::xattr::set_xattr(&output_path, &metadata) {
+            if let Err(e) = crate::xattr::set_xattr(output_path, &metadata) {
                 log::warn!("failed to set xattr on {}: {}", output_path.display(), e);
             }
         }
@@ -1592,9 +1196,9 @@ impl Retriever {
         // This renames the file on disk, so it must happen before the registry
         // records the local path (used later by --convert-links).
         let final_output_path = if self.config.adjust_extension {
-            adjust_file_extension(&output_path, resp_meta.content_type.as_deref())
+            adjust_file_extension(output_path, resp_meta.content_type.as_deref())
         } else {
-            output_path.clone()
+            output_path.to_path_buf()
         };
 
         // Register the *final* local path so link conversion resolves to it.
@@ -1639,6 +1243,502 @@ impl Retriever {
         Ok(RetrieveOutcome::Success(result))
     }
 
+    /// 准备初始请求：清理过期 Cookie、解析凭据、构建抢先式认证头
+    /// （--auth-no-challenge 或本会话已 401 过的 host，wget
+    /// maybe_send_basic_creds，http.c:421-460）并构建 HTTP 请求。
+    fn prepare_request(
+        &mut self,
+        url: &ParsedUrl,
+        opts: &RequestOptions,
+    ) -> (Option<String>, Option<ut_core::types::Credentials>, HttpRequest) {
+        // Remove expired cookies before each request
+        self.cookie_jar.remove_expired();
+
+        let cookie_str = self.cookie_jar.serialize_for_header(&url.host, &url.path, url.scheme);
+        let creds = self.resolve_credentials(url);
+        let auth_header = if opts.auth_without_challenge {
+            if let Some(ref c) = creds {
+                let method = opts.method.as_str();
+                self.auth_dispatcher.preemptive_auth(c, &url.full_path(), method)
+            } else {
+                None
+            }
+        } else if self
+            .basic_authed_hosts
+            .contains(&basic_auth_host_key(&url.host, url.port))
+        {
+            // Preemptive Basic for a host that already completed a 401
+            // exchange in this session (wget maybe_send_basic_creds,
+            // http.c:421-460) — saves the repeated challenge round-trip.
+            creds.as_ref().map(|c| {
+                format!(
+                    "Basic {}",
+                    base64_encode(&format!("{}:{}", c.username, c.password.as_str()))
+                )
+            })
+        } else {
+            None
+        };
+
+        let req = build_request(
+            url,
+            &self.config,
+            &opts.headers,
+            Some(opts.method),
+            opts.post_data.clone().or(opts.body_data.clone()),
+            opts.range_start,
+            opts.if_modified_since.as_ref(),
+            opts.if_none_match.as_deref(),
+            cookie_str.as_deref(),
+            auth_header.as_deref(),
+            opts.use_proxy,
+        );
+        (cookie_str, creds, req)
+    }
+
+    /// 请求阶段 UI：时间戳行、--debug 请求头打印（脱敏）、DNS 解析与
+    /// 连接显示。纯显示，无状态修改。
+    fn log_request_phase(&self, url: &ParsedUrl, req: &HttpRequest) {
+        // Always show timestamp and URL (like wget does)
+        if !self.config.quiet {
+            let now = Local::now();
+            let display_url = url.display().trim_end_matches('#').to_string();
+            eprintln!("--{}--  {}", now.format("%Y-%m-%d %H:%M:%S"), display_url);
+        }
+
+        // Debug: show request headers (mask sensitive values)
+        if self.config.debug {
+            eprintln!("---请求头---");
+            eprintln!("{} {} HTTP/1.1", req.method, req.path);
+            eprintln!("Host: {}", url.host);
+            for (key, value) in req.headers.iter() {
+                let display_value = if key.eq_ignore_ascii_case("Authorization")
+                    || key.eq_ignore_ascii_case("Proxy-Authorization")
+                {
+                    // Mask credentials: show scheme but hide the actual token
+                    let parts: Vec<&str> = value.splitn(2, ' ').collect();
+                    if parts.len() == 2 {
+                        format!("{} ****", parts[0])
+                    } else {
+                        "****".to_string()
+                    }
+                } else if key.eq_ignore_ascii_case("Cookie")
+                    || key.eq_ignore_ascii_case("Set-Cookie")
+                {
+                    // Session cookies are credentials too — mask the value
+                    // (M-security: the previous code echoed them verbatim,
+                    // leaking sessions into pasted debug logs).
+                    "****".to_string()
+                } else {
+                    value.clone()
+                };
+                eprintln!("{}: {}", key, display_value);
+            }
+            eprintln!("---请求头结束---");
+        }
+
+        // Always show DNS resolution and connection info
+        if !self.config.quiet {
+            let host = &url.host;
+            let port = url.port;
+            eprint!("正在解析主机 {} ({})... ", host, host);
+            // Resolve through the shared DNS cache (M24): the display path
+            // previously called to_socket_addrs() directly, doubling every
+            // download's DNS traffic (the connect path caches; this one
+            // didn't).
+            let resolved = if self.config.no_dns_cache {
+                crate::dns::resolve_with_timeout(
+                    host,
+                    port,
+                    self.config.dns_timeout.or(self.config.timeout),
+                )
+            } else {
+                match crate::dns::cache_lookup(host, port) {
+                    Some(addrs) => Ok(addrs),
+                    None => {
+                        let result = crate::dns::resolve_with_timeout(
+                            host,
+                            port,
+                            self.config.dns_timeout.or(self.config.timeout),
+                        );
+                        if let Ok(ref addrs) = result {
+                            if !addrs.is_empty() {
+                                crate::dns::cache_insert(host, port, addrs.clone());
+                            }
+                        }
+                        result
+                    }
+                }
+            };
+            let first_ip = match resolved {
+                Ok(addrs) => {
+                    let ip_list: Vec<String> = addrs.iter().map(|a| a.ip().to_string()).collect();
+                    let first = ip_list.first().cloned().unwrap_or_default();
+                    eprintln!("{}", ip_list.join(", "));
+                    first
+                }
+                Err(_) => {
+                    eprintln!("（解析失败）");
+                    String::new()
+                }
+            };
+
+            eprint!("正在连接 {} ({})|{}|:{}... ", host, host, first_ip, port);
+            eprintln!("已连接。");
+        }
+    }
+
+    /// 发送请求：优先 HTTP/2（feature 门控，连接失败回退 HTTP/1.1；
+    /// 请求已发出后的错误是终态——静默重试会双重执行非幂等方法）。
+    /// 副作用：设置 pending_body_reader / pending_keep_alive /
+    /// pending_return_info，供正文读取阶段消费。
+    fn send_request(&mut self, url: &ParsedUrl, req: &HttpRequest) -> Result<HttpResponse, RetrieveError> {
+        #[cfg(feature = "http2")]
+        {
+            let mut h2_response: Option<(HttpResponse, H2BodyStream)> = None;
+            // HTTP/2 streaming (arch item 2): bodies stream to disk through
+            // H2BodyStream — no in-memory cap, so EVERY method (GET/HEAD/
+            // POST/PUT/DELETE) is eligible. The fallback boundary is exactly
+            // "request not yet sent" (connect errors → HTTP/1.1) vs "sent"
+            // (send errors → terminal): transparently re-running after the
+            // request went out would double-execute non-idempotent methods.
+            if crate::h2_integration::should_use_http2(url, &self.config) {
+                debug!("attempting HTTP/2 for {}", url.display());
+                match crate::h2_integration::H2Retriever::connect(url, &self.config) {
+                    Ok(mut h2_retriever) => match h2_retriever.send_request_streaming(req) {
+                        Ok((r, reader)) => {
+                            info!("HTTP/2 response {} for {}", r.status_code, url.display());
+                            h2_response = Some((r, reader));
+                        }
+                        // The request went out; a silent HTTP/1.1 retry
+                        // here would double-execute it. Terminal.
+                        Err(e) => {
+                            return Err(e);
+                        }
+                    },
+                    Err(e) => {
+                        debug!("HTTP/2 connection failed, falling back to HTTP/1.1: {}", e);
+                    }
+                }
+            }
+            match h2_response {
+                Some((r, reader)) => {
+                    // The body streams from the h2 RecvStream — no buffering.
+                    self.pending_body_reader =
+                        Some((Vec::new(), BodySource::Plain(Box::new(reader))));
+                    self.pending_return_info = None;
+                    self.pending_keep_alive = false;
+                    Ok(r)
+                }
+                None => {
+                    let (r, leftover, source, return_info) = self.do_http_request(req, url)?;
+                    self.pending_keep_alive = r.keep_alive() && return_info.is_some();
+                    self.pending_return_info = return_info;
+                    self.pending_body_reader = Some((leftover, source));
+                    Ok(r)
+                }
+            }
+        }
+        #[cfg(not(feature = "http2"))]
+        {
+            let (r, leftover, source, return_info) = self.do_http_request(req, url)?;
+            self.pending_keep_alive = r.keep_alive() && return_info.is_some();
+            self.pending_return_info = return_info;
+            self.pending_body_reader = Some((leftover, source));
+            Ok(r)
+        }
+    }
+
+    /// 响应阶段 UI：--debug 响应头打印与 --server-response 头打印
+    /// （LOG_ALWAYS 语义，绕过 --quiet；http.c:881/3491）。
+    fn log_response_phase(&self, response: &HttpResponse) {
+        if self.config.debug {
+            eprintln!("---响应头---");
+            eprintln!("{} {} {}", response.version, response.status_code, response.reason);
+            for (key, value) in response.headers.iter() {
+                eprintln!("{}: {}", key, value);
+            }
+            eprintln!("---响应头结束---");
+        }
+
+        // Show server response headers if --server-response is enabled.
+        // This must come BEFORE the spider early-return so that
+        // `wget -S --spider` prints the headers (matching GNU wget).
+        //
+        // GNU wget prints the response via LOG_ALWAYS (http.c:881
+        // print_response_line), so --server-response bypasses --quiet:
+        // `wget -q -S` still shows the headers. All lines, including the
+        // status line, are prefixed with two spaces (http.c:3491 passes
+        // "  " as the prefix to print_server_response).
+        if self.config.server_response {
+            eprintln!("  {} {} {}", response.version, response.status_code, response.reason);
+            for (key, value) in response.headers.iter() {
+                eprintln!("  {}: {}", key, value);
+            }
+        }
+    }
+
+    /// 会话状态更新：Set-Cookie 入 jar + HSTS 策略记录。
+    /// 对每个响应执行（包括 spider/HEAD），wget 在 gethttp 中同样
+    /// 不因 --spider 跳过（http.c:3535-3561 / 3676-3690）。
+    fn update_session_state(&mut self, url: &ParsedUrl, response: &HttpResponse) {
+        self.process_cookies(url, &response.headers);
+
+        // Process HSTS policy from the Strict-Transport-Security header.
+        // Only HTTPS responses can establish HSTS policy (RFC 6797 §8.1).
+        #[cfg(feature = "hsts")]
+        {
+            if self.config.hsts.enabled && url.scheme == Scheme::Https {
+                if let Some(sts) = response.headers.get("strict-transport-security") {
+                    self.hsts.add_from_header(&url.host, url.port, sts);
+                }
+            }
+        }
+    }
+
+    /// 传输计划显示：Content-Length 摘要与"正在保存至"行。
+    fn log_transfer_plan(&self, response: &HttpResponse, output_path: &Path) {
+        // Always show content length
+        if !self.config.quiet {
+            if let Some(len) = response.content_length() {
+                let human = ut_progress::format_size(len);
+                let ct = response.headers.content_type().unwrap_or("unknown");
+                eprintln!("长度：{} ({}) [{}]", len, human, ct);
+            }
+
+            // Always show saving to
+            eprintln!("正在保存至: \"{}\"", output_path.file_name().unwrap_or_default().to_string_lossy());
+        }
+    }
+
+    /// 认证重试循环（401）。支持多轮往返的方案（NTLM 需要 2 次额外
+    /// 交换），最多 3 轮。挑战按强度排序 NTLM > Digest > Bearer >
+    /// Basic（wget http.c:2407-2445），防止向 `Basic, Digest` 并存的
+    /// 服务器发送 Basic 降级。返回最终（可能已重试的）响应。
+    // 参数面 = 401 重试上下文（url/opts/state/response/cookie/凭据），
+    // 收拢为结构体属于后续 API 重构（架构 M3 拆分保持行为优先）。
+    #[allow(clippy::too_many_arguments)]
+    fn handle_auth_retry(
+        &mut self,
+        url: &ParsedUrl,
+        opts: &mut RequestOptions,
+        state: &mut ProtocolState,
+        mut response: HttpResponse,
+        cookie_str: Option<&str>,
+        creds: Option<&ut_core::types::Credentials>,
+    ) -> Result<HttpResponse, RetrieveError> {
+        let mut auth_round = 0u32;
+        const MAX_AUTH_ROUNDS: u32 = 3;
+        while response.status_code == 401 && creds.is_some() && auth_round < MAX_AUTH_ROUNDS {
+            auth_round += 1;
+            // Drain the 401 response body so the connection can go back to
+            // the pool for the authenticated retry, instead of being
+            // discarded by the pending_body_reader overwrite below (GNU
+            // wget skip_short_body, http.c). Only bodies with a known,
+            // bounded Content-Length are drained; anything else (chunked,
+            // EOF-delimited, huge) drops the connection as before.
+            self.discard_pending_body(response.headers.content_length(), 64 * 1024);
+            let www_auth = response.headers.www_authenticate();
+            if www_auth.is_empty() {
+                break;
+            }
+            let mut challenges = AuthChallenge::from_www_authenticate(&www_auth.join(", "));
+            // Try the strongest challenge first: NTLM > Digest > Basic
+            // (GNU wget http.c:2407-2445 stops scanning at NTLM as "the
+            // most secure" challenge). The previous header-order iteration
+            // sent Basic credentials to a server advertising
+            // `Basic, Digest` — a security downgrade. Stable sort keeps
+            // the relative order of equal-strength challenges.
+            challenges.sort_by_key(|c| match c.scheme {
+                AuthScheme::Ntlm => 0,
+                AuthScheme::Digest => 1,
+                AuthScheme::Bearer => 2,
+                AuthScheme::Basic => 3,
+            });
+            let mut auth_succeeded = false;
+            for challenge in &challenges {
+                // Log stale nonce — server says credentials are fine but nonce expired
+                if challenge.stale == Some(true) {
+                    debug!("nonce is stale for {}, retrying with new nonce", url.display());
+                }
+                if let Some(c) = creds {
+                    if let Ok(Some(auth_val)) = self.auth_dispatcher.authenticate(
+                        challenge,
+                        c,
+                        opts.method.as_str(),
+                        &url.full_path(),
+                        opts.post_data.as_deref(),
+                    ) {
+                        let retry_req = build_request(
+                            url,
+                            &self.config,
+                            &opts.headers,
+                            Some(opts.method),
+                            opts.post_data.clone().or(opts.body_data.clone()),
+                            opts.range_start,
+                            opts.if_modified_since.as_ref(),
+                            opts.if_none_match.as_deref(),
+                            cookie_str,
+                            Some(&auth_val),
+                            opts.use_proxy,
+                        );
+                        response = {
+                            let (r, leftover, source, return_info) = self.do_http_request(&retry_req, url)?;
+                            self.pending_keep_alive = r.keep_alive() && return_info.is_some();
+                            self.pending_return_info = return_info;
+                            self.pending_body_reader = Some((leftover, source));
+                            r
+                        };
+                        state.auth_finished = true;
+                        self.update_session_state(url, &response);
+                        auth_succeeded = true;
+                        // Register Basic-authenticated hosts so later
+                        // requests to the same host:port send credentials
+                        // preemptively (wget register_basic_auth_host
+                        // http.c:2500) — without the memory every request
+                        // in a session/recursive crawl repeats the 401
+                        // round-trip.
+                        if challenge.scheme == AuthScheme::Basic {
+                            self.basic_authed_hosts
+                                .insert(basic_auth_host_key(&url.host, url.port));
+                        }
+                        break; // try next auth round (may be another 401 for NTLM)
+                    }
+                }
+            }
+            if !auth_succeeded {
+                break; // no challenge succeeded, give up
+            }
+        }
+        Ok(response)
+    }
+
+    /// 重定向处理（调用方保证 response.is_redirect()）。
+    /// 链级计数（--max-redirect）、POST/303 方法降级（RFC 9110，
+    /// wget http.c:3912-3933）、--https-only 降级阻断、跨主机/跨
+    /// scheme 告警、私有 IP SSRF 告警与 --block-private-redirects
+    /// 阻断、小 body 排空后连接复用。返回 Redirected(原始目标)。
+    fn handle_redirect(
+        &mut self,
+        url: &ParsedUrl,
+        opts: &mut RequestOptions,
+        state: &mut ProtocolState,
+        response: &HttpResponse,
+    ) -> Result<RetrieveOutcome, RetrieveError> {
+        state.redirect_count += 1;
+        // Arch 6.6-8: also track the hop at SESSION level. The per-hop
+        // ProtocolState dies between CLI-level follow-ups, so the check
+        // below previously never accumulated; chain_redirect_count
+        // survives across retrieve_with_retry calls within one chain
+        // (reset only at chain start in retrieve()).
+        self.chain_redirect_count += 1;
+        if self.chain_redirect_count > self.config.max_redirect {
+            self.chain_redirect_count = 0; // next independent download starts clean
+            return Err(RetrieveError::Response(WgetError::TooManyRedirects {
+                max: self.config.max_redirect,
+            }));
+        }
+        if let Some(location) = response.location() {
+            let redirect_url = url.merge(location).map_err(RetrieveError::Protocol)?;
+
+            // RFC 9110: when a POST is redirected with 301/302/303, the
+            // follow-up request must be a GET without a body.  GNU wget
+            // (http.c:3912-3933) only downgrades POST to GET for 301/302;
+            // other custom methods (PUT, DELETE, etc.) are preserved.
+            // 303 always downgrades to GET; 307/308 always preserve.
+            let method_is_post = opts.method == ut_core::types::HttpMethod::Post;
+            if method_is_post && (response.status_code == 301
+                || response.status_code == 302
+                || response.status_code == 303)
+            {
+                debug!(
+                    "{} redirect for POST: follow-up will use GET without body",
+                    response.status_code
+                );
+                self.redirect_get_method_urls.insert(redirect_url.display());
+                // Chain-level suspension (wget SUSPEND_METHOD): also set
+                // the session flag so the downgrade survives an HSTS
+                // scheme rewrite of the target URL between hops.
+                self.redirect_method_suspended = true;
+            }
+            // For non-POST methods with 303, also downgrade to GET.
+            if opts.method != ut_core::types::HttpMethod::Get
+                && opts.method != ut_core::types::HttpMethod::Head
+                && response.status_code == 303
+            {
+                self.redirect_get_method_urls.insert(redirect_url.display());
+                self.redirect_method_suspended = true;
+            }
+
+            // Security: block HTTPS -> HTTP downgrade when --https-only is set
+            if self.config.http.https_only && !redirect_url.scheme.is_secure() {
+                warn!("blocking HTTPS->HTTP downgrade (https_only): {} -> {}",
+                    url.display(), redirect_url.display());
+                return Err(RetrieveError::Protocol(WgetError::Other(
+                    format!("HTTPS->HTTP redirect blocked (--https-only): {}", redirect_url.display())
+                )));
+            }
+
+            // Warn about cross-scheme or cross-host redirects for security awareness
+            if url.scheme != redirect_url.scheme {
+                warn!("Cross-scheme redirect: {} -> {}", url.scheme, redirect_url.scheme);
+            }
+            if url.host != redirect_url.host {
+                debug!("Cross-host redirect: {} -> {}", url.host, redirect_url.host);
+            }
+
+            // SSRF awareness: warn if redirect targets a private/loopback address.
+            // GNU wget 默认跟随所有重定向（包括私有 IP），保持兼容性不阻断。
+            // 但通过 eprintln! 直接打到 stderr 让用户立即看到 —— 这是一个
+            // 重要的安全信号：如果该 URL 来自不可信来源（如用户输入或上游
+            // 重定向链），SSRF 攻击者可能借此触达云元数据端点（169.254.169.254）、
+            // 内网服务、loopback 上的管理端口。
+            //
+            // --block-private-redirects 启用时阻断而非仅警告。
+            // is_private_ip 覆盖 loopback（V4/V6）、IPv4-mapped IPv6
+            // （::ffff:127.0.0.1 等已归一化为内嵌 IPv4 再分类）与
+            // ULA/link-local，无需再单独检查 is_loopback。
+            if let Ok(ref ip) = std::net::IpAddr::from_str(&redirect_url.host) {
+                if is_private_ip(ip) {
+                    // 同时打 log 和 stderr，因为 warn! 在 -q 模式下被静音，
+                    // 而 SSRF 是用户应该始终看到的安全信号。
+                    warn!("SSRF risk: redirect targets private/loopback IP {}: {}",
+                        ip, redirect_url.display());
+                    eprintln!("utwget: WARNING: redirect to private/loopback IP {} (potential SSRF): {}",
+                        ip, redirect_url.display());
+
+                    // --block-private-redirects: 阻断重定向到私有 IP
+                    if self.config.block_private_redirects {
+                        return Err(RetrieveError::Protocol(WgetError::Other(
+                            format!("redirect to private/loopback IP {} blocked (--block-private-redirects): {}",
+                                ip, redirect_url.display())
+                        )));
+                    }
+                }
+            }
+
+            self.registry().register_redirection(&url.display(), &redirect_url.display());
+            self.progress.set_redirected(&redirect_url.display());
+            info!("redirected to {}", redirect_url.display());
+            // Drain the (usually tiny) redirect body so the keep-alive
+            // connection returns to the pool for the next hop — wget
+            // skip_short_body's exactly this before following
+            // (http.c:3866-3875). Without it every redirect hop opened
+            // a fresh TCP/TLS connection.
+            self.discard_pending_body(response.headers.content_length(), 64 * 1024);
+            // The outcome carries the RAW target (wget passes mynewloc
+            // unmasked internally, retr.c:1000-1013): the caller
+            // re-fetches it, and a masked string would turn embedded
+            // credentials into literal "***:***" userinfo that
+            // resolve_credentials would then treat as real ones
+            // (P2-5). Logging above stays masked for safety.
+            return Ok(RetrieveOutcome::Redirected(
+                redirect_url.display_with_credentials(),
+            ));
+        }
+        // 3xx 但无 Location：按非重定向继续处理（原控制流落在主流程）。
+        Ok(RetrieveOutcome::Redirected(url.display()))
+    }
 
 
     /// Send an HTTP request and receive the response.
