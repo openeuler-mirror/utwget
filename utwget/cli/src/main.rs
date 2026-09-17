@@ -782,13 +782,23 @@ fn daemonize(redirect_stderr_to_null: bool) -> Result<i32, Box<dyn std::error::E
     // Child process - create new session
     let sid = unsafe { libc::setsid() };
     if sid < 0 {
-        return Err("setsid failed".into());
+        // We are already the first child: stderr may still be the terminal
+        // but this process has no controlling terminal anymore and must not
+        // fall back to the normal download flow. Terminate immediately.
+        safe_eprintln!("utwget: unable to daemonize: setsid failed");
+        unsafe { libc::_exit(1); }
     }
 
     // Second fork (prevent the daemon from acquiring a controlling terminal)
     let pid = unsafe { libc::fork() };
     if pid < 0 {
-        return Err("second fork failed".into());
+        // Same as above: the first child must NOT return through the
+        // normal flow — a future refactor of main()'s error handling could
+        // otherwise start a download from this half-daemonized process,
+        // losing the double-fork isolation. _exit skips atexit handlers
+        // and any chance of re-entering app code.
+        safe_eprintln!("utwget: unable to daemonize: second fork failed");
+        unsafe { libc::_exit(1); }
     }
     if pid > 0 {
         // First child - exit
