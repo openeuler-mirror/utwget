@@ -9,7 +9,6 @@ license = "LGPL-3.0-or-later"
 default = []
 
 [dependencies]
-ut-core = { path = "../core" }
 flate2 = "1"
 sha1 = "0.10"
 chrono = { version = "0.4" }

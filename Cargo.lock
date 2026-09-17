@@ -1789,7 +1789,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "ut-core",
- "ut-net",
  "webpki-roots 0.26.11",
 ]
 
@@ -1872,7 +1871,6 @@ dependencies = [
  "log",
  "sha1",
  "thiserror 2.0.18",
- "ut-core",
 ]
 
 [[package]]
