@@ -6,13 +6,48 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Original terminal attributes while ECHO is disabled for the password
-/// prompt (arch L2). Stored in a leaked Box so the signal handler can
-/// access it without allocation; tcsetattr is async-signal-safe.
+/// prompt (arch L2). Held in a process-lifetime cell so the signal handler
+/// can access it without allocation; tcsetattr is async-signal-safe.
+///
+/// The cell is allocated on the first prompt and REUSED for every later
+/// prompt (the previous implementation leaked one Box per prompt). It is
+/// never freed — one `termios` (~60 bytes) per process is the documented
+/// cost of lock-free signal-handler access. Prompts are serialized in the
+/// CLI flow, so the in-place update in `stash_original_termios` cannot
+/// race with a concurrent prompt.
 #[cfg(unix)]
-static SAVED_TERMIOS_PTR: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
+static SAVED_TERMIOS: std::sync::atomic::AtomicPtr<libc::termios> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
 #[cfg(unix)]
 static ECHO_DISABLED: AtomicBool = AtomicBool::new(false);
+
+/// Store the ORIGINAL (echo-enabled) terminal attributes for the signal
+/// handler. Allocates the shared cell once; later calls overwrite it.
+#[cfg(unix)]
+fn stash_original_termios(original: libc::termios) {
+    use std::sync::atomic::{AtomicPtr, Ordering};
+
+    let mut ptr = SAVED_TERMIOS.load(Ordering::SeqCst);
+    if ptr.is_null() {
+        let boxed = Box::into_raw(Box::new(original));
+        match SAVED_TERMIOS.compare_exchange(
+            std::ptr::null_mut(),
+            boxed,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(_) => return, // our allocation won
+            Err(existing) => unsafe {
+                // Lost the race (theoretical): reuse the winner's cell.
+                drop(Box::from_raw(boxed));
+                ptr = existing;
+            },
+        }
+    }
+    unsafe {
+        (*ptr) = original;
+    }
+}
 
 /// Restore terminal echo if a password prompt left it disabled.
 ///
@@ -22,11 +57,17 @@ static ECHO_DISABLED: AtomicBool = AtomicBool::new(false);
 #[cfg(unix)]
 pub fn restore_terminal_echo() {
     if ECHO_DISABLED.swap(false, Ordering::SeqCst) {
-        let ptr = SAVED_TERMIOS_PTR.swap(0, Ordering::SeqCst);
-        if ptr != 0 {
+        let ptr = SAVED_TERMIOS.load(Ordering::SeqCst);
+        if !ptr.is_null() {
+            // SAFETY: the cell is allocated once and never freed, and
+            // tcsetattr is async-signal-safe. It holds the ORIGINAL
+            // (echo-enabled) attributes: restoring from the signal handler
+            // must re-enable echo, not leave the terminal in the
+            // echo-disabled state (the previous implementation stashed the
+            // already-modified copy, so Ctrl+C during the prompt left the
+            // user's shell with echo off).
             unsafe {
-                let term = &*(ptr as *const libc::termios);
-                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, term);
+                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, ptr);
             }
         }
     }
@@ -59,23 +100,21 @@ pub(crate) fn prompt_password(prompt: &str) -> Option<String> {
         let mut term: libc::termios = unsafe { std::mem::zeroed() };
         // Get current terminal attributes
         if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut term) } == 0 {
-            // Disable echo; stash the original attributes so a SIGINT
+            // Disable echo; stash the ORIGINAL attributes so a SIGINT
             // during the prompt can restore them (arch L2 — previously the
             // terminal stayed echo-off after Ctrl+C, leaving the user's
             // shell unreadable).
-            let original_lflag = term.c_lflag;
+            let original = term;
             term.c_lflag &= !libc::ECHO;
             unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &term) };
-            let saved = Box::leak(Box::new(term));
-            SAVED_TERMIOS_PTR.store(saved as *const libc::termios as usize, Ordering::SeqCst);
+            stash_original_termios(original);
             ECHO_DISABLED.store(true, Ordering::SeqCst);
 
             let mut password = String::new();
             let result = std::io::stdin().read_line(&mut password);
 
-            // Re-enable echo
-            term.c_lflag = original_lflag;
-            unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &term) };
+            // Re-enable echo (restore the full original attribute set)
+            unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &original) };
             ECHO_DISABLED.store(false, Ordering::SeqCst);
 
             // Print newline since echo was disabled
