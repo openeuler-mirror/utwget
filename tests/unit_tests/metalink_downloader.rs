@@ -65,7 +65,7 @@ fn test_strips_dot_components() {
 
 #[test]
 fn mirror_fallback_tries_next_on_checksum_failure() {
-    use std::path::PathBuf;
+    
     use ut_metalink::checksum::{ChecksumType, FileChecksum};
     use ut_metalink::downloader::MetalinkDownloader;
     use ut_metalink::parser::{MetalinkFile, MetalinkResource};

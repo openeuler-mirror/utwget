@@ -3,7 +3,6 @@
 //! CONNECT proxy. The client tunnels through the proxy to reach FTPS.
 
 use std::io::{Read as _, Write as _};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
