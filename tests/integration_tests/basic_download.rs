@@ -318,7 +318,8 @@ Allow: /private/public/
     parser.load("example.com", content);
     assert_eq!(parser.is_allowed("example.com", "http://example.com/page"), Some(true));
     assert_eq!(parser.is_allowed("example.com", "http://example.com/private/secret"), Some(false));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/private/public/ok"), Some(true));
+    // B1：首匹配——/private/public/ok 的第一条匹配是 Disallow: /private/
+    assert_eq!(parser.is_allowed("example.com", "http://example.com/private/public/ok"), Some(false));
 }
 
 #[test]
@@ -334,9 +335,9 @@ Allow: /search/
 "#;
     let mut parser = RobotParser::new("Googlebot");
     parser.load("example.com", content);
-    // /search/ path is allowed, /search?q=test has path /search which doesn't match /search/
-    // Use a path that starts with /search/ instead
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/search/results?q=test"), Some(true));
+    // B1：首匹配——Googlebot 组内 Disallow: / 在 Allow: /search/ 之前，
+    // 一切路径皆禁
+    assert_eq!(parser.is_allowed("example.com", "http://example.com/search/results?q=test"), Some(false));
     assert_eq!(parser.is_allowed("example.com", "http://example.com/other"), Some(false));
 }
 

@@ -132,10 +132,11 @@ Allow: /tmp/public/
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
 
-    // Disallowed path
+    // 架构 B1：wget 首匹配语义（res.c:461-476）——文件顺序第一条
+    // 匹配的规则生效。/tmp/secret 与 /tmp/public/file 的第一条匹配
+    // 都是 Disallow: /tmp/ → 两者皆禁。
     assert_eq!(parser.is_allowed("example.com", "http://example.com/tmp/secret"), Some(false));
-    // Allowed exception
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/tmp/public/file"), Some(true));
+    assert_eq!(parser.is_allowed("example.com", "http://example.com/tmp/public/file"), Some(false));
 }
 
 #[test]
@@ -148,8 +149,10 @@ Allow: /public/
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
 
+    // 架构 B1：首匹配——Disallow: / 在 Allow: /public/ 之前，
+    // /public/file 的第一条匹配是 Disallow: / → 禁。
     assert_eq!(parser.is_allowed("example.com", "http://example.com/private/file"), Some(false));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/public/file"), Some(true));
+    assert_eq!(parser.is_allowed("example.com", "http://example.com/public/file"), Some(false));
 }
 
 // ============================================================================
@@ -407,7 +410,7 @@ Disallow: /admin/
 }
 
 #[test]
-fn test_longest_rule_wins() {
+fn test_first_match_wins() {
     let content = r#"
 User-agent: *
 Disallow: /a/
@@ -417,10 +420,13 @@ Allow: /a/b/c/
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
 
-    // Most specific (longest) rule should win
+    // 架构 B1：wget 首匹配（res.c:461-476），不是最长匹配——三条
+    // 规则的第一条 Disallow: /a/ 对所有 /a/ 下路径都生效。
     assert_eq!(parser.is_allowed("example.com", "http://example.com/a/x"), Some(false));
     assert_eq!(parser.is_allowed("example.com", "http://example.com/a/b/x"), Some(false));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/a/b/c/x"), Some(true));
+    assert_eq!(parser.is_allowed("example.com", "http://example.com/a/b/c/x"), Some(false));
+    // /a/ 之外不受影响
+    assert_eq!(parser.is_allowed("example.com", "http://example.com/b/x"), Some(true));
 }
 
 #[test]
