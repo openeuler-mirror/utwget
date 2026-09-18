@@ -173,17 +173,38 @@ impl Retriever {
     /// `TlsConnectionPool`，传入此构造器后所有 Retriever 共享同一池，从而
     /// 真正复用 keep-alive 连接。`TlsConnectionPool` 内部用 `Arc<Mutex<>>`
     /// 实现 Clone，clone 仅增加引用计数。
-    pub fn with_connection_pool(
-        config: Arc<Config>,
-        progress: Box<dyn ProgressDisplay>,
-        pool: TlsConnectionPool,
-    ) -> Self {
-        let mut cookie_jar = CookieJar::new();
+    /// Load cookies from `--load-cookies` file (if configured).
+    ///
+    /// 架构 SS-9：与 HSTS 加载端同型的同 fd 权限检查——world-writable
+    /// 的 cookie 文件可被本机任意用户注入/替换会话 cookie（保存端
+    /// 此前已有 0600 at-open-time，读端一直无校验）。检查到危险权限
+    /// 时拒绝加载并告警（非致命：仅丢失会话 cookie，不中断下载）。
+    fn load_cookie_jar(config: &Config) -> CookieJar {
+        let mut jar = CookieJar::new();
         if let Some(ref cookie_file) = config.cookie.input_file {
             if cookie_file.exists() {
                 match File::open(cookie_file) {
                     Ok(file) => {
-                        if let Err(e) = cookie_jar.load_from_reader(file) {
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            let mode = file
+                                .metadata()
+                                .map(|m| m.permissions().mode())
+                                .unwrap_or(0);
+                            if mode & 0o002 != 0 {
+                                warn!(
+                                    "cookie file {} is world-writable; refusing to load (security)",
+                                    cookie_file.display()
+                                );
+                                eprintln!(
+                                    "utwget: WARNING: cookie file {} is world-writable; refusing to load (security)",
+                                    cookie_file.display()
+                                );
+                                return jar;
+                            }
+                        }
+                        if let Err(e) = jar.load_from_reader(file) {
                             warn!("failed to load cookies: {}", e);
                         }
                     }
@@ -191,6 +212,15 @@ impl Retriever {
                 }
             }
         }
+        jar
+    }
+
+    pub fn with_connection_pool(
+        config: Arc<Config>,
+        progress: Box<dyn ProgressDisplay>,
+        pool: TlsConnectionPool,
+    ) -> Self {
+        let mut cookie_jar = Self::load_cookie_jar(&config);
 
         // Load .netrc if enabled (default: enabled, --no-netrc disables)
         let mut netrc = NetrcDb::new();
