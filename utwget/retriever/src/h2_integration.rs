@@ -290,6 +290,11 @@ impl H2Retriever {
         // the simplest correct approach; status parsing below is shared.
         let mut response = String::new();
         let mut buf = [0u8; 1];
+        // 架构 H-11：逐字节读取保持"不越过头部边界、无 TLS 握手字节
+        // 丢失"的语义，但必须设长度上限——恶意/异常代理永不发送
+        // 终止空行时，此循环无界累积内存（H1 路径 response.rs 有
+        // 64KB 头部上限，此处对齐）。
+        const MAX_CONNECT_RESPONSE: usize = 64 * 1024;
         loop {
             let n = stream.read(&mut buf)
                 .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
@@ -303,6 +308,12 @@ impl H2Retriever {
             response.push(buf[0] as char);
             if response.ends_with("\r\n\r\n") {
                 break;
+            }
+            if response.len() > MAX_CONNECT_RESPONSE {
+                return Err(RetrieveError::Protocol(WgetError::Http2(format!(
+                    "proxy CONNECT response exceeds {} bytes; abandoning",
+                    MAX_CONNECT_RESPONSE
+                ))));
             }
         }
 
