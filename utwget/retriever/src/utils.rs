@@ -588,7 +588,15 @@ pub(crate) fn build_proxy_request(
     proxy_password: Option<&str>,
 ) -> HttpRequest {
     let mut proxy_req = request.clone();
-    proxy_req.path = format!("http://{}:{}{}", target_host, target_port, request.path);
+    // 架构 H-10：IPv6 字面量目标必须加方括号（RFC 3986 §3.2.2）——
+    // 裸 `http://::1:8080/...` 是非法请求行（CONNECT 路径
+    // net/proxy.rs::build_connect_request 已正确处理，此处是缺口）。
+    let host_for_uri = if target_host.contains(':') {
+        format!("[{}]", target_host)
+    } else {
+        target_host.to_string()
+    };
+    proxy_req.path = format!("http://{}:{}{}", host_for_uri, target_port, request.path);
     
     // Add Proxy-Authorization header if credentials are provided
     if let (Some(user), Some(password)) = (proxy_user, proxy_password) {
@@ -1007,5 +1015,47 @@ mod compression_decision_tests {
             assert!(!should_decompress_gzip(Some("gzip"), CompressionMode::Auto, f), "{}", f);
         }
         assert!(should_decompress_gzip(Some("gzip"), CompressionMode::Auto, "data.gz.txt"));
+    }
+}
+
+#[cfg(test)]
+mod proxy_uri_tests {
+    use super::*;
+
+    // H-10：代理绝对 URI 的 IPv6 字面量加方括号（RFC 3986 §3.2.2）
+    #[test]
+    fn ipv6_target_gets_brackets_in_proxy_uri() {
+        use ut_core::config::Config;
+        use ut_core::url::ParsedUrl;
+        use ut_core::types::HttpMethod;
+        use ut_http::request::build_request;
+
+        let url = ParsedUrl::parse("http://[::1]:8080/x").unwrap();
+        let config = Config::default();
+        let req = build_request(
+            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None, false,
+        );
+        let proxy_req = build_proxy_request(&req, &url.host, url.port, None, None);
+        assert!(
+            proxy_req.path.starts_with("http://[::1]:8080/"),
+            "got: {}",
+            proxy_req.path
+        );
+    }
+
+    #[test]
+    fn ipv4_target_unchanged() {
+        use ut_core::config::Config;
+        use ut_core::url::ParsedUrl;
+        use ut_core::types::HttpMethod;
+        use ut_http::request::build_request;
+
+        let url = ParsedUrl::parse("http://127.0.0.1:8080/x").unwrap();
+        let config = Config::default();
+        let req = build_request(
+            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None, false,
+        );
+        let proxy_req = build_proxy_request(&req, &url.host, url.port, None, None);
+        assert_eq!(proxy_req.path, "http://127.0.0.1:8080/x");
     }
 }
