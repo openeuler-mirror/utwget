@@ -27,7 +27,8 @@ pub fn bar_success_line(
     report_speed_bytes: bool,
 ) -> String {
     let speed_str = if report_speed_bytes {
-        format!("{:.0} B/s", speed)
+        // 架构 P-1：bits 模式按比特显示（×8）
+        crate::format_speed_bits(speed)
     } else {
         crate::format_speed(speed)
     };
@@ -145,8 +146,9 @@ mod tests {
     }
 
     #[test]
-    fn bar_success_line_reports_bytes_when_requested() {
+    fn bar_success_line_reports_bits_when_requested() {
+        // P-1：report-speed=bits → ×8 比特显示（5 B/s = 40 b/s）
         let line = bar_success_line("f", 10, Some(10), Duration::from_secs(2), 5.0, true);
-        assert!(line.contains("B/s"), "expected plain B/s, got: {}", line);
+        assert!(line.contains("40.0 b/s"), "expected 40.0 b/s, got: {}", line);
     }
 }
