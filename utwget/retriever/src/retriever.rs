@@ -783,6 +783,16 @@ impl Retriever {
         // skipped both.
         self.update_session_state(url, &response);
 
+        // 304 Not Modified：无论 spider 与否都是"文件未变"（wget 的
+        // 304 处理先于 spider 分支；架构 H-4 后 304 不再被 is_redirect
+        // 吞掉，需在此显式处理）。304 body 实际为 header-only，按
+        // keep-alive 纪律小 body 排空后连接可复用。
+        if response.not_modified() {
+            self.discard_pending_body(response.headers.content_length(), 64 * 1024);
+            self.progress.finish(ut_progress::FinishStatus::NotModified);
+            return Ok(RetrieveOutcome::NotModified);
+        }
+
         // Spider mode: if response is successful, report file exists and return
         // without downloading the body (matches wget --spider behavior).
         // Redirects are handled in the redirect block below so the spider does
@@ -811,16 +821,11 @@ impl Retriever {
         let ct = response.headers.content_type().map(|s| s.to_string());
         let resp_meta = self.http_response_to_meta(&response, ct.as_deref());
 
-        if response.is_redirect() {
+        // 架构 H-4：仅在有 Location 时才进入重定向处理——wget 对无
+        // Location 的 3xx 按普通响应继续（http.c），原实现会构造
+        // Redirected(原 URL) 触发同一 URL 循环重取直至 max-redirect。
+        if response.is_redirect() && response.location().is_some() {
             return self.handle_redirect(url, opts, state, &response);
-        }
-
-        if response.not_modified() {
-            // Same keep-alive discipline as redirects: 304 bodies are
-            // header-only in practice; drain when small and bounded.
-            self.discard_pending_body(response.headers.content_length(), 64 * 1024);
-            self.progress.finish(ut_progress::FinishStatus::NotModified);
-            return Ok(RetrieveOutcome::NotModified);
         }
 
         // -N fallback: the server may have IGNORED If-Modified-Since and

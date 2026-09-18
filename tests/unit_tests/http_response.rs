@@ -76,8 +76,10 @@ fn test_is_redirect() {
     let resp = HttpResponse::new("HTTP/1.1".into(), 302, "Found".into());
     assert!(resp.is_redirect());
 
+    // H-4：304/305/306 不再被当作重定向（wget 仅跟随
+    // 300/301/302/303/307/308，http.c:103-107）
     let resp = HttpResponse::new("HTTP/1.1".into(), 304, "Not Modified".into());
-    assert!(resp.is_redirect());
+    assert!(!resp.is_redirect());
 
     let resp = HttpResponse::new("HTTP/1.1".into(), 200, "OK".into());
     assert!(!resp.is_redirect());
@@ -591,6 +593,7 @@ fn test_not_modified_response_parsing() {
     let resp = parse_response_head(raw).unwrap();
 
     assert!(resp.not_modified());
-    assert!(resp.is_redirect());
+    // H-4：304 不再被视为重定向
+    assert!(!resp.is_redirect());
     assert_eq!(resp.headers.etag(), Some("\"abc123\""));
 }
