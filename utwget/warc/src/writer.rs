@@ -1028,6 +1028,24 @@ impl WarcWriterImpl {
         } else {
             None
         };
+        // 架构 W1：block digest 必须在 header 序列化**之前**算好——
+        // 此前 header 先以 block_digest=None 写入文件，摘要算完后只
+        // 赋回内存对象，导致文件里该 resource 记录缺 WARC-Block-Digest。
+        // 第二遍流读临时文件计算 block digest（payload digest 已用掉
+        // 第一遍）。
+        let block_digest = if self.digest_enabled {
+            use std::io::Read as _;
+            let mut hasher = crate::digest::WarcDigest::new();
+            let mut buf = [0u8; 65536];
+            loop {
+                let n = data_file.read(&mut buf).map_err(WarcError::Io)?;
+                if n == 0 { break; }
+                hasher.update(&buf[..n]);
+            }
+            Some(hasher.finalize())
+        } else {
+            None
+        };
         data_file.rewind().map_err(WarcError::Io)?;
 
         let mut header = self.make_header(
@@ -1037,9 +1055,8 @@ impl WarcWriterImpl {
             content_length,
             format_date(date),
             payload_digest,
-            None, // block digest computed over streamed content below
+            block_digest,
         )?;
-        header.block_digest = None;
 
         // Write header, then stream the block, then separator — reusing
         // write_record would require materializing the block, so do the
@@ -1056,8 +1073,6 @@ impl WarcWriterImpl {
             self.last_record_offset = self.current_size;
             let header_bytes = header.serialize();
 
-            // Block digest streams alongside the copy.
-            let mut block_hasher = crate::digest::WarcDigest::new();
             if let Some(ref mut f) = self.file {
                 if self.gzip_enabled {
                     // Per-record gzip member: feed header+block+separator
@@ -1068,7 +1083,6 @@ impl WarcWriterImpl {
                     loop {
                         let n = data_file.read(&mut buf).map_err(WarcError::Io)?;
                         if n == 0 { break; }
-                        block_hasher.update(&buf[..n]);
                         encoder.write_all(&buf[..n]).map_err(WarcError::Io)?;
                     }
                     encoder.write_all(record_separator()).map_err(WarcError::Io)?;
@@ -1076,19 +1090,19 @@ impl WarcWriterImpl {
                     f.write_all(&member).map_err(WarcError::Io)?;
                     self.current_size += member.len() as u64;
                 } else {
+                    // 架构 W1：非 gzip 分支此前**从未写入 header_bytes**——
+                    // 只写 body+分隔符，resource 记录在文件中整个缺失
+                    // （gzip 分支正常）。先写 header 再流式写 body。
+                    f.write_all(&header_bytes).map_err(WarcError::Io)?;
                     let mut buf = [0u8; 65536];
                     loop {
                         let n = data_file.read(&mut buf).map_err(WarcError::Io)?;
                         if n == 0 { break; }
-                        block_hasher.update(&buf[..n]);
                         f.write_all(&buf[..n]).map_err(WarcError::Io)?;
                     }
                     f.write_all(record_separator()).map_err(WarcError::Io)?;
                     self.current_size += header_bytes.len() as u64 + content_length + 4;
                 }
-            }
-            if self.digest_enabled {
-                header.block_digest = Some(block_hasher.finalize());
             }
         }
 
