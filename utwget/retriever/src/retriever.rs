@@ -1029,23 +1029,23 @@ impl Retriever {
                         }
                     }
                 }
-            } else if true {
+            } else {
             // Determine if the response body is compressed (Content-Encoding).
             // If so, wrap the writer in a flate2 decompressor so that compressed
             // bytes read from the transport are decompressed before hitting disk.
             // This must happen AFTER de-chunking (handled inside stream_response_body),
             // since Content-Encoding applies to the entity body, not the transfer.
+            // 决策三重门控见 should_decompress_gzip（架构 H-5）。
             let encoding = response.headers.get("Content-Encoding");
             let writer: Box<dyn io::Write> = match encoding {
                 #[cfg(feature = "compression")]
-                Some(e) if e.eq_ignore_ascii_case("gzip") || e.eq_ignore_ascii_case("x-gzip") => {
+                Some(e) if crate::utils::should_decompress_gzip(
+                    Some(e),
+                    self.config.compression,
+                    &url.file,
+                ) => {
                     debug!("decompressing gzip response body");
                     Box::new(flate2::write::GzDecoder::new(file))
-                }
-                #[cfg(feature = "compression")]
-                Some(e) if e.eq_ignore_ascii_case("deflate") => {
-                    debug!("decompressing deflate response body");
-                    Box::new(flate2::write::ZlibDecoder::new(file))
                 }
                 _ => Box::new(file),
             };

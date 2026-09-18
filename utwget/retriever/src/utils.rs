@@ -948,3 +948,64 @@ pub(crate) fn create_dir_all_nofollow(dir: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+
+
+/// Decide whether a gzip `Content-Encoding` response body should be
+/// decompressed on write-out (架构 H-5)。
+///
+/// Three gates, mirroring GNU wget:
+/// 1. `--no-compression` (mode `None`) → never decompress, save as-is;
+/// 2. only gzip/x-gzip is ever decompressed — wget never advertises or
+///    unpacks deflate (http.c:1933-1937);
+/// 3. a URL file ending in `.gz`/`.tgz` skips decompression so the user
+///    does not end up with decompressed content under a `.gz` name
+///    (wget http.c:3815-3821 workaround).
+pub(crate) fn should_decompress_gzip(
+    encoding: Option<&str>,
+    mode: ut_core::types::CompressionMode,
+    url_file: &str,
+) -> bool {
+    if matches!(mode, ut_core::types::CompressionMode::None) {
+        return false;
+    }
+    let is_gzip = encoding
+        .map(|e| e.eq_ignore_ascii_case("gzip") || e.eq_ignore_ascii_case("x-gzip"))
+        .unwrap_or(false);
+    if !is_gzip {
+        return false;
+    }
+    !(url_file.ends_with(".gz") || url_file.ends_with(".tgz"))
+}
+
+#[cfg(test)]
+mod compression_decision_tests {
+    use super::*;
+    use ut_core::types::CompressionMode;
+
+    #[test]
+    fn gzip_decompressed_in_auto_mode() {
+        assert!(should_decompress_gzip(Some("gzip"), CompressionMode::Auto, "index.html"));
+        assert!(should_decompress_gzip(Some("x-gzip"), CompressionMode::Gzip, "index.html"));
+    }
+
+    #[test]
+    fn no_compression_never_decompresses() {
+        // H-5①：--no-compression 对已收到的 gzip 同样生效
+        assert!(!should_decompress_gzip(Some("gzip"), CompressionMode::None, "index.html"));
+    }
+
+    #[test]
+    fn deflate_never_decompressed() {
+        // H-5②：wget 从不解压 deflate，原样保存
+        assert!(!should_decompress_gzip(Some("deflate"), CompressionMode::Auto, "index.html"));
+    }
+
+    #[test]
+    fn gz_urls_skip_decompression() {
+        // H-5③：wget http.c:3815-3821 workaround
+        for f in ["data.gz", "archive.tgz", "pkg.tar.gz"] {
+            assert!(!should_decompress_gzip(Some("gzip"), CompressionMode::Auto, f), "{}", f);
+        }
+        assert!(should_decompress_gzip(Some("gzip"), CompressionMode::Auto, "data.gz.txt"));
+    }
+}
