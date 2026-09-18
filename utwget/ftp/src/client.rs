@@ -241,7 +241,13 @@ impl FtpClient {
     /// Returns `FtpError::Connect` if the connection fails or the server
     /// refuses the connection.
     pub fn connect(&mut self, host: &str, port: u16) -> Result<FtpResponse, FtpError> {
-        let addr = format!("{}:{}", host, port);
+        // 架构 F9：裸 IPv6 字面量必须加方括号——"2001:db8::1:21" 无法
+        // 解析为 socket 地址，连接必然失败。
+        let addr = if !host.starts_with('[') && host.parse::<std::net::Ipv6Addr>().is_ok() {
+            format!("[{}]:{}", host, port)
+        } else {
+            format!("{}:{}", host, port)
+        };
         let stream = std::net::TcpStream::connect(&addr).map_err(|e| FtpError::Connect(e.to_string()))?;
         stream.set_nonblocking(false).ok();
         stream.set_read_timeout(Some(self.timeout)).ok();

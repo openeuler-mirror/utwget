@@ -671,7 +671,16 @@ impl Retriever {
             let _ = ftps.quit();
             filter_glob_entries(&listing, glob_pattern, self.config.ignore_case)
         } else {
-            let mut ftp = ut_ftp::FtpClient::new().with_passive(self.config.ftp.passive);
+            // 架构 F10：glob 路径此前漏掉 with_timeout——固定 30s，
+            // 不随 --timeout/--read-timeout 变化（单文件路径一致）。
+            let glob_ftp_timeout = self
+                .config
+                .read_timeout
+                .or(self.config.timeout)
+                .unwrap_or(std::time::Duration::from_secs(30));
+            let mut ftp = ut_ftp::FtpClient::new()
+                .with_passive(self.config.ftp.passive)
+                .with_timeout(glob_ftp_timeout);
             let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
             ftp.connect(&pinned_host, url.port)
                 .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e))))?;
