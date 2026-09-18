@@ -1427,6 +1427,17 @@ impl FtpsClient {
         let text = self.dir_transfer(directory, "LIST")?;
         Ok(crate::listing::parse_listing(&text))
     }
+
+    /// LIST with the RAW server output preserved（架构 F11，见
+    /// `FtpClient::list_raw`）。
+    pub fn list_raw(
+        &mut self,
+        directory: Option<&str>,
+    ) -> Result<(String, Vec<crate::listing::FtpEntry>), FtpError> {
+        let text = self.dir_transfer(directory, "LIST")?;
+        let entries = crate::listing::parse_listing(&text);
+        Ok((text, entries))
+    }
 }
 
 impl Default for FtpsClient {
