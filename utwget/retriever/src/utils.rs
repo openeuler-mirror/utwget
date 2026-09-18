@@ -686,7 +686,6 @@ pub(crate) fn enforce_connect_ssrf(
     host: &str,
     port: u16,
 ) -> Result<(), RetrieveError> {
-    use crate::dns::is_private_ip;
     use std::str::FromStr;
 
     if !config.block_private_redirects {
@@ -708,7 +707,7 @@ pub(crate) fn enforce_connect_ssrf(
                 port,
                 config.dns_timeout.or(config.timeout),
             )
-            .map_err(|e| RetrieveError::Protocol(e))?;
+            .map_err(RetrieveError::Protocol)?;
             if !result.is_empty() {
                 crate::dns::cache_insert(host, port, result.clone());
             }
@@ -721,7 +720,7 @@ pub(crate) fn enforce_connect_ssrf(
     Ok(())
 }
 
-fn check_ssrf_addr(config: &Config, host: &str, ip: &std::net::IpAddr) -> Result<(), RetrieveError> {
+fn check_ssrf_addr(_config: &Config, host: &str, ip: &std::net::IpAddr) -> Result<(), RetrieveError> {
     use crate::dns::is_private_ip;
     if is_private_ip(ip) {
         warn!("SSRF risk: {} resolves to private/loopback IP {}", host, ip);
@@ -744,8 +743,10 @@ mod ssrf_tests {
     use std::sync::Arc;
 
     fn config_with_block(on: bool) -> Arc<Config> {
-        let mut c = Config::default();
-        c.block_private_redirects = on;
+        let c = Config {
+            block_private_redirects: on,
+            ..Default::default()
+        };
         Arc::new(c)
     }
 
@@ -778,10 +779,10 @@ mod ssrf_tests {
         // example.invalid 走真实解析路径；无解析结果视为放行（与
         // create_tcp_stream 的 fail-open on empty 一致）。这里验证
         // 字面量路径之外不 panic、错误消息形态正确。
-        match enforce_connect_ssrf(&cfg, "localhost", 1) {
-            Err(e) => assert!(e.to_string().contains("blocked")),
-            Ok(()) => {} // 某些环境 localhost 解析为 ::1 之外的公网映射
+        if let Err(e) = enforce_connect_ssrf(&cfg, "localhost", 1) {
+            assert!(e.to_string().contains("blocked"));
         }
+        // Ok(()) 亦合法：某些环境 localhost 解析为公网映射地址
     }
 
     #[test]

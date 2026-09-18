@@ -19,7 +19,7 @@ use ut_core::WgetError;
 use crate::protocol::apply_rate_limit;
 use crate::retriever::{filter_glob_entries, Retriever};
 use crate::types::{BodyResult, ProtocolState, RequestOptions, RetrieveError, RetrieveOutcome};
-use crate::utils::{apply_file_timestamp, enforce_connect_ssrf};
+use crate::utils::{apply_file_timestamp, enforce_connect_ssrf, ssrf_pinned_host};
 
 impl Retriever {
     /// Download an FTP directory: write the listing to `.listing`, then
@@ -339,8 +339,8 @@ impl Retriever {
         let mut ftp_client = ut_ftp::FtpClient::new()
             .with_passive(self.config.ftp.passive)
             .with_timeout(ftp_timeout);
-        enforce_connect_ssrf(&self.config, &url.host, url.port)?;
-        ftp_client.connect(&url.host, url.port)
+        let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
+        ftp_client.connect(&pinned_host, url.port)
             .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e))))?;
         ftp_client.login(&user, &password)
             .map_err(RetrieveError::Ftp)?;
@@ -574,8 +574,8 @@ impl Retriever {
             filter_glob_entries(&listing, glob_pattern, self.config.ignore_case)
         } else {
             let mut ftp = ut_ftp::FtpClient::new().with_passive(self.config.ftp.passive);
-            enforce_connect_ssrf(&self.config, &url.host, url.port)?;
-            ftp.connect(&url.host, url.port)
+            let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
+            ftp.connect(&pinned_host, url.port)
                 .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e))))?;
             ftp.login(&user, &password)
                 .map_err(|_| RetrieveError::Protocol(WgetError::FtpLoginRefused))?;
