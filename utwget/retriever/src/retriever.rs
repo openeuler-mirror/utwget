@@ -1775,7 +1775,7 @@ impl Retriever {
             // skip_short_body's exactly this before following
             // (http.c:3866-3875). Without it every redirect hop opened
             // a fresh TCP/TLS connection.
-            self.discard_pending_body(&response, 64 * 1024);
+            self.discard_pending_body(response, 64 * 1024);
             // The outcome carries the RAW target (wget passes mynewloc
             // unmasked internally, retr.c:1000-1013): the caller
             // re-fetches it, and a masked string would turn embedded

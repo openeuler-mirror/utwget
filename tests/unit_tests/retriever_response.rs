@@ -116,6 +116,6 @@ fn content_disposition_ignored_when_output_document_set() {
     assert_eq!(cd.as_deref(), Some("server-name.bin"));
     // 门控逻辑：-O 设置时 CD 结果被丢弃
     let output_document: Option<std::path::PathBuf> = Some("-".into());
-    let cd_applies = true && output_document.is_none();
+    let cd_applies = output_document.is_none();
     assert!(!cd_applies, "CD must be ignored when -O is given");
 }

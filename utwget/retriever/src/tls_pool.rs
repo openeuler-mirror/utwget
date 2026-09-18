@@ -33,9 +33,9 @@ impl PooledConnection {
             // 闭返回 0、连接被重置返回错，都判死；EAGAIN/EWOULDBLOCK
             // 表示无数据但连接存活。
             PooledConnection::Tcp(stream) => {
-                use std::io::Read;
+                // peek 是 TcpStream 的固有方法，无需 trait 导入
                 let mut probe = [0u8; 1];
-                match (&stream).peek(&mut probe) {
+                match stream.peek(&mut probe) {
                     Ok(0) => false,                          // 对端关闭（EOF）
                     Ok(_) => true,                           // 有待读数据，连接存活
                     Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => false,

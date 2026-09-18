@@ -262,46 +262,11 @@ impl H2Client {
         })
     }
 
-    /// Read the response body up to a maximum size to prevent OOM on huge
-    /// responses (e.g. multi-GB ISO downloads over HTTP/2). The HTTP/1.x
-    /// path streams the body to disk chunk-by-chunk, but the H2 path
-    /// accumulates into a Vec. We cap accumulation at `max_bytes` and return
-    /// an error if exceeded, so the caller can fall back to HTTP/1.1 or report
-    /// a clear error instead of being OOM-killed.
-    ///
-    /// # Arguments
-    ///
-    /// * `stream` - The response body stream.
-    /// * `max_bytes` - Maximum body size in bytes. If the body exceeds this,
-    ///   returns an error.
-    ///
-    /// # Returns
-    ///
-
-    /// Read the entire response body.
-    ///
-    /// **Warning**: This reads the entire body into memory. For large
-    /// downloads use [`Self::read_body_limited`] with a cap, or prefer the
-    /// HTTP/1.x path which streams to disk.
-    ///
-    /// # Arguments
-    ///
-    /// * `stream` - The response body stream.
-    ///
-    /// # Returns
-    ///
-    /// The response body as bytes.
-    pub fn read_body(&self, stream: &mut RecvStream) -> Result<Bytes, Box<dyn std::error::Error>> {
-        self.runtime.block_on(async {
-            let mut body = Vec::new();
-            while let Some(chunk_result) = stream.data().await {
-                let chunk = chunk_result?;
-                body.extend_from_slice(&chunk);
-            }
-            Ok(Bytes::from(body))
-        })
-    }
 }
+
+// 架构 H-14：无上限的 `read_body()`（整体读入内存，doc 引用的
+// read_body_limited 亦不存在）已删除——全仓零调用者，主路径一律经
+// H2BodyStream 流式写盘。保留它只留一个"将来被误用即 OOM"的隐患。
 
 /// Streaming reader over an HTTP/2 response body (arch item 2).
 ///
