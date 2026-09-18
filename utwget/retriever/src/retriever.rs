@@ -1130,8 +1130,11 @@ impl Retriever {
                         )));
                     }
                 } else {
-                    // --force-directories 或默认路径：都创建目录层级
-                    fs::create_dir_all(parent).map_err(|e| {
+                    // --force-directories 或默认路径：创建目录层级。
+                    // 逐级拒绝符号链接组件（架构 SS-3）：create_dir_all
+                    // 会跟随中间符号链接，多用户机器上预置
+                    // `out/host/dir -> ~/.ssh` 可劫持整个下载树。
+                    crate::utils::create_dir_all_nofollow(parent).map_err(|e| {
                         RetrieveError::Io(io::Error::new(e.kind(), format!("cannot create {:?}: {}", parent, e)))
                     })?;
                 }
