@@ -1216,8 +1216,11 @@ impl Retriever {
 
         self.total_downloaded += body_bytes_read;
         if self.total_downloaded > self.config.quota.unwrap_or(u64::MAX) {
-            log::warn!("quota exceeded ({} bytes downloaded, quota {})",
-                self.total_downloaded, self.config.quota.unwrap_or(0));
+            // 架构 F7：配额超限中止（wget QUOTEXC），此前仅 warn。
+            return Err(RetrieveError::Protocol(WgetError::QuotaExceeded {
+                downloaded: self.total_downloaded,
+                quota: self.config.quota.unwrap_or(0),
+            }));
         }
         state.last_content_length = Some(body_bytes_read);
         state.head_done = true;
