@@ -1127,8 +1127,14 @@ impl Retriever {
         response: &HttpResponse,
         output_path: &Path,
     ) -> Result<PathBuf, RetrieveError> {
-        // Determine output path, considering Content-Disposition header
-        let output_path = if self.config.content_disposition {
+        // Determine output path, considering Content-Disposition header.
+        // 架构 H-1：用户显式指定 -O/--output-document 时忽略 CD（GNU
+        // wget http.c:2319 同语义——-O 是用户的明确意图，服务器返回的
+        // 文件名不得覆盖它，包括 -O - 写 stdout 的场景）。CD 仅在
+        // 输出路径为自动推导时生效。
+        let output_path = if self.config.content_disposition
+            && self.config.output_document.is_none()
+        {
             // Try to get filename from Content-Disposition header
             let content_disp_filename = response.headers.get("Content-Disposition")
                 .and_then(parse_content_disposition);
