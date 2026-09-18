@@ -133,7 +133,7 @@ impl Retriever {
                     // 权限串（wget ftp.c:2441-2450 用 f->perms chmod），
                     // 此前用 default 权限。
                     if self.config.preserve_permissions {
-                        if let (Some(ref lf), Some(perms_str)) = (local_file.as_ref(), e.perms.as_deref()) {
+                        if let (Some(lf), Some(perms_str)) = (local_file.as_ref(), e.perms.as_deref()) {
                             if let Some(mode) =
                                 ut_ftp::listing::parse_permission_string(perms_str)
                             {

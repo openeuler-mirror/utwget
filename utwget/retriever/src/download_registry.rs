@@ -73,17 +73,19 @@ impl DownloadRegistry {
     ///
     /// * `url` - The URL that was downloaded.
     /// * `local_file` - The local filesystem path where the file was saved.
-    /// Removes a download registration (架构 C3：robots.txt 内部抓取
-    /// 的注册项撤销，防止 -k 转换指向已删除的临时文件)。
-    pub fn remove_download(&mut self, url: &str) {
-        let normalized = normalize_url(url);
-        self.downloads.remove(&normalized);
-    }
-
     pub fn register_download(&mut self, url: &str, local_file: &Path) {
         let normalized = normalize_url(url);
         self.downloads.insert(normalized.clone(), local_file.to_path_buf());
         self.url_to_local.insert(normalized, local_file.to_path_buf());
+    }
+
+    /// Removes a download registration.
+    ///
+    /// 架构 C3：robots.txt 内部抓取的注册项撤销——防止 -k 转换指向
+    /// 已删除的临时文件。
+    pub fn remove_download(&mut self, url: &str) {
+        let normalized = normalize_url(url);
+        self.downloads.remove(&normalized);
     }
 
     /// Mark a local path as HTML (Content-Type text/html).
