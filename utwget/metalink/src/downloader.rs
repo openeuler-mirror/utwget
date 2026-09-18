@@ -145,6 +145,17 @@ impl MetalinkDownloader {
     pub fn download(&self, file: &MetalinkFile, output_dir: &Path) -> Result<DownloadResult, MetalinkError> {
         let safe_name = sanitize_metalink_filename(&file.name);
         let output_path = output_dir.join(&safe_name);
+        // 架构 SS-5：下载写入同目录临时文件，校验（哈希+大小）通过后
+        // rename 原子提交——未校验内容不再以正式文件名暴露（TOCTOU
+        // 窗口），校验失败时正式路径从未被触碰。多个镜像复用同一
+        // 临时文件（下载方以 create/truncate 打开）。
+        let tmp_path = output_dir.join(format!(
+            ".{}.utwget-part-{}",
+            safe_name,
+            std::process::id()
+        ));
+        // 清理上次运行可能残留的临时文件
+        let _ = std::fs::remove_file(&tmp_path);
 
         // Mirror fallback (report 8.2-1, mirrors GNU wget metalink.c):
         // try resources in preference order; on download error OR checksum
@@ -157,18 +168,18 @@ impl MetalinkDownloader {
         for resource in resources {
             info!("downloading {} from {}", file.name, resource.url);
             let download_result =
-                (self.download_fn)(&resource.url, &output_path)
+                (self.download_fn)(&resource.url, &tmp_path)
                     .and_then(|_| {
                         // Verify checksums AND declared size before
                         // accepting the download.
-                        let checksums_ok = self.verify_file(file, &output_path)?;
+                        let checksums_ok = self.verify_file(file, &tmp_path)?;
                         if !checksums_ok {
                             return Err(MetalinkError::Download(format!(
                                 "checksum verification failed for {}",
                                 resource.url
                             )));
                         }
-                        let size_ok = self.verify_size(file, &output_path)?;
+                        let size_ok = self.verify_size(file, &tmp_path)?;
                         if !size_ok {
                             return Err(MetalinkError::Download(format!(
                                 "size verification failed for {} (expected {})",
@@ -181,6 +192,13 @@ impl MetalinkDownloader {
 
             match download_result {
                 Ok(()) => {
+                    // 校验通过：原子提交为正式文件名
+                    std::fs::rename(&tmp_path, &output_path).map_err(|e| {
+                        MetalinkError::Download(format!(
+                            "failed to commit verified download {}: {}",
+                            output_path.display(), e
+                        ))
+                    })?;
                     let elapsed = start.elapsed();
                     let bytes_downloaded = std::fs::metadata(&output_path)
                         .map(|m| m.len())
@@ -195,9 +213,10 @@ impl MetalinkDownloader {
                 Err(e) => {
                     warn!("mirror {} failed: {}; trying next", resource.url, e);
                     last_error = Some(e);
-                    // Remove the bad file before trying the next mirror
-                    // (wget metalink.c deletes on checksum failure).
-                    let _ = std::fs::remove_file(&output_path);
+                    // Remove the bad temp file before trying the next mirror
+                    // (wget metalink.c deletes on checksum failure). The
+                    // final path was never written.
+                    let _ = std::fs::remove_file(&tmp_path);
                 }
             }
         }
