@@ -53,9 +53,13 @@ impl ExitStatus {
         use ut_core::error::TlsError;
         match err {
             WgetError::FileNotFound(_)
-            | WgetError::FileExists(_)
             | WgetError::CannotCreateDir(_)
             | WgetError::WriteError(_) => ExitStatus::IoFail,
+
+            // 架构 E4：-nc "已存在跳过"不是错误（wget 对 -nc 跳过只
+            // 打日志，进程退出码不受影响）→ Success(0)。此前映射
+            // IoFail(3) 使批量下载因个别已存在文件而整体报错。
+            WgetError::FileExists(_) => ExitStatus::Success,
 
             WgetError::HostNotFound(_)
             | WgetError::ConnectionRefused
@@ -75,8 +79,12 @@ impl ExitStatus {
             // Deterministic garbage from the server (wget HERR → exit 7).
             WgetError::MalformedResponse(_) => ExitStatus::ProtocolError,
 
-            WgetError::Tls(TlsError::HandshakeFailed(_))
-            | WgetError::Tls(TlsError::CertError(_))
+            // 架构 E2：TLS 握手失败多为网络/协议层问题（wget
+            // CONSSLERR → NETWORK_FAIL 4）；证书语义失败（CertError/
+            // 自签/过期等）保持 SslAuthFail 5。
+            WgetError::Tls(TlsError::HandshakeFailed(_)) => ExitStatus::NetworkFail,
+
+            WgetError::Tls(TlsError::CertError(_))
             | WgetError::Tls(TlsError::HostnameMismatch { .. })
             | WgetError::Tls(TlsError::CertExpired)
             | WgetError::Tls(TlsError::CertNotYetValid)
