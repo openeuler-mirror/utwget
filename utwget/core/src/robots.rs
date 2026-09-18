@@ -377,8 +377,8 @@ impl RobotParser {
 /// An empty pattern matches everything. The `*` in the pattern is treated
 /// as a literal character (not a wildcard) per the robots.txt specification.
 /// If the pattern ends with `/`, it matches any path that starts with that prefix.
-/// Otherwise, the pattern matches only if it is a prefix of the path and the
-/// remainder of the path is empty, starts with `/`, or starts with `?`.
+/// The pattern matches if it is a pure byte-prefix of the path (wget
+/// res.c matches(): `Disallow: /docu` blocks `/document`).
 ///
 /// Both path and pattern are percent-decoded before comparison (RFC 4748).
 fn path_matches_rule(path: &str, pattern: &str) -> bool {
@@ -390,20 +390,15 @@ fn path_matches_rule(path: &str, pattern: &str) -> bool {
     let path = decoded_path.as_str();
     let pattern = decoded_pattern.as_str();
     if pattern == "*" {
-        return true;
+        return true; // 架构 B4（另行提交）：wget 视为字面量，永不匹配
     }
     if path == pattern {
         return true;
     }
-    if pattern.ends_with('/') && path.starts_with(pattern) {
-        return true;
-    }
-    if let Some(rest) = path.strip_prefix(pattern) {
-        if rest.is_empty() || rest.starts_with('/') || rest.starts_with('?') {
-            return true;
-        }
-    }
-    false
+    // 架构 B3：wget 的 res.c matches() 是**纯字节前缀**——
+    // `Disallow: /docu` 匹配 /document。此前要求剩余部分为空/'/'/'?'
+    // （Google 语义），导致该场景放行。
+    path.starts_with(pattern)
 }
 
 /// Percent-decodes a URL path component.

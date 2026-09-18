@@ -487,3 +487,17 @@ Disallow: /google-only/
         "named group matches by UA token"
     );
 }
+
+
+// B3：纯字节前缀（res.c matches()）——Disallow: /docu 挡 /document
+#[test]
+fn test_prefix_is_pure_byte_prefix() {
+    let content = r#"
+User-agent: *
+Disallow: /docu
+"#;
+    let mut parser = RobotParser::new("wget");
+    parser.load("example.com", content);
+    assert_eq!(parser.is_allowed("example.com", "http://example.com/document"), Some(false));
+    assert_eq!(parser.is_allowed("example.com", "http://example.com/docu?x=1"), Some(false));
+}
