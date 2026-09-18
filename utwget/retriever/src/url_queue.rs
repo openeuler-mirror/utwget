@@ -228,8 +228,72 @@ fn normalize(url: &str) -> String {
         Some(idx) => &url[..idx],
         None => url,
     };
-    match no_frag.strip_suffix('?') {
-        Some(stripped) => stripped.to_string(),
-        None => no_frag.to_string(),
+    let no_empty_query = match no_frag.strip_suffix('?') {
+        Some(stripped) => stripped,
+        None => no_frag,
+    };
+    // 架构 R6：host 大小写规范化——DNS 不区分大小写，页面同时出现
+    // "Example.com/x" 与 "example.com/x" 时此前会重复下载（scheme 与
+    // 路径保留原样：path 部分区分大小写）。
+    if let Some(scheme_end) = no_empty_query.find("://") {
+        let host_start = scheme_end + 3;
+        let host_end = no_empty_query[host_start..]
+            .find('/')
+            .map(|i| host_start + i)
+            .unwrap_or(no_empty_query.len());
+        let host = &no_empty_query[host_start..host_end];
+        // 跳过 user:pass@ 前缀，只规范化 host 段
+        let host_only_start = host.rfind('@').map(|i| i + 1).unwrap_or(0);
+        let (userinfo, host_only) = host.split_at(host_only_start);
+        if let Some(port_pos) = host_only.rfind(':') {
+            let (h, p) = host_only.split_at(port_pos);
+            if p[1..].chars().all(|c| c.is_ascii_digit()) {
+                return format!(
+                    "{}{}{}{}",
+                    no_empty_query[..host_start].to_ascii_lowercase(),
+                    userinfo,
+                    h.to_ascii_lowercase(),
+                    p
+                );
+            }
+        }
+        return format!(
+            "{}{}{}{}",
+            no_empty_query[..host_start].to_ascii_lowercase(),
+            userinfo,
+            host_only.to_ascii_lowercase(),
+            &no_empty_query[host_end..]
+        );
+    }
+    no_empty_query.to_string()
+}
+
+#[cfg(test)]
+mod normalize_tests {
+    use super::*;
+
+    // R6：host 大小写规范化——同一页面中 "Example.com/x" 与
+    // "example.com/x" 去重为一次下载
+    #[test]
+    fn host_case_is_normalized() {
+        assert_eq!(
+            normalize("HTTP://Example.COM/x"),
+            normalize("http://example.com/x")
+        );
+    }
+
+    #[test]
+    fn path_case_is_preserved() {
+        assert_ne!(normalize("http://x.com/A"), normalize("http://x.com/a"));
+    }
+
+    #[test]
+    fn userinfo_and_port_survive_normalization() {
+        assert_eq!(
+            normalize("ftp://User:P%40ss@Example.com:2121/pub"),
+            normalize("ftp://User:P%40ss@EXAMPLE.com:2121/pub")
+        );
+        // 非默认端口保留
+        assert_ne!(normalize("http://x.com:8080/"), normalize("http://x.com/"));
     }
 }
