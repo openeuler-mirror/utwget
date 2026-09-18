@@ -347,10 +347,30 @@ impl LinkConverter {
                                     // regardless of mirror directory depth).
                                     let target = std::path::Path::new(local_path);
                                     let mut rel = if convert_file_only {
-                                        target
+                                        // 架构 C1：对齐 wget convert_basename
+                                        //（convert.c:489-527）——提取本地文件
+                                        // 的 basename，若与原链接 basename
+                                        // 不同，则把它**嫁接回原 URL**（保留
+                                        // 目录部分，仅替换最后一段）。此前
+                                        // 直接用本地 basename 作为整个链接
+                                        // 值，跨目录链接（/deep/dir/p.html）
+                                        // 被改坏成裸文件名。
+                                        let local_base = std::path::Path::new(local_path)
                                             .file_name()
                                             .map(|f| f.to_string_lossy().to_string())
-                                            .unwrap_or_else(|| local_path.clone())
+                                            .unwrap_or_else(|| local_path.clone());
+                                        match lookup.rfind('/') {
+                                            Some(pos) => {
+                                                let org_base = &lookup[pos + 1..];
+                                                if org_base == local_base {
+                                                    lookup.clone()
+                                                } else {
+                                                    // &lookup[..pos+1] 已含末尾 '/'
+                                                    format!("{}{}", &lookup[..pos + 1], local_base)
+                                                }
+                                            }
+                                            None => local_base,
+                                        }
                                     } else {
                                         relative_path(&current_dir_owned, target)
                                     };
