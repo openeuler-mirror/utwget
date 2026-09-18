@@ -514,6 +514,11 @@ pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
     let status_line = std::str::from_utf8(lines.next()?).ok()?;
 
     let (version, status_code, reason) = headers::parse_status_line(status_line)?;
+    // 架构 SS-7：reason phrase 是服务器可控字符串，会流入 --debug、
+    // --server-response、错误消息与进度条等多个终端输出点（对比
+    // curl CVE-2017-7407）。在解析层统一过滤 C0/C1 控制字符（含
+    // ESC/CSI 序列），下游无需各自设防。
+    let reason: String = reason.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
 
     let mut resp = HttpResponse::new(version, status_code, reason);
 
