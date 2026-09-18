@@ -41,6 +41,9 @@ pub struct UrlPosition {
     pub expect_css: bool,
     /// Whether a meta robots nofollow directive disallows following this link.
     pub meta_disallow_follow: bool,
+    /// 架构 H-tag2：wget html-url.c tag_handle_form 对 form[action] 置
+    /// ignore_when_downloading=1——只参与链接转换，不作为下载目标。
+    pub convert_only: bool,
 }
 
 /// Returns the default list of tags to follow for URL extraction.
