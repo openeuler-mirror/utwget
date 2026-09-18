@@ -706,8 +706,21 @@ impl RecursiveRetriever {
                             }
 
                             if let Some(wait) = config.wait {
-                                debug!("waiting {:?}", wait);
-                                std::thread::sleep(wait);
+                                // 架构 R3：--random-wait 作用于**每次检索
+                                // 之间**的等待（wget sleep_between_retrievals，
+                                // retr.c——抖动 [0.5×wait, 1.5×wait)），此前
+                                // 只在重试退避生效、下载间隔固定 wait。
+                                let effective = if config.random_wait {
+                                    use rand::Rng;
+                                    let r: f64 = rand::thread_rng().gen_range(0.0..1.0);
+                                    std::time::Duration::from_secs_f64(
+                                        (0.5 + r) * wait.as_secs_f64(),
+                                    )
+                                } else {
+                                    wait
+                                };
+                                debug!("waiting {:?}", effective);
+                                std::thread::sleep(effective);
                             }
 
                             // _active guard drops here: active_count is
