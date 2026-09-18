@@ -788,7 +788,7 @@ impl Retriever {
         // 吞掉，需在此显式处理）。304 body 实际为 header-only，按
         // keep-alive 纪律小 body 排空后连接可复用。
         if response.not_modified() {
-            self.discard_pending_body(response.headers.content_length(), 64 * 1024);
+            self.discard_pending_body(&response, 64 * 1024);
             self.progress.finish(ut_progress::FinishStatus::NotModified);
             return Ok(RetrieveOutcome::NotModified);
         }
@@ -855,7 +855,7 @@ impl Retriever {
                             "Server file not newer than local file {} -- not retrieving.",
                             output_path.display()
                         );
-                        self.discard_pending_body(response.headers.content_length(), 64 * 1024);
+                        self.discard_pending_body(&response, 64 * 1024);
                         self.progress.finish(ut_progress::FinishStatus::NotModified);
                         return Ok(RetrieveOutcome::NotModified);
                     }
@@ -905,7 +905,7 @@ impl Retriever {
         if response.status_code == 416 {
             // 416: the local file already covers the requested range —
             // drain the (small) body and keep the connection alive.
-            self.discard_pending_body(response.headers.content_length(), 64 * 1024);
+            self.discard_pending_body(&response, 64 * 1024);
             self.progress.finish(ut_progress::FinishStatus::NotModified);
             let result = BodyResult {
                 bytes_read: 0,
@@ -1585,7 +1585,7 @@ impl Retriever {
             // wget skip_short_body, http.c). Only bodies with a known,
             // bounded Content-Length are drained; anything else (chunked,
             // EOF-delimited, huge) drops the connection as before.
-            self.discard_pending_body(response.headers.content_length(), 64 * 1024);
+            self.discard_pending_body(&response, 64 * 1024);
             let www_auth = response.headers.www_authenticate();
             if www_auth.is_empty() {
                 break;
@@ -1775,7 +1775,7 @@ impl Retriever {
             // skip_short_body's exactly this before following
             // (http.c:3866-3875). Without it every redirect hop opened
             // a fresh TCP/TLS connection.
-            self.discard_pending_body(response.headers.content_length(), 64 * 1024);
+            self.discard_pending_body(&response, 64 * 1024);
             // The outcome carries the RAW target (wget passes mynewloc
             // unmasked internally, retr.c:1000-1013): the caller
             // re-fetches it, and a masked string would turn embedded
@@ -2506,35 +2506,83 @@ impl Retriever {
     /// `max` are drained (the typical small HTML challenge page); chunked,
     /// EOF-delimited, or oversized bodies drop the connection (previous
     /// behavior). Mirrors GNU wget's skip_short_body (http.c).
-    fn discard_pending_body(&mut self, content_length: Option<u64>, max: u64) {
-        if let Some((leftover, mut source)) = self.pending_body_reader.take() {
-            if let Some(len) = content_length {
-                if len <= max {
-                    let mut remaining = len.saturating_sub(leftover.len() as u64);
-                    let mut tmp = [0u8; 8192];
-                    while remaining > 0 {
-                        let want = (remaining as usize).min(tmp.len());
-                        match source.read(&mut tmp[..want]) {
-                            Ok(0) => break,
-                            Ok(n) => remaining -= n as u64,
-                            Err(_) => break,
+    fn discard_pending_body(&mut self, response: &HttpResponse, max: u64) {
+        let Some((leftover, mut source)) = self.pending_body_reader.take() else {
+            return;
+        };
+        let content_length = response.headers.content_length();
+        let is_chunked = response.is_chunked();
+
+        // 连接可复用的判定与归还。
+        let mut reusable = self.pending_keep_alive;
+
+        if let Some(len) = content_length {
+            // 架构 H-13（CL 路径，原行为）：已知且 ≤max 的 body 直接
+            // 排空到 EOF 期望字节数。
+            if len <= max {
+                let mut remaining = len.saturating_sub(leftover.len() as u64);
+                let mut tmp = [0u8; 8192];
+                while remaining > 0 {
+                    let want = (remaining as usize).min(tmp.len());
+                    match source.read(&mut tmp[..want]) {
+                        Ok(0) => break,
+                        Ok(n) => remaining -= n as u64,
+                        Err(_) => {
+                            reusable = false;
+                            break;
                         }
                     }
-                    if remaining == 0 && self.pending_keep_alive {
-                        if let Some((host, port)) = self.pending_return_info.take() {
-                            match source {
-                                BodySource::Tls(mut t) => {
-                                    if let Some(conn) = t.take_inner() {
-                                        self.connection_pool.put_tls(&host, port, conn);
-                                    }
-                                }
-                                BodySource::Tcp(tcp) => {
-                                    self.connection_pool.put_tcp(&host, port, tcp);
-                                }
-                                _ => {}
-                            }
+                }
+                if remaining > 0 {
+                    reusable = false;
+                }
+            } else {
+                reusable = false;
+            }
+        } else if is_chunked {
+            // 架构 H-13：chunked 的 401/304/416 响应此前一律弃连——
+            // wget 的 skip_short_body 支持 chunked 跳过（http.c）。现在
+            // chunked body 在预算内逐块排空到终止块，连接可复用；超
+            // 预算或解析失败仍弃连。
+            let mut reader = io::Cursor::new(leftover).chain(&mut source);
+            let mut chunked = ut_http::chunked::ChunkedReader::new(&mut reader);
+            let mut budget: u64 = max;
+            let mut terminated = false;
+            loop {
+                match chunked.read_next_chunk() {
+                    Ok(Some(chunk)) => {
+                        if chunk.len() as u64 > budget {
+                            break; // 超预算：放弃排空
+                        }
+                        budget -= chunk.len() as u64;
+                    }
+                    Ok(None) => {
+                        terminated = true; // 终止块已到，连接干净
+                        break;
+                    }
+                    Err(_) => break, // 解析失败：放弃
+                }
+            }
+            if !terminated {
+                reusable = false;
+            }
+        } else {
+            // EOF-delimited body：只能读到对端关闭，连接不可复用。
+            reusable = false;
+        }
+
+        if reusable {
+            if let Some((host, port)) = self.pending_return_info.take() {
+                match source {
+                    BodySource::Tls(mut t) => {
+                        if let Some(conn) = t.take_inner() {
+                            self.connection_pool.put_tls(&host, port, conn);
                         }
                     }
+                    BodySource::Tcp(tcp) => {
+                        self.connection_pool.put_tcp(&host, port, tcp);
+                    }
+                    _ => {}
                 }
             }
         }
