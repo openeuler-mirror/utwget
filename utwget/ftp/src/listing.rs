@@ -613,3 +613,59 @@ fn month_abbrev_to_num(s: &str) -> Option<u32> {
         _ => None,
     }
 }
+
+
+/// Parse a Unix permission string (`rwxr-xr-x`, the 9 chars after the
+/// type char) into mode bits (架构 F12)。
+///
+/// `s` may include the leading type char (`-rw-r--r--`); it is skipped.
+/// Returns `None` for malformed input or non-Unix formats.
+pub fn parse_permission_string(s: &str) -> Option<u32> {
+    let bytes: Vec<u8> = s.bytes().collect();
+    // Skip the leading type char if present
+    let p: &[u8] = if bytes.len() >= 10 {
+        &bytes[1..10]
+    } else if bytes.len() == 9 {
+        &bytes[..]
+    } else {
+        return None;
+    };
+    let mut mode = 0u32;
+    for (i, &b) in p.iter().enumerate() {
+        // 每组三位：r=4, w=2, x=1（组位移 owner 6 / group 3 / other 0）
+        let digit: u32 = match b {
+            b'r' | b'R' => 4,
+            b'w' | b'W' => 2,
+            b'x' => 1,
+            b's' => 1, // setuid/setgid 同位含 exec
+            b'S' => 0,
+            b't' => 1, // sticky 同位含 exec
+            b'T' => 0,
+            b'-' => 0,
+            _ => return None,
+        };
+        mode |= digit << (6 - (i / 3) * 3);
+    }
+    Some(mode)
+}
+
+
+#[cfg(test)]
+mod perm_string_tests {
+    use super::*;
+
+    // F12：LIST 权限串 → mode bits
+    #[test]
+    fn parses_common_permission_strings() {
+        assert_eq!(parse_permission_string("-rw-r--r--"), Some(0o644));
+        assert_eq!(parse_permission_string("-rwxr-xr-x"), Some(0o755));
+        assert_eq!(parse_permission_string("drwx------"), Some(0o700));
+        assert_eq!(parse_permission_string("lrwxrwxrwx"), Some(0o777));
+    }
+
+    #[test]
+    fn rejects_malformed_strings() {
+        assert_eq!(parse_permission_string("rw"), None);
+        assert_eq!(parse_permission_string("-rwz-r--r--"), None);
+    }
+}
