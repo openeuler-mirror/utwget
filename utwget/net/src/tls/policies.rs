@@ -95,8 +95,12 @@ impl ServerCertVerifier for PinnedPubKeyVerifier {
 /// Parse a --pinnedpubkey string into a list of SHA-256 hash digests.
 ///
 /// Format: `sha256//<base64>` (matching curl/wget). Multiple pins
-/// separated by `;`. Returns an empty vec if no valid pins found.
-pub(super) fn parse_pinnedpubkey(s: &str) -> Vec<Vec<u8>> {
+/// separated by `;`.
+///
+/// 架构 SS-8：用户显式提供了 pinnedpubkey 却解析出 0 个有效 pin 时
+/// 返回 `Err`——静默回退普通 CA 校验会让用户误以为 pin 生效
+/// （如 `sha256://` 的拼写错误此前只 warn 后跳过）。
+pub(super) fn parse_pinnedpubkey(s: &str) -> Result<Vec<Vec<u8>>, String> {
     let mut pins = Vec::new();
     for entry in s.split(';') {
         let entry = entry.trim();
@@ -106,13 +110,19 @@ pub(super) fn parse_pinnedpubkey(s: &str) -> Vec<Vec<u8>> {
             if hash.len() == 32 {
                 pins.push(hash);
             } else {
-                log::warn!("--pinnedpubkey: invalid sha256 hash length ({}), expected 32", hash.len());
+                return Err(format!(
+                    "--pinnedpubkey: invalid sha256 hash length ({}), expected 32",
+                    hash.len()
+                ));
             }
         } else {
-            log::warn!("--pinnedpubkey: unsupported format '{}' (only sha256// is supported)", entry);
+            return Err(format!(
+                "--pinnedpubkey: unsupported format '{}' (only sha256// is supported)",
+                entry
+            ));
         }
     }
-    pins
+    Ok(pins)
 }
 
 /// Base64 decoder supporting both standard and URL-safe alphabets.
