@@ -192,6 +192,9 @@ impl Retriever {
         // the redirect handler — here the hostname has become a concrete
         // socket address, so this is the single choke point that catches
         // all connection targets (initial URL, redirects, recursive).
+        // Pin 语义（架构 SS-2）：下面的私网校验与本次连接遍历的是同一
+        // `sorted_addresses` 列表——"校验过的地址即连接的地址"，解析
+        // 结果不存在二次重解析窗口。
         if self.config.block_private_redirects {
             for addr in &sorted_addresses {
                 if is_private_ip(&addr.ip()) {

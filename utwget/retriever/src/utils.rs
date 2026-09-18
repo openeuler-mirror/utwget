@@ -783,4 +783,72 @@ mod ssrf_tests {
             Ok(()) => {} // 某些环境 localhost 解析为 ::1 之外的公网映射
         }
     }
+
+    #[test]
+    fn ssrf_pin_returns_literal_for_public() {
+        let cfg = config_with_block(true);
+        let pinned = ssrf_pinned_host(&cfg, "93.184.216.34", 80).unwrap();
+        assert_eq!(pinned, "93.184.216.34");
+    }
+
+    #[test]
+    fn ssrf_pin_passthrough_when_disabled() {
+        let cfg = config_with_block(false);
+        assert_eq!(ssrf_pinned_host(&cfg, "example.internal", 21).unwrap(), "example.internal");
+    }
+
+    #[test]
+    fn ssrf_pin_blocks_private_before_returning() {
+        let cfg = config_with_block(true);
+        assert!(ssrf_pinned_host(&cfg, "127.0.0.1", 21).is_err());
+    }
+}
+
+
+/// SSRF 校验 + 字面量 pin：flag 关闭时原样返回 `host`；开启时解析、
+/// 校验每个地址非私网，并返回验证过的 IP 字面量供连接使用——连接
+/// 目标即被校验的目标，消除"校验后重解析"的 rebinding 窗口（架构
+/// SS-2）。仅适用于连接地址不参与 TLS SNI/证书校验的路径（plain
+/// FTP 控制连接）；FTPS/H2 因 SNI 需要主机名，改用
+/// [`enforce_connect_ssrf`] 的共享 DNS 缓存 pin 语义。
+pub(crate) fn ssrf_pinned_host(
+    config: &Config,
+    host: &str,
+    port: u16,
+) -> Result<String, RetrieveError> {
+    use std::str::FromStr;
+
+    if !config.block_private_redirects {
+        return Ok(host.to_string());
+    }
+    // 字面量：校验后即连接目标本身。
+    if let Ok(ip) = std::net::IpAddr::from_str(host) {
+        check_ssrf_addr(config, host, &ip)?;
+        return Ok(host.to_string());
+    }
+    let addrs = match crate::dns::cache_lookup(host, port) {
+        Some(addrs) => addrs,
+        None => {
+            let result = crate::dns::resolve_with_timeout(
+                host,
+                port,
+                config.dns_timeout.or(config.timeout),
+            )
+            .map_err(RetrieveError::Protocol)?;
+            if !result.is_empty() {
+                crate::dns::cache_insert(host, port, result.clone());
+            }
+            result
+        }
+    };
+    let mut pinned: Option<String> = None;
+    for addr in &addrs {
+        check_ssrf_addr(config, host, &addr.ip())?;
+        if pinned.is_none() {
+            pinned = Some(addr.ip().to_string());
+        }
+    }
+    // 无解析结果：保持主机名（连接阶段按原错误路径失败）。
+    Ok(pinned.unwrap_or_else(|| host.to_string()))
+
 }
