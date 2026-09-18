@@ -66,8 +66,9 @@ impl Retriever {
             // and other raw bytes (M15). Directories get a trailing slash
             // so the child retrieval takes the listing path.
             let encoded = ut_core::url::encode_request_target(&child_path);
-            let child_url = format!("{}://{}:{}{}{}",
-                url.scheme.as_str(), url.host, url.port, encoded,
+            // 架构 F3：子 URL 保留父 URL 内嵌凭据（ftp_child_authority）
+            let child_url = format!("{}{}{}",
+                ftp_child_authority(url), encoded,
                 if e.is_dir { "/" } else { "" });
             let outcome: Result<u64, RetrieveError> = if e.is_symlink
                 && !self.config.ftp.retrieve_symlinks
@@ -684,8 +685,9 @@ impl Retriever {
             // was silently skipped). encode_request_target escapes
             // control/space/high bytes while keeping '/' and '?' intact.
             let encoded_name = ut_core::url::encode_request_target(&entry.name);
-            let concrete = format!("{}://{}:{}{}{}{}",
-                url.scheme.as_str(), url.host, url.port, dir_part, encoded_name,
+            // 架构 F3：glob 展开的子 URL 同样保留内嵌凭据
+            let concrete = format!("{}{}{}{}",
+                ftp_child_authority(url), dir_part, encoded_name,
                 if entry.is_dir { "/" } else { "" });
             match self.retrieve_new_chain_with_retry(&concrete) {
                 Ok(o) => last_outcome = o,
@@ -699,5 +701,51 @@ impl Retriever {
             Some(e) => Err(e),
             None => Ok(last_outcome),
         }
+    }
+}
+
+/// Builds the `scheme://[user[:password]@]host:port` prefix for child
+/// FTP URLs, preserving URL-embedded credentials (架构 F3)：此前子
+/// URL 只拼 host:port，父 URL 内嵌凭据在递归/glob 的每个子项上丢失，
+/// 子项重新匿名登录导致 530。凭据经 percent-encoding 处理特殊字符
+/// （与原始 URL 中的转义形态一致——ParsedUrl 保存的是解码值，此处
+/// 重新编码）。
+fn ftp_child_authority(url: &ParsedUrl) -> String {
+    let mut auth = String::from(url.scheme.as_str());
+    auth.push_str("://");
+    if let Some(ref user) = url.user {
+        auth.push_str(&ut_core::url::encode_request_target(user));
+        if let Some(ref pass) = url.password {
+            auth.push(':');
+            auth.push_str(&ut_core::url::encode_request_target(pass.as_str()));
+        }
+        auth.push('@');
+    }
+    auth.push_str(&url.host);
+    auth.push_str(&format!(":{}", url.port));
+    auth
+}
+
+#[cfg(test)]
+mod child_url_tests {
+    use super::*;
+    use ut_core::url::ParsedUrl;
+
+    #[test]
+    fn child_authority_preserves_embedded_credentials() {
+        // 架构 F3：URL 内嵌凭据必须出现在子 URL 中（ParsedUrl 保存
+        // 解码值，输出重新编码）
+        let url = ParsedUrl::parse("ftp://u:p%40ss@ftp.example.com:2121/pub/").unwrap();
+        let auth = ftp_child_authority(&url);
+        assert_eq!(auth, "ftp://u:p%40ss@ftp.example.com:2121");
+    }
+
+    #[test]
+    fn child_authority_anonymous_has_no_userinfo() {
+        let url = ParsedUrl::parse("ftp://ftp.example.com/pub/").unwrap();
+        assert_eq!(
+            ftp_child_authority(&url),
+            "ftp://ftp.example.com:21"
+        );
     }
 }
