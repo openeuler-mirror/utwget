@@ -1586,7 +1586,9 @@ impl Retriever {
             if www_auth.is_empty() {
                 break;
             }
-            let mut challenges = AuthChallenge::from_www_authenticate(&www_auth.join(", "));
+            // 架构 H-8：逐头解析——拼接会破坏 quoted-string 内含逗号的
+            // realm（`Basic realm="a, b"`）。
+            let mut challenges = AuthChallenge::from_www_authenticate_headers(&www_auth);
             // Try the strongest challenge first: NTLM > Digest > Basic
             // (GNU wget http.c:2407-2445 stops scanning at NTLM as "the
             // most secure" challenge). The previous header-order iteration

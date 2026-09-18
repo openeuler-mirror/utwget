@@ -149,6 +149,20 @@ impl AuthChallenge {
     /// assert_eq!(challenges[0].scheme, AuthScheme::Basic);
     /// assert_eq!(challenges[0].realm.as_deref(), Some("WallyWorld"));
     /// ```
+    /// Parse MULTIPLE `WWW-Authenticate` header values, merging their
+    /// challenges in order.
+    ///
+    /// 架构 H-8：此前调用方把多个头用 `", "` 拼接后再整体解析——
+    /// quoted-string 内含逗号的 realm（`Basic realm="a, b"`）会被错误
+    /// 拆分成两个 challenge。逐头解析后拼接结果集即可。
+    pub fn from_www_authenticate_headers<S: AsRef<str>>(headers: &[S]) -> Vec<AuthChallenge> {
+        let mut challenges = Vec::new();
+        for h in headers {
+            challenges.extend(Self::from_www_authenticate(h.as_ref()));
+        }
+        challenges
+    }
+
     pub fn from_www_authenticate(header: &str) -> Vec<AuthChallenge> {
         let mut challenges = Vec::new();
         let mut remainder = header.trim();
@@ -565,3 +579,47 @@ pub fn parse_www_authenticate(headers: &[&str]) -> Vec<AuthChallenge> {
     challenges
 }
 
+
+#[cfg(test)]
+mod multi_header_tests {
+    use super::*;
+
+    // H-8：多 WWW-Authenticate 头逐头解析——拼接会破坏 quoted-string
+    // 内含逗号的 realm
+    #[test]
+    fn quoted_realm_with_comma_survives_per_header_parse() {
+        let headers = vec![
+            r#"Basic realm="a, b""#.to_string(),
+            "Digest realm=d, nonce=xyz".to_string(),
+        ];
+        let challenges = AuthChallenge::from_www_authenticate_headers(&headers);
+        let basic = challenges.iter().find(|c| c.scheme == AuthScheme::Basic).unwrap();
+        assert_eq!(basic.realm.as_deref(), Some("a, b"), "quoted comma realm must survive");
+        let digest = challenges.iter().find(|c| c.scheme == AuthScheme::Digest).unwrap();
+        assert_eq!(digest.realm.as_deref(), Some("d"));
+    }
+
+    #[test]
+    fn ntlm_blob_plus_basic_survives_per_header_parse() {
+        // NTLM Type2 挑战是裸 base64 块（无 quoted-string 保护），与
+        // 后续头拼接后解析边界模糊；逐头解析则天然隔离。
+        let headers = vec![
+            "NTLM TlRMTVNTUAACAAAAAgAMADgAAAAGAvEE=".to_string(),
+            "Basic realm=x".to_string(),
+        ];
+        let challenges = AuthChallenge::from_www_authenticate_headers(&headers);
+        let basic = challenges.iter().find(|c| c.scheme == AuthScheme::Basic)
+            .expect("Basic challenge must survive the NTLM header");
+        assert_eq!(basic.realm.as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn per_header_parse_matches_single_header_semantics() {
+        // 良构输入下两种方式等价（quoted realm 已被解析器正确处理）
+        let headers = vec![r#"Basic realm="a, b""#.to_string()];
+        let per = AuthChallenge::from_www_authenticate_headers(&headers);
+        let single = AuthChallenge::from_www_authenticate(&headers.join(", "));
+        assert_eq!(per.len(), single.len());
+        assert_eq!(per[0].realm, single[0].realm);
+    }
+}
