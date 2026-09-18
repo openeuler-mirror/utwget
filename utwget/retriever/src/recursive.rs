@@ -228,7 +228,10 @@ impl RecursiveRetriever {
                 continue;
             }
 
-            if !self.is_url_allowed(&url_str, &start_host, &mut robot_parser) {
+            // 架构 R2：robots.txt 检查不施加于起始 URL（depth 0）——
+            // wget 只在 download_child（子链接）里检查 robots
+            //（recur.c:761-772），与 acc/rej 的 depth>0 豁免同理。
+            if entry.depth > 0 && !self.is_url_allowed(&url_str, &start_host, &mut robot_parser) {
                 debug!("URL not allowed by filter/robots: {}", url_str);
                 self.log_rejected_url(&url_str, "not allowed by filter/robots");
                 continue;
