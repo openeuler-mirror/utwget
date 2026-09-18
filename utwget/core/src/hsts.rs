@@ -413,18 +413,48 @@ impl HstsStore {
         }
         // Write HSTS file with 0600 permissions (owner-only) to protect
         // the user's browsing history, matching GNU wget behavior.
+        //
+        // 架构 SS-4：写入走"同目录临时文件（创建即 0600）→ rename 原子
+        // 替换"。此前直接 open(path, create+truncate)：① mode(0o600)
+        // 只在新建时生效，已存在的 0644 文件权限永不收紧；② 预置的
+        // 符号链接会被跟随写穿（加载端有 world-writable 检查，保存端
+        // 机制不对称）。rename 原子替换同时消除半写文件与符号链接
+        // 跟随（符号链接本身被替换而非其目标）。
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(path)
-                .map_err(WgetError::WriteError)?;
             use std::io::Write;
-            file.write_all(content.as_bytes()).map_err(WgetError::WriteError)?;
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos())
+                .unwrap_or(0);
+            let tmp = path.with_extension(format!("tmp-{}-{}", std::process::id(), nanos));
+            let cleanup = |tmp: &std::path::Path| {
+                let _ = fs::remove_file(tmp);
+            };
+            let mut file = match std::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(&tmp)
+            {
+                Ok(f) => f,
+                Err(e) => return Err(WgetError::WriteError(e)),
+            };
+            if let Err(e) = file.write_all(content.as_bytes()) {
+                cleanup(&tmp);
+                return Err(WgetError::WriteError(e));
+            }
+            // 确保落盘后替换，避免崩溃/断电留下空或半写的正式文件。
+            if let Err(e) = file.sync_all() {
+                cleanup(&tmp);
+                return Err(WgetError::WriteError(e));
+            }
+            drop(file);
+            if let Err(e) = fs::rename(&tmp, path) {
+                cleanup(&tmp);
+                return Err(WgetError::WriteError(e));
+            }
         }
         #[cfg(not(unix))]
         {
@@ -490,5 +520,62 @@ impl HstsStore {
 impl Default for HstsStore {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod hsts_save_tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn save_replaces_symlink_not_target_and_sets_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("utwget-hsts-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        // 预置符号链接指向"受害者"文件
+        let victim = base.join("victim.txt");
+        std::fs::write(&victim, b"do not touch").unwrap();
+        let hsts_path = base.join("hsts");
+        std::os::unix::fs::symlink(&victim, &hsts_path).unwrap();
+
+        let mut store = HstsStore::new();
+        store.add("example.com", 443, false, 3600);
+        store.save_to_file(&hsts_path).unwrap();
+
+        // 符号链接被替换为普通文件；受害者文件原样
+        let md = std::fs::symlink_metadata(&hsts_path).unwrap();
+        assert!(!md.file_type().is_symlink(), "symlink should be replaced");
+        assert_eq!(std::fs::read(&victim).unwrap(), b"do not touch");
+        assert_eq!(md.permissions().mode() & 0o777, 0o600, "mode must be 0600");
+        // 无残留临时文件
+        let leftovers: Vec<_> = std::fs::read_dir(&base).unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(leftovers.is_empty(), "temp files left: {:?}", leftovers);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_tightens_existing_world_readable_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("utwget-hsts-tight-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let hsts_path = base.join("hsts");
+        std::fs::write(&hsts_path, b"old").unwrap();
+        std::fs::set_permissions(&hsts_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        let mut store = HstsStore::new();
+        store.add("example.com", 443, false, 3600);
+        store.save_to_file(&hsts_path).unwrap();
+
+        let md = std::fs::metadata(&hsts_path).unwrap();
+        assert_eq!(md.permissions().mode() & 0o777, 0o600, "existing 0644 must be tightened");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
