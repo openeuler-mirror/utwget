@@ -19,7 +19,7 @@ use ut_core::WgetError;
 use crate::protocol::apply_rate_limit;
 use crate::retriever::{filter_glob_entries, Retriever};
 use crate::types::{BodyResult, ProtocolState, RequestOptions, RetrieveError, RetrieveOutcome};
-use crate::utils::apply_file_timestamp;
+use crate::utils::{apply_file_timestamp, enforce_connect_ssrf};
 
 impl Retriever {
     /// Download an FTP directory: write the listing to `.listing`, then
@@ -192,6 +192,9 @@ impl Retriever {
                 .with_timeout(self.config.read_timeout.or(self.config.timeout).unwrap_or(std::time::Duration::from_secs(60)));
 
             if self.config.ftp.ftps_implicit {
+                // Connect-time SSRF enforcement (架构 SS-1)：FTPS 控制连接
+                // 不经过 create_tcp_stream，需在此补检查。
+                enforce_connect_ssrf(&self.config, &url.host, port)?;
                 // Implicit FTPS: connect with TLS from the start
                 ftps_client.connect_implicit(&url.host, port)
                     .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e))))?;
@@ -336,6 +339,7 @@ impl Retriever {
         let mut ftp_client = ut_ftp::FtpClient::new()
             .with_passive(self.config.ftp.passive)
             .with_timeout(ftp_timeout);
+        enforce_connect_ssrf(&self.config, &url.host, url.port)?;
         ftp_client.connect(&url.host, url.port)
             .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e))))?;
         ftp_client.login(&user, &password)
@@ -570,6 +574,7 @@ impl Retriever {
             filter_glob_entries(&listing, glob_pattern, self.config.ignore_case)
         } else {
             let mut ftp = ut_ftp::FtpClient::new().with_passive(self.config.ftp.passive);
+            enforce_connect_ssrf(&self.config, &url.host, url.port)?;
             ftp.connect(&url.host, url.port)
                 .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e))))?;
             ftp.login(&user, &password)
