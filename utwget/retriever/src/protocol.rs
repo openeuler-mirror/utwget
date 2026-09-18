@@ -178,3 +178,47 @@ pub fn apply_rate_limit<W: Write + 'static>(writer: W, limit: Option<u64>) -> Bo
         _ => Box::new(writer),
     }
 }
+
+
+/// Writer wrapper that feeds byte counts into a `ProgressDisplay` during
+/// FTP/FTPS transfers (架构 F8：此前 FTP 进度条只在 begin/finish 各打印
+/// 一次，传输中途无更新——HTTP 路径经 stream_response_body 有 update，
+/// FTP 是缺口)。
+pub(crate) struct FtpProgressWriter<'a, W: Write> {
+    inner: W,
+    progress: &'a mut dyn ut_progress::ProgressDisplay,
+    resume_from: u64,
+    written: u64,
+    start: std::time::Instant,
+}
+
+impl<'a, W: Write> FtpProgressWriter<'a, W> {
+    pub(crate) fn new(
+        inner: W,
+        progress: &'a mut dyn ut_progress::ProgressDisplay,
+        resume_from: u64,
+        start: std::time::Instant,
+    ) -> Self {
+        FtpProgressWriter {
+            inner,
+            progress,
+            resume_from,
+            written: 0,
+            start,
+        }
+    }
+}
+
+impl<'a, W: Write> Write for FtpProgressWriter<'a, W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.written += n as u64;
+        self.progress
+            .update(self.resume_from + self.written, self.start.elapsed());
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
