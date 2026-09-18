@@ -270,10 +270,12 @@ impl WarcWriterImpl {
             .map(|p| p.to_path_buf())
             .unwrap_or_else(|| PathBuf::from("."));
 
+        // 架构 W5：轮转命名对齐 wget warc.c——连字符 + 5 位序号
+        //（base.warc.gz, base-00001.warc.gz, ...），此前是 base_001。
         let name = if self.file_counter == 1 {
             format!("{}{}", stem, ext)
         } else {
-            format!("{}_{:03}{}", stem, self.file_counter - 1, ext)
+            format!("{}-{:05}{}", stem, self.file_counter - 1, ext)
         };
 
         let path = parent.join(&name);
