@@ -667,6 +667,43 @@ impl RecursiveRetriever {
                                 }
                                 Ok(RetrieveOutcome::NotModified) => {
                                     any_downloaded.store(true, Ordering::Relaxed);
+                                    // 架构 R5：与串行路径一致——304 时从
+                                    // 本地副本提取链接并下钻（本地文件
+                                    // 未变，链接结构有效）；此前并行路径
+                                    // 直接跳过，与串行行为不一致。
+                                    let depth_limit = max_depth.unwrap_or(u32::MAX);
+                                    let at_or_beyond_limit = entry.depth >= depth_limit;
+                                    let dash_p_leaf = config.page_requisites
+                                        && at_or_beyond_limit
+                                        && (entry.depth == depth_limit
+                                            || entry.depth == depth_limit.saturating_add(1));
+                                    let descend = entry.depth < depth_limit || dash_p_leaf;
+                                    if descend {
+                                        let local = retriever
+                                            .download_registry()
+                                            .get_local(&url_str)
+                                            .cloned();
+                                        if let Some(lpath) = local {
+                                            if let Some(links) = extract_links_static(
+                                                &lpath, &url_str, &entry,
+                                                &html_extractor, &css_extractor, &config,
+                                            ) {
+                                                let doc_base =
+                                                    effective_base_url(&links, &url_str);
+                                                let mut q =
+                                                    queue.lock().unwrap_or_else(|e| e.into_inner());
+                                                for link in &links {
+                                                    if link.meta_disallow_follow { continue; }
+                                                    if dash_p_leaf && !link.inline { continue; }
+                                                    enqueue_child_static(
+                                                        link, &url_str, entry.depth, &mut q,
+                                                        &start_url_parsed, &config,
+                                                        doc_base.as_deref(),
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                                 Ok(RetrieveOutcome::Redirected(target)) => {
                                     let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
