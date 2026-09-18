@@ -250,11 +250,10 @@ impl LinkConverter {
         let content = std::fs::read_to_string(path)?;
 
         if opts.backup_converted {
-            let backup_ext = path
-                .extension()
-                .map(|e| format!("{}.orig", e.to_string_lossy()))
-                .unwrap_or_else(|| "orig".to_string());
-            let backup_path = path.with_extension(&backup_ext);
+            // 架构 C4：wget 的备份是整名追加（a.tar.gz → a.tar.gz.orig，
+            // convert.c write_backup_file）；with_extension 会把最后一段
+            // 扩展名替换掉，产出 a.tar.orig。
+            let backup_path = std::path::PathBuf::from(format!("{}.orig", path.display()));
             std::fs::copy(path, &backup_path).map_err(|e| {
                 ConvertError::BackupFailed(format!(
                     "{} -> {}: {}",
