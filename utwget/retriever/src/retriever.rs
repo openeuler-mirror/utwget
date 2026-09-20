@@ -130,6 +130,9 @@ pub struct Retriever {
     /// --max-redirect guard real at the retriever layer too (the CLI layer
     /// counts separately and remains authoritative for exit codes).
     chain_redirect_count: u32,
+    /// 架构 #3（功能实测）：重定向链首个 URL 派生的输出路径——
+    /// 后续跳沿用，保证最终文件名与原版 wget 一致。
+    chain_output_path: Option<std::path::PathBuf>,
     /// The HTTP method of the current request, used to skip body reading
     /// for HEAD responses (RFC 7230 §3.3: a HEAD response has no body).
     pending_method: ut_core::types::HttpMethod,
@@ -313,6 +316,9 @@ impl Retriever {
             redirect_get_method_urls: std::collections::HashSet::new(),
             redirect_method_suspended: false,
             chain_redirect_count: 0,
+            // 架构 #3（功能实测）：重定向链首个 URL 派生的输出路径——
+            // 后续跳沿用，保证最终文件名与原版 wget 一致。
+            chain_output_path: None,
             last_server_ip: std::cell::Cell::new(None),
             ftp_dir_depth: std::cell::Cell::new(0),
         };
@@ -376,6 +382,7 @@ impl Retriever {
     pub fn retrieve(&mut self, url: &str) -> Result<RetrieveOutcome, RetrieveError> {
         // New independent download → redirect chain starts fresh.
         self.chain_redirect_count = 0;
+        self.chain_output_path = None;
         // Do NOT clear redirect_get_method_urls here — it must persist
         // across the redirect chain (retrieve → RetrieveOutcome::Redirected
         // → retrieve again) so that build_request_options sees the URL
@@ -438,6 +445,7 @@ impl Retriever {
     ) -> Result<RetrieveOutcome, RetrieveError> {
         if reset_chain {
             self.chain_redirect_count = 0;
+            self.chain_output_path = None;
             // A fresh chain also starts with an unsuspended method (wget
             // retr.c SUSPEND_METHOD scope is one retrieve_url chain).
             self.redirect_method_suspended = false;
@@ -579,7 +587,17 @@ impl Retriever {
             url
         };
 
-        let output_path = self.determine_output_path(path_source_url)?;
+        // 架构 #3（功能实测）：GNU wget 对重定向链沿用**原始 URL** 的
+        // 输出文件名——此前每次跳转都按重定向目标重命名。链首记录
+        // 一次路径，后续所有跳转/重试沿用。
+        let output_path = match self.chain_output_path.clone() {
+            Some(p) => p,
+            None => {
+                let p = self.determine_output_path(path_source_url)?;
+                self.chain_output_path = Some(p.clone());
+                p
+            }
+        };
 
         // Debug: log output_path
         debug!("determine_output_path returned: {:?}", output_path);
