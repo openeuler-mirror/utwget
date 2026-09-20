@@ -6,7 +6,10 @@ license.workspace = true
 description = "CLI entry point for utwget: argument parsing, wgetrc config, application orchestration"
 
 [features]
-default = ["metalink", "hsts", "compression", "http2", "auth-ntlm"]
+# http2 不在 default 里（审查架构6）：should_use_http2 仍要求
+# --http2 显式 force（无 ALPN 协商），默认编译只会白白拖慢构建；
+# 语义 surprise 移除后，需要 H2 的用户显式 --features http2。
+default = ["metalink", "hsts", "compression", "auth-ntlm"]
 metalink = ["ut-metalink"]
 # 特性必须传播到 retriever（hsts/http2 在 retriever 内有 feature 门控
 # 代码路径，架构 M1 后二进制只经由本 crate 编译）。
