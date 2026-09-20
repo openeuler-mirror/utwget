@@ -437,11 +437,10 @@ impl ProgressDisplay for BarProgress {
         // pure functions in crate::status (架构 M6).
         match status {
             FinishStatus::Success { downloaded, elapsed } => {
-                let speed = if elapsed.as_millis() > 0 {
-                    downloaded as f64 / elapsed.as_secs_f64()
-                } else {
-                    0.0
-                };
+                // 架构 #8（功能实测）：亚毫秒级小文件下载 elapsed 为 0，
+                // 原实现直接显示 0.00 B/s。用 1ms 下限作分母，得到
+                // 符合直觉的瞬时速率（wget 对极快下载同样显示非零）。
+                let speed = downloaded as f64 / elapsed.as_secs_f64().max(0.001);
 
                 // Update to show 100% before clearing
                 self.downloaded = downloaded;
