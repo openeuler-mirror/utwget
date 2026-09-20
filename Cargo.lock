@@ -1921,6 +1921,7 @@ dependencies = [
  "ut-metalink",
  "ut-progress",
  "ut-retriever",
+ "ut-warc",
  "zeroize",
 ]
 

@@ -234,6 +234,43 @@ macro_rules! safe_println {
     }};
 }
 
+/// Logger wrapper that tees diagnostics into the WARC log capture buffer
+/// while delegating display to env_logger with its original env-driven
+/// filter. See `cli_main` for the rationale (审查功能6).
+struct WarcTeeLogger {
+    display: env_logger::Logger,
+    display_filter: log::LevelFilter,
+}
+
+impl log::Log for WarcTeeLogger {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::LevelFilter::Info
+    }
+
+    fn log(&self, record: &log::Record) {
+        if record.level() <= log::LevelFilter::Info {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            ut_warc::log_capture::append(&format!(
+                "[{} {} {}] {}\n",
+                secs,
+                record.level(),
+                record.target(),
+                record.args()
+            ));
+        }
+        if record.level() <= self.display_filter {
+            self.display.log(record);
+        }
+    }
+
+    fn flush(&self) {
+        self.display.flush();
+    }
+}
+
 /// Main entry point for the utwget command-line utility.
 ///
 /// This function orchestrates the entire download process:
@@ -267,7 +304,19 @@ pub fn cli_main() -> ExitCode {
     let rearranged = rearrange_args();
 
     // Initialize logger
-    env_logger::init();
+    // Logger with WARC log capture (审查功能6): diagnostics are ALWAYS
+    // teed into the WARC capture buffer at Info+ (archived by
+    // --warc-keep-log on close, mirroring GNU wget where the archived log
+    // is independent of console verbosity), while display keeps
+    // env_logger's env-driven default filter unchanged.
+    let display = env_logger::Builder::from_env(env_logger::Env::default()).build();
+    let display_filter = display.filter();
+    let logger = WarcTeeLogger {
+        display,
+        display_filter,
+    };
+    let _ = log::set_boxed_logger(Box::new(logger));
+    log::set_max_level(log::LevelFilter::Info);
 
     let args = match Args::try_parse_from(&rearranged) {
         Ok(a) => a,

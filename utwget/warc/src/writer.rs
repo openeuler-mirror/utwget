@@ -1207,10 +1207,9 @@ impl WarcWriterImpl {
         // anymore — but a plain flush still catches buffered-write errors
         // that a silent Drop would swallow (report 8.1-4).
         // --warc-keep-log: write metadata records (MANIFEST + invocation
-        // arguments), mirroring GNU wget warc_write_metadata
-        // (warc.c:1215-1260). The wget.log capture is not implemented —
-        // stderr redirection into the writer is invasive — but the
-        // MANIFEST and argument records carry the essential provenance.
+        // arguments + captured log), mirroring GNU wget warc_write_metadata
+        // (warc.c:1215-1260). The log capture lives in crate::log_capture
+        // and is fed by the cli logger format hook.
         // MUST run BEFORE self.file is taken: write_record needs the
         // handle.
         if self.keep_log && !self.produced_files.is_empty() {
@@ -1243,6 +1242,26 @@ impl WarcWriterImpl {
                 )?;
                 if let Err(e) = self.write_record(&header, body.as_bytes()) {
                     log::warn!("failed to write WARC metadata record {}: {}", uri, e);
+                }
+            }
+
+            // Actual log capture (审查功能6): the diagnostic log teed into
+            // crate::log_capture by the logger is archived here under the
+            // same URI GNU wget uses (warc.c:1254). Empty when nothing was
+            // logged — no record is written for an empty log.
+            let log_contents = crate::log_capture::take();
+            if !log_contents.is_empty() {
+                let header = self.make_header(
+                    WarcRecordType::Metadata,
+                    "metadata://gnu.org/software/wget/warc/wget.log",
+                    "text/plain",
+                    log_contents.len() as u64,
+                    format_date(now),
+                    None,
+                    self.block_digest_for(&log_contents),
+                )?;
+                if let Err(e) = self.write_record(&header, &log_contents) {
+                    log::warn!("failed to write WARC log record: {}", e);
                 }
             }
         }
