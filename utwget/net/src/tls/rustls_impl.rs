@@ -164,20 +164,22 @@ impl RustlsConnector {
         // - IANA 名称: TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
         // - OpenSSL 短名: AES256-GCM-SHA384
         // - 通配符: ALL, HIGH
-        // 用户传入的字符串按逗号/冒号分隔，每个名称映射到 rustls ALL_CIPHER_SUITES
-        // 中的对应项。不认识的名称跳过并 warn。
-        let custom_cipher_suites: Option<Vec<rustls::SupportedCipherSuite>> = config.ciphers.as_ref().map(|c| {
-            parse_cipher_list(c)
-        });
+        // 未知名称硬报错（审查：此前静默跳过并在全部未匹配时回落默认
+        // 套件，用户以为已受限实际没有。对齐 wget：GnuTLS 优先级解析
+        // 失败即失败）。
+        let custom_cipher_suites: Option<Vec<rustls::SupportedCipherSuite>> =
+            match config.ciphers.as_ref() {
+                Some(c) => Some(
+                    parse_cipher_list(c)
+                        .map_err(TlsError::CipherError)?,
+                ),
+                None => None,
+            };
 
         if let Some(ref suites) = custom_cipher_suites {
-            if suites.is_empty() {
-                log::warn!("--ciphers=\"{}\" matched no known cipher suites; falling back to default", config.ciphers.as_ref().unwrap());
-            } else {
-                log::info!("--ciphers matched {} cipher suite(s): {:?}",
-                    suites.len(),
-                    suites.iter().map(|s| s.suite()).collect::<Vec<_>>());
-            }
+            log::info!("--ciphers matched {} cipher suite(s): {:?}",
+                suites.len(),
+                suites.iter().map(|s| s.suite()).collect::<Vec<_>>());
         }
 
         // Build root certificate store
