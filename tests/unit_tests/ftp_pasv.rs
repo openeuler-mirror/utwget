@@ -57,3 +57,31 @@ fn pasv_garbage_rejected() {
 fn pasv_empty_parens_rejected() {
     assert!(parse_pasv_response("227 ()").is_err());
 }
+
+// ============================================================================
+// EPSV 端口解析（审查架构1：解析器自 ftps.rs 迁移至 data_conn.rs 统一维护）
+// ============================================================================
+
+use ut_ftp::data_conn::parse_epsv_port;
+
+#[test]
+fn epsv_port_standard_form() {
+    assert_eq!(
+        parse_epsv_port("Entering Extended Passive Mode (|||6446|)").unwrap(),
+        6446
+    );
+}
+
+#[test]
+fn epsv_port_extended_form_with_addr() {
+    assert_eq!(
+        parse_epsv_port("(2|1|132.235.1.2|6446|)").unwrap(),
+        6446
+    );
+}
+
+#[test]
+fn epsv_port_rejects_garbage() {
+    assert!(parse_epsv_port("no parens").is_err());
+    assert!(parse_epsv_port("(|||0|)").is_err(), "port 0 must be rejected");
+}

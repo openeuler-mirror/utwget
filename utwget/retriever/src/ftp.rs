@@ -287,7 +287,8 @@ impl Retriever {
                 ciphers: self.config.tls.ciphers.clone(),
             };
             let mut ftps_client = ut_ftp::FtpsClient::with_config(ftps_cfg)
-                .with_timeout(self.config.read_timeout.or(self.config.timeout).unwrap_or(std::time::Duration::from_secs(60)));
+                .with_timeout(self.config.read_timeout.or(self.config.timeout).unwrap_or(std::time::Duration::from_secs(60)))
+                .with_tcp_connector(build_ftps_connector(&self.config));
 
             if self.config.ftp.ftps_implicit {
                 // Connect-time SSRF enforcement (架构 SS-1)：FTPS 控制连接
@@ -408,6 +409,41 @@ impl Retriever {
 
             self.progress.begin(&url.display(), file_size, Some(state.resume_position));
             self.progress.reset();
+
+            // 架构 F6（补 FTPS，审查架构1）：-N/--timestamping 的 MDTM
+            // 比较此前只在 plain FTP 分支实现，FTPS 缺失 → --mirror over
+            // FTPS 全量重下。逻辑与 plain FTP 分支一致（MDTM 不新于本地
+            // 则跳过）。
+            if self.config.timestamping
+                && self.config.if_modified_since
+                && state.resume_position == 0
+            {
+                let remote_lm = ftps_client.mdtm(filename).ok().flatten();
+                if let Some(lm) = remote_lm {
+                    let local_newer = fs::metadata(output_path)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| {
+                            chrono::DateTime::<chrono::Utc>::from_timestamp(
+                                d.as_secs() as i64,
+                                d.subsec_nanos(),
+                            )
+                            .unwrap_or_default()
+                        });
+                    if let Some(local_t) = local_newer {
+                        if lm <= local_t {
+                            info!(
+                                "remote file {} is not newer than local copy; not retrieving",
+                                url.display()
+                            );
+                            ftps_client.quit().ok();
+                            self.progress.finish(ut_progress::FinishStatus::NotModified(None));
+                            return Ok(RetrieveOutcome::NotModified);
+                        }
+                    }
+                }
+            }
 
             let rate_writer = apply_rate_limit(file, self.config.limit_rate);
             // 架构 F8：FTPS 传输中途更新进度条（同 plain FTP）。
@@ -735,7 +771,8 @@ impl Retriever {
                 ciphers: self.config.tls.ciphers.clone(),
             };
             let mut ftps = ut_ftp::FtpsClient::with_config(ftps_cfg)
-                .with_timeout(self.config.read_timeout.or(self.config.timeout).unwrap_or(std::time::Duration::from_secs(60)));
+                .with_timeout(self.config.read_timeout.or(self.config.timeout).unwrap_or(std::time::Duration::from_secs(60)))
+                .with_tcp_connector(build_ftps_connector(&self.config));
             if self.config.ftp.ftps_implicit {
                 ftps.connect_implicit(&url.host, port)
                     .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e))))?;
@@ -859,6 +896,96 @@ fn ftp_child_authority(url: &ParsedUrl) -> String {
     auth.push_str(&url.host);
     auth.push_str(&format!(":{}", url.port));
     auth
+}
+
+/// Injected TCP connector for FtpsClient direct connections (审查架构1).
+///
+/// FtpsClient 直连此前走裸 `TcpStream::connect`，绕过 DNS 缓存、
+/// --force-ipv4v6 / prefer-family、连接期 SSRF 检查与 connect 超时。
+/// 这里用 crate::dns 的共享解析器 + 缓存（单一 DNS 实现）重建与
+/// `create_tcp_stream` 相同的管线；连接池刻意不参与（FTPS 控制连接
+/// 从不入池，也不得复用 HTTP keep-alive 连接）。
+fn build_ftps_connector(config: &std::sync::Arc<ut_core::Config>) -> ut_ftp::TcpConnector {
+    let config = config.clone();
+    std::sync::Arc::new(move |host, port| {
+        // 1. Shared DNS cache + resolver (single DNS implementation).
+        let mut addrs = match crate::dns::cache_lookup(host, port) {
+            Some(a) if !a.is_empty() => a,
+            _ => {
+                let resolved = crate::dns::resolve_with_timeout(
+                    host,
+                    port,
+                    config.dns_timeout.or(config.timeout),
+                )
+                .map_err(|e| std::io::Error::other(format!("DNS: {}", e)))?;
+                if !resolved.is_empty() {
+                    crate::dns::cache_insert(host, port, resolved.clone());
+                }
+                resolved
+            }
+        };
+
+        // 2. Address-family filter + prefer-family ordering (same policy as
+        // create_tcp_stream).
+        addrs.retain(|a| {
+            if config.force_ipv4 {
+                a.is_ipv4()
+            } else if config.force_ipv6 {
+                a.is_ipv6()
+            } else {
+                true
+            }
+        });
+        match config.prefer_family {
+            ut_core::AddressFamily::Ipv4 | ut_core::AddressFamily::PreferIpv4 => {
+                addrs.sort_by_key(|a| !a.is_ipv4());
+            }
+            ut_core::AddressFamily::Ipv6 | ut_core::AddressFamily::PreferIpv6 => {
+                addrs.sort_by_key(|a| !a.is_ipv6());
+            }
+            ut_core::AddressFamily::Unspecified => {}
+        }
+
+        // 3. Connect-time SSRF (same semantics as create_tcp_stream).
+        if config.block_private_redirects {
+            use crate::dns::is_private_ip;
+            for a in &addrs {
+                if is_private_ip(&a.ip()) {
+                    return Err(std::io::Error::other(format!(
+                        "connection to private/loopback address {} (host {}) blocked (--block-private-redirects)",
+                        a.ip(),
+                        host
+                    )));
+                }
+            }
+        }
+
+        // 4. Connect honoring --connect-timeout / --timeout (FTPS direct
+        // branch previously ignored timeouts entirely).
+        let connect_timeout = config.connect_timeout.or(config.timeout);
+        let mut last: Option<std::io::Error> = None;
+        for addr in addrs {
+            let attempt = match connect_timeout {
+                Some(t) => std::net::TcpStream::connect_timeout(&addr, t),
+                None => std::net::TcpStream::connect(addr),
+            };
+            match attempt {
+                Ok(s) => {
+                    if let Some(t) = config.read_timeout.or(config.timeout) {
+                        s.set_read_timeout(Some(t)).ok();
+                    }
+                    if let Some(t) = config.timeout {
+                        s.set_write_timeout(Some(t)).ok();
+                    }
+                    return Ok(s);
+                }
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.unwrap_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection failed")
+        }))
+    })
 }
 
 #[cfg(test)]

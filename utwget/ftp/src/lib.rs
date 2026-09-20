@@ -10,4 +10,4 @@ pub use command::{FtpCommand, FtpResponse};
 pub use data_conn::{DataConnection, DataConnectionMode};
 pub use listing::{FtpEntry, ListingFormat};
 #[cfg(feature = "ftps")]
-pub use ftps::{FtpsClient, FtpsConfig};
+pub use ftps::{FtpsClient, FtpsConfig, TcpConnector};
