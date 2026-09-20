@@ -11,7 +11,7 @@ use std::io::Cursor;
 #[test]
 fn test_parse_simple_cookie() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("session=abc123", "example.com", "/");
+    jar.parse_set_cookie("session=abc123", "example.com", "/", true);
 
     assert_eq!(jar.len(), 1);
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
@@ -23,7 +23,7 @@ fn test_parse_simple_cookie() {
 #[test]
 fn test_parse_cookie_with_path() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("id=123; Path=/app", "example.com", "/");
+    jar.parse_set_cookie("id=123; Path=/app", "example.com", "/", true);
 
     let cookies = jar.match_request("example.com", "/app", Scheme::Http);
     assert_eq!(cookies.len(), 1);
@@ -33,7 +33,7 @@ fn test_parse_cookie_with_path() {
 #[test]
 fn test_parse_cookie_with_domain() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("id=123; Domain=.example.com", "www.example.com", "/");
+    jar.parse_set_cookie("id=123; Domain=.example.com", "www.example.com", "/", true);
 
     let cookies = jar.match_request("www.example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1);
@@ -43,7 +43,7 @@ fn test_parse_cookie_with_domain() {
 #[test]
 fn test_parse_cookie_secure() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("id=123; Secure", "example.com", "/");
+    jar.parse_set_cookie("id=123; Secure", "example.com", "/", true);
 
     // Should not match for HTTP
     let cookies_http = jar.match_request("example.com", "/", Scheme::Http);
@@ -58,7 +58,7 @@ fn test_parse_cookie_secure() {
 #[test]
 fn test_parse_cookie_httponly() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("id=123; HttpOnly", "example.com", "/");
+    jar.parse_set_cookie("id=123; HttpOnly", "example.com", "/", true);
 
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1);
@@ -68,7 +68,7 @@ fn test_parse_cookie_httponly() {
 #[test]
 fn test_parse_cookie_max_age() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("id=123; Max-Age=3600", "example.com", "/");
+    jar.parse_set_cookie("id=123; Max-Age=3600", "example.com", "/", true);
 
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1);
@@ -83,7 +83,7 @@ fn test_parse_cookie_expires() {
         "id=123; Expires=Wed, 21 Oct 2015 07:28:00 GMT",
         "example.com",
         "/",
-    );
+     true,);
 
     let _cookies = jar.match_request("example.com", "/", Scheme::Http);
     // Note: This cookie may be expired, so we just check parsing worked
@@ -97,7 +97,7 @@ fn test_parse_cookie_multiple_attributes() {
         "session=xyz; Domain=.example.com; Path=/app; Secure; HttpOnly; Max-Age=86400",
         "www.example.com",
         "/app",
-    );
+     true,);
 
     let cookies = jar.match_request("www.example.com", "/app/page", Scheme::Https);
     assert_eq!(cookies.len(), 1);
@@ -115,7 +115,7 @@ fn test_parse_cookie_multiple_attributes() {
 #[test]
 fn test_match_exact_domain() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("id=123", "example.com", "/");
+    jar.parse_set_cookie("id=123", "example.com", "/", true);
 
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1);
@@ -124,7 +124,7 @@ fn test_match_exact_domain() {
 #[test]
 fn test_match_subdomain() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("id=123; Domain=.example.com", "example.com", "/");
+    jar.parse_set_cookie("id=123; Domain=.example.com", "example.com", "/", true);
 
     // Should match for subdomain
     let cookies = jar.match_request("www.example.com", "/", Scheme::Http);
@@ -138,7 +138,7 @@ fn test_match_subdomain() {
 #[test]
 fn test_match_path() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("id=123; Path=/app", "example.com", "/");
+    jar.parse_set_cookie("id=123; Path=/app", "example.com", "/", true);
 
     // Should match for exact path
     let cookies = jar.match_request("example.com", "/app", Scheme::Http);
@@ -156,7 +156,7 @@ fn test_match_path() {
 #[test]
 fn test_match_root_path() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("id=123; Path=/", "example.com", "/");
+    jar.parse_set_cookie("id=123; Path=/", "example.com", "/", true);
 
     // Root path should match all paths
     let cookies = jar.match_request("example.com", "/any/path", Scheme::Http);
@@ -166,9 +166,9 @@ fn test_match_root_path() {
 #[test]
 fn test_match_multiple_cookies() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("a=1; Path=/", "example.com", "/");
-    jar.parse_set_cookie("b=2; Path=/app", "example.com", "/app");
-    jar.parse_set_cookie("c=3; Path=/app/admin", "example.com", "/app/admin");
+    jar.parse_set_cookie("a=1; Path=/", "example.com", "/", true);
+    jar.parse_set_cookie("b=2; Path=/app", "example.com", "/app", true);
+    jar.parse_set_cookie("c=3; Path=/app/admin", "example.com", "/app/admin", true);
 
     let cookies = jar.match_request("example.com", "/app/admin/page", Scheme::Http);
     assert_eq!(cookies.len(), 3);
@@ -177,8 +177,8 @@ fn test_match_multiple_cookies() {
 #[test]
 fn test_match_path_ordering() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("a=1; Path=/", "example.com", "/");
-    jar.parse_set_cookie("b=2; Path=/app", "example.com", "/app");
+    jar.parse_set_cookie("a=1; Path=/", "example.com", "/", true);
+    jar.parse_set_cookie("b=2; Path=/app", "example.com", "/app", true);
 
     let cookies = jar.match_request("example.com", "/app/page", Scheme::Http);
     // Longer path should come first
@@ -214,8 +214,8 @@ fn test_store_cookie() {
 #[test]
 fn test_store_overwrite() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("id=1", "example.com", "/");
-    jar.parse_set_cookie("id=2", "example.com", "/");
+    jar.parse_set_cookie("id=1", "example.com", "/", true);
+    jar.parse_set_cookie("id=2", "example.com", "/", true);
 
     assert_eq!(jar.len(), 1);
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
@@ -229,8 +229,8 @@ fn test_store_overwrite() {
 #[test]
 fn test_serialize_for_header() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("a=1", "example.com", "/");
-    jar.parse_set_cookie("b=2", "example.com", "/");
+    jar.parse_set_cookie("a=1", "example.com", "/", true);
+    jar.parse_set_cookie("b=2", "example.com", "/", true);
 
     let header = jar.serialize_for_header("example.com", "/", Scheme::Http);
     assert!(header.is_some());
@@ -249,8 +249,8 @@ fn test_serialize_for_header_no_match() {
 #[test]
 fn test_save_and_load_cookies() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("session=abc; Max-Age=3600", "example.com", "/");
-    jar.parse_set_cookie("id=123; Max-Age=7200", "other.com", "/");
+    jar.parse_set_cookie("session=abc; Max-Age=3600", "example.com", "/", true);
+    jar.parse_set_cookie("id=123; Max-Age=7200", "other.com", "/", true);
 
     // Save to buffer
     let mut buffer = Vec::new();
@@ -271,7 +271,7 @@ fn test_save_and_load_cookies() {
 fn test_remove_expired() {
     let mut jar = CookieJar::new();
     // Add a cookie that expires immediately
-    jar.parse_set_cookie("id=123; Max-Age=0", "example.com", "/");
+    jar.parse_set_cookie("id=123; Max-Age=0", "example.com", "/", true);
 
     jar.remove_expired();
     // The cookie should be removed
@@ -305,14 +305,14 @@ fn test_is_expired() {
 #[test]
 fn test_parse_empty_cookie() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("", "example.com", "/");
+    jar.parse_set_cookie("", "example.com", "/", true);
     assert!(jar.is_empty());
 }
 
 #[test]
 fn test_parse_cookie_no_value() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("name", "example.com", "/");
+    jar.parse_set_cookie("name", "example.com", "/", true);
     // Cookie without = should be ignored
     assert!(jar.is_empty());
 }
@@ -320,7 +320,7 @@ fn test_parse_cookie_no_value() {
 #[test]
 fn test_parse_cookie_with_spaces() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("  id = 123  ;  Path = /app  ", "example.com", "/");
+    jar.parse_set_cookie("  id = 123  ;  Path = /app  ", "example.com", "/", true);
 
     let cookies = jar.match_request("example.com", "/app", Scheme::Http);
     assert_eq!(cookies.len(), 1);
@@ -338,7 +338,7 @@ fn test_cookie_jar_empty() {
 #[test]
 fn test_domain_matching_case_insensitive() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("id=123", "Example.COM", "/");
+    jar.parse_set_cookie("id=123", "Example.COM", "/", true);
 
     // Domain matching should be case-insensitive
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
@@ -354,7 +354,7 @@ fn test_psl_rejects_cookie_for_public_suffix_com() {
     let mut jar = CookieJar::new();
     // A server on example.com cannot set a cookie for Domain="com" (a public
     // suffix). The cookie must be rejected.
-    jar.parse_set_cookie("id=evil; Domain=com", "example.com", "/");
+    jar.parse_set_cookie("id=evil; Domain=com", "example.com", "/", true);
     assert_eq!(jar.len(), 0, "cookie with Domain=com must be rejected");
 }
 
@@ -363,7 +363,7 @@ fn test_psl_rejects_cookie_for_public_suffix_co_uk() {
     let mut jar = CookieJar::new();
     // "co.uk" is a public suffix; setting a cookie for it would leak across
     // all *.co.uk sites.
-    jar.parse_set_cookie("id=evil; Domain=co.uk", "example.co.uk", "/");
+    jar.parse_set_cookie("id=evil; Domain=co.uk", "example.co.uk", "/", true);
     assert_eq!(jar.len(), 0, "cookie with Domain=co.uk must be rejected");
 }
 
@@ -371,7 +371,7 @@ fn test_psl_rejects_cookie_for_public_suffix_co_uk() {
 fn test_psl_rejects_cookie_with_leading_dot_public_suffix() {
     let mut jar = CookieJar::new();
     // Leading dot variant must also be rejected.
-    jar.parse_set_cookie("id=evil; Domain=.com", "example.com", "/");
+    jar.parse_set_cookie("id=evil; Domain=.com", "example.com", "/", true);
     assert_eq!(jar.len(), 0, "cookie with Domain=.com must be rejected");
 }
 
@@ -379,7 +379,7 @@ fn test_psl_rejects_cookie_with_leading_dot_public_suffix() {
 fn test_psl_accepts_cookie_for_regular_domain() {
     let mut jar = CookieJar::new();
     // "example.com" is not a public suffix; setting a cookie for it is fine.
-    jar.parse_set_cookie("id=ok; Domain=example.com", "www.example.com", "/");
+    jar.parse_set_cookie("id=ok; Domain=example.com", "www.example.com", "/", true);
     assert_eq!(jar.len(), 1, "cookie with Domain=example.com should be accepted");
 }
 
@@ -387,7 +387,7 @@ fn test_psl_accepts_cookie_for_regular_domain() {
 fn test_psl_accepts_cookie_without_domain() {
     let mut jar = CookieJar::new();
     // No Domain attribute → defaults to host-only; no PSL check applies.
-    jar.parse_set_cookie("id=ok", "example.com", "/");
+    jar.parse_set_cookie("id=ok", "example.com", "/", true);
     assert_eq!(jar.len(), 1);
 }
 
@@ -398,7 +398,7 @@ fn test_psl_accepts_cookie_for_intranet_host() {
     // regular registrable domain and should be accepted. Note: many common
     // intranet names like "internal", "localhost", "lan", "local" are
     // actually in the PSL as private/special suffixes and would be rejected.
-    jar.parse_set_cookie("id=ok; Domain=corp-example-12345", "www.corp-example-12345", "/");
+    jar.parse_set_cookie("id=ok; Domain=corp-example-12345", "www.corp-example-12345", "/", true);
     assert_eq!(jar.len(), 1);
 }
 
@@ -406,7 +406,7 @@ fn test_psl_accepts_cookie_for_intranet_host() {
 fn test_psl_ip_address_exempt() {
     let mut jar = CookieJar::new();
     // IP addresses bypass PSL checks.
-    jar.parse_set_cookie("id=ok; Domain=127.0.0.1", "127.0.0.1", "/");
+    jar.parse_set_cookie("id=ok; Domain=127.0.0.1", "127.0.0.1", "/", true);
     assert_eq!(jar.len(), 1, "IP-address cookies should bypass PSL");
 }
 
@@ -429,7 +429,7 @@ fn test_parse_set_cookie_expires_with_gmt() {
         "id=123; Expires=Wed, 03 Jun 2099 10:18:14 GMT",
         "example.com",
         "/",
-    );
+     true,);
     assert_eq!(jar.len(), 1);
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1);
@@ -449,7 +449,7 @@ fn test_parse_set_cookie_expires_lowercase_gmt() {
         "id=123; Expires=Wed, 03 Jun 2099 10:18:14 gmt",
         "example.com",
         "/",
-    );
+     true,);
     assert_eq!(jar.len(), 1);
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1);
@@ -464,7 +464,7 @@ fn test_parse_set_cookie_expires_no_gmt_suffix() {
         "id=123; Expires=Wed, 03 Jun 2099 10:18:14",
         "example.com",
         "/",
-    );
+     true,);
     assert_eq!(jar.len(), 1);
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1);
@@ -486,7 +486,7 @@ fn max_age_i64_max_does_not_panic() {
         "sid=x; Max-Age=9223372036854775807",
         "example.com",
         "/",
-    );
+     true,);
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1, "cookie must be stored");
     assert!(cookies[0].persistent, "Max-Age > 0 implies persistent");
@@ -500,7 +500,7 @@ fn max_age_huge_but_safe_value_still_stores() {
     // Large but non-overflowing value (e.g. 100 years) is stored with a
     // computed expiry.
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("sid=x; Max-Age=3153600000", "example.com", "/");
+    jar.parse_set_cookie("sid=x; Max-Age=3153600000", "example.com", "/", true);
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1);
     assert!(cookies[0].expires.is_some());
@@ -511,7 +511,7 @@ fn max_age_zero_expires_immediately() {
     // Sanity: Max-Age=0 semantics unchanged (immediate expiry). Expired
     // cookies are filtered out by match_request.
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("sid=x; Max-Age=0", "example.com", "/");
+    jar.parse_set_cookie("sid=x; Max-Age=0", "example.com", "/", true);
     assert!(jar.match_request("example.com", "/", Scheme::Http).is_empty(),
         "Max-Age=0 cookie must be immediately expired and not matched");
 }
@@ -519,7 +519,7 @@ fn max_age_zero_expires_immediately() {
 #[test]
 fn max_age_negative_expires_immediately() {
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("sid=x; Max-Age=-5", "example.com", "/");
+    jar.parse_set_cookie("sid=x; Max-Age=-5", "example.com", "/", true);
     assert!(jar.match_request("example.com", "/", Scheme::Http).is_empty(),
         "negative Max-Age cookie must be immediately expired and not matched");
 }
@@ -534,11 +534,58 @@ fn test_cookie_jar_entry_cap() {
             &format!("n{}=v{}", i, i),
             "example.com",
             "/",
-        );
+         true,);
     }
     assert!(
         jar.len() <= 3000,
         "jar grew to {} entries (cap is 3000)",
         jar.len()
     );
+}
+
+// ============================================================================
+// RFC 6265bis §5.5 Secure cookie 写保护（审查安全4）
+// ============================================================================
+
+#[test]
+fn http_response_cannot_overwrite_secure_cookie() {
+    let mut jar = CookieJar::new();
+    // HTTPS 会话建立 Secure cookie（必须带 Secure 属性才受写保护）
+    jar.parse_set_cookie("session=SECRET-VALUE; Secure", "example.com", "/", true);
+    // 网络中间人在 http 子资源上试图同 key 驱逐/毒化
+    jar.parse_set_cookie("session=POISONED", "example.com", "/", false);
+    let cookies = jar.match_request("example.com", "/", Scheme::Https);
+    assert_eq!(cookies.len(), 1);
+    assert_eq!(cookies[0].value, "SECRET-VALUE", "Secure cookie must survive");
+}
+
+#[test]
+fn http_response_without_secure_existing_still_stores() {
+    let mut jar = CookieJar::new();
+    jar.parse_set_cookie("plain=v1", "example.com", "/", false);
+    jar.parse_set_cookie("plain=v2", "example.com", "/", false);
+    let cookies = jar.match_request("example.com", "/", Scheme::Http);
+    assert_eq!(cookies.len(), 1);
+    assert_eq!(cookies[0].value, "v2", "non-secure cookies overwrite normally");
+}
+
+#[test]
+fn https_response_can_overwrite_secure_cookie() {
+    let mut jar = CookieJar::new();
+    jar.parse_set_cookie("session=old", "example.com", "/", true);
+    jar.parse_set_cookie("session=new", "example.com", "/", true);
+    let cookies = jar.match_request("example.com", "/", Scheme::Https);
+    assert_eq!(cookies[0].value, "new", "HTTPS may rotate its own Secure cookie");
+}
+
+#[test]
+fn secure_attribute_over_http_matches_non_secure_existing_normally() {
+    let mut jar = CookieJar::new();
+    jar.parse_set_cookie("sid=a", "example.com", "/", false);
+    // http 响应带 Secure 属性：与既有非 Secure cookie 同 key —— bis §5.5
+    // 写保护只保护"既有 Secure cookie"，此场景允许正常覆写（cookie 按
+    // 非 Secure 处理，match_request 对 http 不再可见……其 secure=true
+    // 会在 http 读取时被过滤，但这是既有语义）
+    jar.parse_set_cookie("sid=b; Secure", "example.com", "/", false);
+    assert!(jar.match_request("example.com", "/", Scheme::Https).len() == 1);
 }

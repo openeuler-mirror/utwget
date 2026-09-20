@@ -244,6 +244,11 @@ impl CookieJar {
     /// * `header` - The Set-Cookie header value.
     /// * `request_host` - The host that sent the response.
     /// * `_request_path` - The path of the request (unused currently).
+    /// * `secure_connection` - Whether the response arrived over a secure
+    ///   (HTTPS) connection. RFC 6265bis §5.5 write protection: a cookie
+    ///   received over a non-secure connection is ignored when it would
+    ///   overwrite an existing Secure cookie with the same
+    ///   (name, domain, path).
     ///
     /// # Example
     ///
@@ -251,9 +256,16 @@ impl CookieJar {
     /// use ut_core::cookie::CookieJar;
     ///
     /// let mut jar = CookieJar::new();
-    /// jar.parse_set_cookie("session=abc123; Path=/", "example.com", "/");
+    /// // 第四个参数：响应是否经安全连接（HTTPS）返回
+    /// jar.parse_set_cookie("session=abc123; Path=/", "example.com", "/", true);
     /// ```
-    pub fn parse_set_cookie(&mut self, header: &str, request_host: &str, request_path: &str) {
+    pub fn parse_set_cookie(
+        &mut self,
+        header: &str,
+        request_host: &str,
+        request_path: &str,
+        secure_connection: bool,
+    ) {
         let header = header.trim();
         if header.is_empty() {
             return;
@@ -410,6 +422,28 @@ impl CookieJar {
             created: next_creation_stamp(),
         };
 
+        // RFC 6265bis §5.5（Secure cookie 写保护）：经非安全连接收到的
+        // cookie 不得覆写既有 Secure cookie（同 name/domain/path）——
+        // 否则 http 子资源上的网络中间人可以驱逐/毒化 HTTPS 会话设置的
+        // Secure 会话 cookie（审查安全4）。
+        if !secure_connection {
+            let key = (
+                cookie.domain.clone(),
+                cookie.path.clone(),
+                cookie.name.clone(),
+            );
+            if self.cookies.get(&key).map_or(false, |existing| existing.secure) {
+                log::warn!(
+                    "cookie '{}' for {}{} ignored: received over a non-secure \
+                     connection and would overwrite a Secure cookie",
+                    cookie.name,
+                    cookie.domain,
+                    cookie.path
+                );
+                return;
+            }
+        }
+
         self.store(cookie);
     }
 
@@ -491,7 +525,7 @@ impl CookieJar {
     /// use ut_core::types::Scheme;
     ///
     /// let mut jar = CookieJar::new();
-    /// jar.parse_set_cookie("id=123", "example.com", "/");
+    /// jar.parse_set_cookie("id=123", "example.com", "/", true);
     /// let header = jar.serialize_for_header("example.com", "/", Scheme::Https);
     /// ```
     pub fn serialize_for_header(&self, host: &str, path: &str, scheme: Scheme) -> Option<String> {
