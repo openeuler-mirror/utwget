@@ -478,3 +478,32 @@ fn test_display_ipv6_is_bracketed() {
     let url = ParsedUrl::parse("http://[2001:db8::1]/a").unwrap();
     assert_eq!(url.to_string(), "http://[2001:db8::1]/a");
 }
+
+// ============================================================================
+// percent-decode 字节级正确性（审查架构5a）
+// ============================================================================
+
+#[test]
+fn test_decode_iri_restores_multibyte_utf8() {
+    // 回归：retriever 的旧 url_decode 按 Latin-1 逐字节映射，
+    // %E6%96%87（"文"）被拆成 3 个乱码字符。统一后的实现必须
+    // 字节级还原 UTF-8。
+    assert_eq!(decode_iri("%E6%96%87"), "文");
+    assert_eq!(decode_iri("%E6%96%87%E6%A1%A3.txt"), "文档.txt");
+    assert_eq!(decode_iri("caf%C3%A9"), "café");
+}
+
+#[test]
+fn test_decode_iri_ascii_and_malformed() {
+    assert_eq!(decode_iri("plain-name.txt"), "plain-name.txt");
+    // 不完整的转义序列按字面输出（lossy 兜底）
+    assert_eq!(decode_iri("bad%2"), "bad%2");
+    assert_eq!(decode_iri("bad%ZZ"), "bad%ZZ");
+}
+
+#[test]
+fn test_decode_iri_invalid_utf8_is_lossy_not_panicked() {
+    // %FF 不是合法 UTF-8 起始字节 → lossy 替换而非 panic/乱码扩展
+    let out = decode_iri("file%FFname");
+    assert!(out.starts_with("file") && out.ends_with("name"));
+}

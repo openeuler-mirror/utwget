@@ -603,26 +603,15 @@ pub(crate) fn sanitize_filename(filename: &str) -> String {
     }
 }
 
-/// Simple URL decoding.
+/// URL percent-decoding for filename derivation (Content-Disposition,
+/// RFC 5987 ext-value, URL path components).
 ///
-/// Replaces percent-encoded sequences (`%XX`) with their corresponding characters.
+/// 审查（架构详评 5）：此前这里自带一套解码，把每个 %XX 按 Latin-1
+/// `byte as char` 直接映射——多字节 UTF-8 序列（如 %E6%96%87 → "文"）
+/// 被拆成 3 个乱码字符，文件名落盘即损坏。统一委托给 core 的字节级
+/// 实现（UTF-8 还原 + lossy 兜底），与 URL 解析路径共用单一语义。
 pub(crate) fn url_decode(s: &str) -> String {
-    let mut result = String::new();
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '%' {
-            let hex: String = chars.by_ref().take(2).collect();
-            if let Ok(byte) = u8::from_str_radix(&hex, 16) {
-                result.push(byte as char);
-            } else {
-                result.push('%');
-                result.push_str(&hex);
-            }
-        } else {
-            result.push(c);
-        }
-    }
-    result
+    ut_core::url::decode_iri(s)
 }
 
 /// Serialize a HeaderMap into raw HTTP header bytes.
