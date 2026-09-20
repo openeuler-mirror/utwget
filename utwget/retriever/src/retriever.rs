@@ -1621,7 +1621,14 @@ impl Retriever {
 
             // 保存目标显示完整路径——-O /dev/null 此前显示为 "null"
             //（file_name 截断）。
-            eprintln!("正在保存至: \"{}\"", output_path.display());
+            // 架构 #13（功能实测）：-O - 写 stdout 时 wget 显示
+            // "STDOUT"。
+            let display_target = if output_path == std::path::Path::new("-") {
+                "STDOUT".to_string()
+            } else {
+                format!("\"{}\"", output_path.display())
+            };
+            eprintln!("正在保存至: {}", display_target);
         }
     }
 
