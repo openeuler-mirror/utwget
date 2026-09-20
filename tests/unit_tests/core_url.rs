@@ -507,3 +507,12 @@ fn test_decode_iri_invalid_utf8_is_lossy_not_panicked() {
     let out = decode_iri("file%FFname");
     assert!(out.starts_with("file") && out.ends_with("name"));
 }
+
+#[test]
+fn test_strip_fragment() {
+    use ut_core::url::strip_fragment;
+    assert_eq!(strip_fragment("http://a/b#c"), "http://a/b");
+    assert_eq!(strip_fragment("http://a/b?q=1#f"), "http://a/b?q=1");
+    assert_eq!(strip_fragment("no-fragment"), "no-fragment");
+    assert_eq!(strip_fragment("only#"), "only");
+}

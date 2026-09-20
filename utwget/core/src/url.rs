@@ -697,6 +697,19 @@ fn parse_host_port(host_port: &str, scheme: Scheme) -> Result<(String, u16)> {
     Ok((host, port))
 }
 
+/// Strip the fragment identifier (everything from the first `#`) from a URL.
+///
+/// Single source of truth for fragment stripping used by dedup keys
+/// （审查架构5：download_registry / url_queue 此前各写一份
+/// `find('#')` 切片）。注意：`#` 永远先于/独立于 query 语义裁剪，
+/// 这里不做 RFC 解析——完整解析见 [`parse_path_query_fragment`]。
+pub fn strip_fragment(url: &str) -> &str {
+    match url.find('#') {
+        Some(idx) => &url[..idx],
+        None => url,
+    }
+}
+
 fn parse_path_query_fragment(input: &str) -> (String, Option<String>, Option<String>) {
     let question_idx = input.find('?').unwrap_or(usize::MAX);
     let hash_idx = input.find('#').unwrap_or(usize::MAX);

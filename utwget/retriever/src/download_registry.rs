@@ -248,10 +248,5 @@ impl DownloadRegistry {
 /// The URL with leading/trailing whitespace removed and the fragment identifier
 /// (everything from `#` onwards) stripped.
 fn normalize_url(url: &str) -> String {
-    let url = url.trim();
-    if let Some(idx) = url.find('#') {
-        url[..idx].to_string()
-    } else {
-        url.to_string()
-    }
+    ut_core::url::strip_fragment(url.trim()).to_string()
 }

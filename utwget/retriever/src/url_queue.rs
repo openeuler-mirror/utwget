@@ -221,10 +221,7 @@ fn normalize(url: &str) -> String {
     // wget canonicalizes empty queries away (url.c), so `a` and `a?`
     // dedup to one download. A trailing slash is kept distinct: `a` and
     // `a/` are different resources under HTTP semantics.
-    let no_frag = match url.find('#') {
-        Some(idx) => &url[..idx],
-        None => url,
-    };
+    let no_frag = ut_core::url::strip_fragment(url);
     let no_empty_query = match no_frag.strip_suffix('?') {
         Some(stripped) => stripped,
         None => no_frag,
