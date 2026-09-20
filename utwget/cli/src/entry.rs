@@ -594,7 +594,7 @@ fn print_wget_help() {
     safe_println!("       --unlink                    {}", t("utwget.help_unlink"));
     safe_println!("       --xattr                     {}", t("utwget.help_xattr"));
     safe_println!("       --preserve-permissions      {}", t("utwget.help_preserve_permissions"));
-    safe_println!("       --backups                   {}", t("utwget.help_backups"));
+    safe_println!("       --backups=N                 {}", t("utwget.help_backups"));
     safe_println!("       --bind-address=ADDRESS      {}", t("utwget.help_bind_address"));
     safe_println!("       --no-dns-cache              {}", t("utwget.help_no_dns_cache"));
     safe_println!("       --restrict-file-names=MODES {}", t("utwget.help_restrict_file_names"));
@@ -719,11 +719,11 @@ fn print_wget_help() {
     safe_println!("       --warc-cdx                  {}", t("utwget.help_warc_cdx"));
     safe_println!("       --warc-dedup=FILE           {}", t("utwget.help_warc_dedup"));
     safe_println!("       --warc-compression          {}", t("utwget.help_warc_compression"));
-    safe_println!("       --no-warc-compression       {}", t("utwget.help_warc_compression"));
+    safe_println!("       --no-warc-compression       {}", t("utwget.help_no_warc_compression"));
     safe_println!("       --warc-digests              {}", t("utwget.help_warc_digests"));
-    safe_println!("       --no-warc-digests           {}", t("utwget.help_warc_digests"));
+    safe_println!("       --no-warc-digests           {}", t("utwget.help_no_warc_digests"));
     safe_println!("       --warc-keep-log             {}", t("utwget.help_warc_keep_log"));
-    safe_println!("       --no-warc-keep-log          {}", t("utwget.help_warc_keep_log"));
+    safe_println!("       --no-warc-keep-log          {}", t("utwget.help_no_warc_keep_log"));
     safe_println!("       --warc-tempdir=DIR          {}", t("utwget.help_warc_temp_dir"));
     safe_println!("       --warc-header=STRING        {}", t("utwget.help_warc_header"));
     safe_println!();
