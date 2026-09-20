@@ -187,13 +187,7 @@ impl ParsedUrl {
         }
 
         if relative.starts_with('/') {
-            let default_port = self.scheme.default_port();
-            let port_part = if self.port != default_port {
-                format!(":{}", self.port)
-            } else {
-                String::new()
-            };
-            let full = format!("{}://{}{}{}", self.scheme, self.host, port_part, relative);
+            let full = format!("{}://{}{}", self.scheme, self.authority_string(), relative);
             return ParsedUrl::parse(&full);
         }
 
@@ -225,8 +219,42 @@ impl ParsedUrl {
         };
         let new_path = format!("{}{}{}", base_dir, separator, relative);
         let normalized = normalize_dot_segments(&new_path);
-        let full = format!("{}://{}:{}{}", self.scheme, self.host, self.port, normalized);
+        let full = format!("{}://{}{}", self.scheme, self.authority_string(), normalized);
         ParsedUrl::parse(&full)
+    }
+
+    /// Rebuild the authority component (userinfo + host + port) of this URL.
+    ///
+    /// Used by `merge()` to re-resolve relative references against this URL:
+    /// per RFC 3986 §5.2.2 (and GNU wget's `uri_merge`, url.c case 3) the
+    /// merged reference inherits the base authority, including userinfo.
+    ///
+    /// IPv6 hosts are re-bracketed (`[...]`) — `parse_host_port` splits a
+    /// bare `2001:db8::1` at its last colon, which would mangle the host.
+    /// The default port is omitted so the result matches canonical form.
+    fn authority_string(&self) -> String {
+        let mut authority = String::new();
+        if let Some(ref user) = self.user {
+            authority.push_str(user);
+            if let Some(ref password) = self.password {
+                authority.push(':');
+                authority.push_str(password);
+            }
+            authority.push('@');
+        }
+        if self.host.contains(':') {
+            authority.push('[');
+            authority.push_str(&self.host);
+            authority.push(']');
+        } else {
+            authority.push_str(&self.host);
+        }
+        let default_port = self.scheme.default_port();
+        if self.port != default_port {
+            authority.push(':');
+            authority.push_str(&self.port.to_string());
+        }
+        authority
     }
 
     /// Normalize `.` and `..` path segments per RFC 3986 section 5.2.4.
@@ -362,7 +390,14 @@ impl ParsedUrl {
             }
             result.push('@');
         }
-        result.push_str(&self.host);
+        if self.host.contains(':') {
+            // IPv6 literal: keep the brackets so the output re-parses.
+            result.push('[');
+            result.push_str(&self.host);
+            result.push(']');
+        } else {
+            result.push_str(&self.host);
+        }
         let default_port = self.scheme.default_port();
         if self.port != default_port {
             result.push_str(&format!(":{}", self.port));
@@ -413,7 +448,12 @@ impl fmt::Display for ParsedUrl {
         if self.user.is_some() {
             write!(f, "***:***@")?;
         }
-        write!(f, "{}", self.host)?;
+        if self.host.contains(':') {
+            // IPv6 literal: keep the brackets so the output re-parses.
+            write!(f, "[{}]", self.host)?;
+        } else {
+            write!(f, "{}", self.host)?;
+        }
         let default_port = self.scheme.default_port();
         if self.port != default_port {
             write!(f, ":{}", self.port)?;
