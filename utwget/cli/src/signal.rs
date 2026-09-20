@@ -78,20 +78,15 @@ pub fn should_stop() -> bool {
     SIGINT_RECEIVED.load(Ordering::SeqCst) || SIGTERM_RECEIVED.load(Ordering::SeqCst)
 }
 
-/// Reset the SIGINT flag after handling it (for continuing to next URL).
-#[allow(dead_code)]
-pub fn reset_sigint() {
-    SIGINT_RECEIVED.store(false, Ordering::SeqCst);
-}
-
 /// Check if output should be redirected to a log file (SIGHUP/SIGUSR1 received).
-#[allow(dead_code)]
+///
+/// Consumed by `entry::reopen_log_on_sighup()` between URL iterations
+/// (审查架构7：此前是接线好的死桩，SIGHUP 日志重开现已实现).
 pub fn should_redirect_output() -> bool {
     SIGHUP_RECEIVED.load(Ordering::SeqCst)
 }
 
 /// Reset the SIGHUP flag after handling it.
-#[allow(dead_code)]
 pub fn reset_sighup() {
     SIGHUP_RECEIVED.store(false, Ordering::SeqCst);
 }

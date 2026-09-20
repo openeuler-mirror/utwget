@@ -745,6 +745,38 @@ fn print_wget_help() {
 ///
 /// When neither is set, stderr is left untouched. This must run before
 /// `daemonize()` so the daemon inherits the redirected descriptor.
+/// The active log-file path (recorded by `redirect_log_output`, consumed by
+/// [`reopen_log_on_sighup`]). `None` when logging goes to stderr/stdout.
+static LOG_FILE_PATH: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+/// Reopen the log file after SIGHUP/SIGUSR1 (logrotate compatibility).
+///
+/// GNU wget reopens its log on SIGHUP so `logrotate` can rotate `-o` logs
+/// without stopping downloads. The signal handler only sets a flag (async-
+/// signal-safe); the actual reopen runs here from normal context, between
+/// URL iterations. O_APPEND is used on reopen: after rotation the new file
+/// (or the renamed old one) is appended to, never truncated.
+pub fn reopen_log_on_sighup() {
+    if !crate::signal::should_redirect_output() {
+        return;
+    }
+    crate::signal::reset_sighup();
+    let path = std::sync::Mutex::lock(&LOG_FILE_PATH)
+        .ok()
+        .and_then(|g| g.clone());
+    if let Some(path) = path {
+        unsafe {
+            if let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) {
+                let fd = libc::open(c_path.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND, 0o600);
+                if fd >= 0 && libc::dup2(fd, libc::STDERR_FILENO) >= 0 && fd > libc::STDERR_FILENO {
+                    libc::close(fd);
+                }
+            }
+        }
+        safe_eprintln!("utwget: log file reopened (SIGHUP)");
+    }
+}
+
 fn redirect_log_output(file: &std::path::Path, append: bool) -> Result<(), Box<dyn std::error::Error>> {
     // `-o -` (or `-a -`) routes logs to stdout.
     if file == std::path::Path::new("-") {
@@ -779,6 +811,9 @@ fn redirect_log_output(file: &std::path::Path, append: bool) -> Result<(), Box<d
         if fd > libc::STDERR_FILENO {
             libc::close(fd);
         }
+    }
+    if let Ok(mut guard) = LOG_FILE_PATH.lock() {
+        *guard = Some(file.to_path_buf());
     }
     Ok(())
 }
