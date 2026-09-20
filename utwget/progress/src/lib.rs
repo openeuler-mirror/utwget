@@ -29,7 +29,9 @@ pub enum FinishStatus {
     Success { downloaded: u64, elapsed: Duration },
     Error(String),
     AlreadyExists,
-    NotModified,
+    /// 架构 #11：`None` 使用默认"已完整获取"文案；`Some` 携带
+    /// wget 风格的 -N 跳过文案（"远程文件比本地文件 %s 更老 -- 不获取"）。
+    NotModified(Option<String>),
     Redirected(String),
 }
 

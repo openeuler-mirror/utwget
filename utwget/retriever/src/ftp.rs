@@ -579,7 +579,7 @@ impl Retriever {
                             url.display()
                         );
                         ftp_client.quit().ok();
-                        self.progress.finish(ut_progress::FinishStatus::NotModified);
+                        self.progress.finish(ut_progress::FinishStatus::NotModified(None));
                         return Ok(RetrieveOutcome::NotModified);
                     }
                 }

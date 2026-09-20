@@ -215,7 +215,7 @@ impl ProgressDisplay for DotProgress {
             FinishStatus::AlreadyExists => {
                 let _ = stderr.write_all(format!("{}\n", crate::status::dot_already_exists_line()).as_bytes());
             }
-            FinishStatus::NotModified => {
+            FinishStatus::NotModified(_) => {
                 let _ = stderr.write_all(format!("{}\n", crate::status::dot_not_modified_line()).as_bytes());
             }
             FinishStatus::Redirected(ref new_url) => {
