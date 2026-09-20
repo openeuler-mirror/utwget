@@ -61,7 +61,11 @@ impl App {
 
         let config = Arc::new(config);
 
-        let is_interactive = io::stdout().is_terminal();
+        // The bar renders to stderr (bar.rs eprint!) — probe stderr, not
+        // stdout, so `utwget file | cat` with a TTY stderr still shows the
+        // animated bar; probing stdout suppressed it wrongly (审查架构9,
+        // matches GNU wget progress.c).
+        let is_interactive = io::stderr().is_terminal();
         // 架构 #2：-nv（verbose==0）不显示进度条（wget -nv 仅一行结果）。
         let progress = if !config.quiet && config.verbose != 0 && !config.recursive.spider {
             let style = config.progress.style;
@@ -545,7 +549,11 @@ impl App {
     /// * `ExitStatus::Error` if any start URL or its subtree failed.
     fn run_recursive(&mut self, urls: &[String]) -> Result<ExitStatus, WgetError> {
         // Create a new progress display for recursive retriever
-        let is_interactive = io::stdout().is_terminal();
+        // The bar renders to stderr (bar.rs eprint!) — probe stderr, not
+        // stdout, so `utwget file | cat` with a TTY stderr still shows the
+        // animated bar; probing stdout suppressed it wrongly (审查架构9,
+        // matches GNU wget progress.c).
+        let is_interactive = io::stderr().is_terminal();
         let progress = if !self.config.quiet {
             let style = self.config.progress.style;
             let force_noscroll = !is_interactive;
@@ -626,7 +634,8 @@ impl App {
     /// Each worker has its own `Retriever` instance but shares the TLS connection
     /// pool and `UrlQueue` via `Arc<Mutex<>>`.
     fn run_recursive_parallel(&mut self, urls: &[String], num_workers: usize) -> Result<ExitStatus, WgetError> {
-        let is_interactive = io::stdout().is_terminal();
+        // stderr probe — see the comment in App::new (审查架构9).
+        let is_interactive = io::stderr().is_terminal();
         let progress = if !self.config.quiet {
             let style = self.config.progress.style;
             let force_noscroll = !is_interactive;
@@ -2080,7 +2089,7 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) {
     // if-let 的结果，force 参数实际是死代码（clippy 对测试中恒真
     // 断言的 overly_complex_bool_expr 报警暴露了这一掩盖）。
     config.progress.force_noscroll = force_override
-        .unwrap_or(!args.show_progress || !io::stdout().is_terminal());
+        .unwrap_or(!args.show_progress || !io::stderr().is_terminal());
 
     // Apply --restrict-file-names (comma-separated list of restrictions)
     if let Some(ref rfn) = args.restrict_file_names {
