@@ -54,3 +54,92 @@ fn no_ciphers_option_still_builds_with_defaults() {
     let result = RustlsConnector::build_config(&tls_with_ciphers(None));
     assert!(result.is_ok(), "default (no --ciphers) must build: {result:?}");
 }
+
+// ============================================================================
+// --pinnedpubkey 文件形式（审查功能7）：PEM/DER 公钥或证书文件
+// ============================================================================
+
+const TEST_PUBLIC_KEY_PEM: &str = "-----BEGIN PUBLIC KEY-----
+MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC+pSfOgz2TgPnZMjCCPBaZXdf2
+7JxmMfpWUKLjy6iwJp0hgWcgCUmMmbnTnkGVrzaPpVxanFjaaYYTRaO5fJqBofaP
+ZgER2F7/DJ9XO71drNdOx/0qjM+piJCpUOlg61knAhZJi4i1KfCc3UI/sK3SAtlZ
+mYK4wfVNK3LDOovOiQIDAQAB
+-----END PUBLIC KEY-----
+";
+
+fn write_pin_file(name: &str, content: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("utwget-pin-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join(name);
+    std::fs::write(&path, content).unwrap();
+    path
+}
+
+fn tls_with_pin(pin: &str) -> TlsConfig {
+    let core = CoreTlsConfig {
+        pinned_pubkey: Some(pin.to_string()),
+        ..Default::default()
+    };
+    TlsConfig::from_core(&core)
+}
+
+#[test]
+fn pinnedpubkey_public_key_pem_file_is_accepted() {
+    let path = write_pin_file("pin.pub", TEST_PUBLIC_KEY_PEM);
+    let result = RustlsConnector::build_config(&tls_with_pin(&format!(
+        "file://{}",
+        path.display()
+    )));
+    assert!(result.is_ok(), "PEM public key file pin must build: {result:?}");
+
+    // 裸路径形式（curl/wget 同样接受）
+    let result = RustlsConnector::build_config(&tls_with_pin(&path.display().to_string()));
+    assert!(result.is_ok(), "bare-path pin must build: {result:?}");
+}
+
+#[test]
+fn pinnedpubkey_certificate_pem_file_is_accepted() {
+    // 复用 ftps e2e fixture 的自签证书（CERTIFICATE 块，SPKI 会被提取）
+    let cert = tests_unit_support_cert();
+    let path = write_pin_file("pin-cert.pem", &cert);
+    let result = RustlsConnector::build_config(&tls_with_pin(&path.display().to_string()));
+    assert!(result.is_ok(), "certificate PEM pin must build: {result:?}");
+}
+
+fn tests_unit_support_cert() -> String {
+    // 与 tests/integration_tests/support/ftps_e2e_server.rs 的 CERT_PEM 相同
+    // （此处内联以避免跨测试目标的模块耦合）
+    const CERT_PEM: &str = "-----BEGIN CERTIFICATE-----
+MIIDJTCCAg2gAwIBAgIUBk5UAvsqUTzldpIFzJmHAxo8mH8wDQYJKoZIhvcNAQEL
+BQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDkxMTAyMTIzNFoXDTI2MTAx
+MTAyMTIzNFowFDESMBAGA1UEAwwJbG9jYWxob3N0MIIBIjANBgkqhkiG9w0BAQEF
+AAOCAQ8AMIIBCgKCAQEAu8uTiJfChSITEMTxpZkfK/WKC1qM+MOB+UfjXtykpqUv
+34ve5dXYr76GNqFXE48QWnvolBXM2OotqA9VAN9T92duiwDTrXLwNYVdbdTzhjBH
+q8i2BTINW/RfEf5CgY4K5WY/yQ1V/bdJSUKvkCPRp/JQmRuaCOi+bu5SZtD4c4ij
+8mXRvlK8r+yPlEyFIxUBCDJE757TW4bza8IiioFQo98VONoiVV6LP8A+zHmL7FkY
+5/7XN87QxgtpF3iexMGophq3Ufjc10oMon/SpPcFpHPAsn+m6OEFJ5mQ1N6g60Yx
+E7dySH7mrEI8Iz/XBcaBbiTbYOb8+MB6QG0AduGwkwIDAQABo28wbTAdBgNVHQ4E
+FgQUr5ZDqK0lq8pie86PrDr84a8AEwEwHwYDVR0jBBgwFoAUr5ZDqK0lq8pie86P
+rDr84a8AEwEwDwYDVR0TAQH/BAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SH
+BH8AAAEwDQYJKoZIhvcNAQELBQADggEBAEPq+6hBj6wbZ8qijKHviG3WP80NxVo5
+bDj0NRozqGsggNgBSXqBcEht/t4nhfjrjYoD3FzdwJnt6ibdpVttPwHBWQYZB6Si
+EdgYdBvuXa9TGsoF0whxGewZPDGGKCITRQ6lPm+3rfmtn41J3JL/Yz8g4+fEoUe6
+1rKZeCMmL21iiX3MxpmvRZptRJlErlXhLGDwmF3C+EvpVsOHxoYLHcnzxYD3y4ph
+iYcrcFKK2P2U7Owdz0Ify5MSlsxxGi22lF+9Bm2iqkClzf6qVmjCHZO4glRSsqw6
+1OKaW1+TxLdwSKtKXHu7vlsFqofT93a/XPrHV4/r4pp/JbKA7B/GZ4M=
+-----END CERTIFICATE-----";
+    CERT_PEM.to_string()
+}
+
+#[test]
+fn pinnedpubkey_missing_file_fails_closed() {
+    let result = RustlsConnector::build_config(&tls_with_pin("/nonexistent/pin.pub"));
+    assert!(result.is_err(), "unreadable pin file must fail closed");
+}
+
+#[test]
+fn pinnedpubkey_file_without_public_key_fails_closed() {
+    let path = write_pin_file("garbage.pub", "not a key");
+    let result = RustlsConnector::build_config(&tls_with_pin(&path.display().to_string()));
+    assert!(result.is_err(), "garbage pin file must fail closed");
+}
