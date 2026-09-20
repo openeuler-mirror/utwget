@@ -67,13 +67,10 @@ impl QueueEntry {
 /// use ut_retriever::url_queue::{UrlQueue, QueueEntry};
 ///
 /// let mut queue = UrlQueue::new(Some(3));
-/// queue.push(QueueEntry {
-///     url: "http://example.com/".to_string(),
-///     referer: None,
-///     depth: 0,
-///     expect_html: true,
-///     expect_css: false,
-/// });
+/// // QueueEntry::new 填充默认字段；后续新增字段无需改动此示例
+/// let mut entry = QueueEntry::new("http://example.com/".to_string(), None, 0);
+/// entry.expect_html = true;
+/// queue.push(entry);
 ///
 /// while let Some(entry) = queue.pop() {
 ///     // Process entry
