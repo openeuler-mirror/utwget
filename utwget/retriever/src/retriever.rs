@@ -831,8 +831,6 @@ impl Retriever {
             }
         }
 
-        self.log_transfer_plan(&response, output_path);
-
         // Authentication retry loop (up to 3 rounds for NTLM's extra
         // round trip) — see handle_auth_retry.
         let response = self.handle_auth_retry(url, opts, state, response, cookie_str.as_deref(), creds.as_ref())?;
@@ -906,6 +904,11 @@ impl Retriever {
                 message: response.reason.clone(),
             }));
         }
+
+        // 架构 #4（功能实测）：长度/保存行移到错误与重定向分流**之后**——
+        // 404 等错误响应不会先打印"长度/正在保存至"再报错（输出流
+        // 自相矛盾）；wget 仅在真正要保存时打印（http.c）。
+        self.log_transfer_plan(&response, output_path);
 
         // Content-Disposition 文件名、目录创建（--no/--force-directories）
         // 与 --unlink：见 resolve_output_location（架构 M3）。
