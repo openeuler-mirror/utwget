@@ -454,7 +454,14 @@ impl Retriever {
             self.redirect_method_suspended = false;
         }
         let parsed = ParsedUrl::parse(url).map_err(RetrieveError::Protocol)?;
-        let max_tries = self.config.tries;
+        // wget 语义：--tries=0 表示无限重试（retr.c 中 opt.tries==0 时
+        // count >= opt.tries 永不成立；帮助文本 "0 for unlimited"）。
+        // 此前 0..0 会一次都不尝试。
+        let max_tries = if self.config.tries == 0 {
+            u32::MAX
+        } else {
+            self.config.tries
+        };
 
         let mut last_error = None;
 

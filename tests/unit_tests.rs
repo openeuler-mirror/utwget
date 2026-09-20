@@ -38,6 +38,7 @@
 #[path = "unit_tests/ftp_active_mode.rs"] mod ftp_active_mode;
 #[path = "unit_tests/ftp_pasv.rs"] mod ftp_pasv;
 #[path = "unit_tests/no_proxy_match.rs"] mod no_proxy_match;
+#[path = "unit_tests/tries_zero_unlimited.rs"] mod tries_zero_unlimited;
 #[path = "unit_tests/signal.rs"] mod signal;
 #[path = "unit_tests/warc_digest.rs"] mod warc_digest;
 #[path = "unit_tests/warc_format.rs"] mod warc_format;
