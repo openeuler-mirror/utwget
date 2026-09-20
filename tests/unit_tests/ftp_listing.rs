@@ -459,3 +459,77 @@ fn test_zero_file_size() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].size, Some(0));
 }
+
+// ============================================================================
+// 恶意 LIST 条目名的本地落盘防护（审查 P1：FTP 符号链接分支路径穿越）
+//
+// retriever 的 FTP 符号链接分支把 LIST 条目名 join 到本地目录。
+// 修复后与文件下载分支一致，先经 ut_core::utils::safe_filename 净化。
+// 此处按"解析 → 净化 → join"的真实管道组合验证：恶意条目名
+// （../../、绝对路径、分隔符、"."/".."）不得在输出目录外落盘。
+// ============================================================================
+
+use ut_core::utils::safe_filename;
+
+fn hostile_unix_listing() -> &'static str {
+    r#"lrwxrwxrwx  1 owner group       11 Jan 15 10:30 ../../escaped -> /etc/passwd
+lrwxrwxrwx  1 owner group        7 Jan 15 10:30 .. -> /root
+lrwxrwxrwx  1 owner group        8 Jan 15 10:30 abs/target -> /etc/shadow
+-rw-r--r--  1 owner group      123 Jan 15 10:31 sub/../../injected.txt
+"#
+}
+
+fn sanitized_names(raw: &str) -> Vec<String> {
+    parse_unix_listing(raw)
+        .into_iter()
+        .map(|e| safe_filename(&e.name))
+        .collect()
+}
+
+#[test]
+fn hostile_ftp_entry_names_stay_inside_output_dir() {
+    let names = sanitized_names(hostile_unix_listing());
+
+    for name in &names {
+        // 净化后必须仍是单一路径组件：无分隔符、不是裸 "."/".."
+        assert!(!name.contains('/'), "name {:?} contains a separator", name);
+        assert!(!name.contains('\\'), "name {:?} contains a separator", name);
+        assert_ne!(name, ".", "dot entry survived");
+        assert_ne!(name, "..", "dotdot entry survived");
+    }
+}
+
+#[test]
+fn hostile_ftp_entry_names_cannot_escape_via_join() {
+    let names = sanitized_names(hostile_unix_listing());
+
+    // 模拟 retriever 的落盘方式：local_dir.join(净化名)
+    let out_dir = std::env::temp_dir().join("utwget-ftp-traversal-selftest");
+    let _ = std::fs::create_dir_all(&out_dir);
+
+    for name in &names {
+        let joined = out_dir.join(name);
+        // 关键不变量：join 后父目录必须仍是输出目录——
+        // 恶意条目名无法把符号链接建到输出目录之外
+        assert_eq!(
+            joined.parent().map(|p| p.to_path_buf()),
+            Some(out_dir.clone()),
+            "sanitized name {:?} escapes the output dir: {}",
+            name,
+            joined.display()
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&out_dir);
+}
+
+#[test]
+fn ftp_symlink_entry_traversal_names_are_neutralized() {
+    // 具体断言（逐条目）：../.. 前缀、绝对路径、子目录分隔符均被中和
+    let names = sanitized_names(hostile_unix_listing());
+    // 每个分隔符变 "_"；单组件内的 "..." 点串无路径语义，仅是文件名
+    assert_eq!(names[0], ".._.._escaped"); // "../../escaped"
+    assert_eq!(names[1], "_");             // ".." → "_"
+    assert_eq!(names[2], "abs_target");    // "abs/target"
+    assert_eq!(names[3], "sub_.._.._injected.txt"); // "sub/../../injected.txt"
+}

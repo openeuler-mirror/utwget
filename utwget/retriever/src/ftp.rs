@@ -79,7 +79,13 @@ impl Retriever {
                 // 落入下方分支按普通文件下载。
                 match &e.linkto {
                     Some(linkto) => {
-                        let link_path = local_dir.join(&e.name);
+                        // 审查 P1：LIST 条目名是服务器控制的，直接 join
+                        // 会路径穿越（如条目名 "../../foo" 可在输出树外
+                        // 创建符号链接）。与文件下载分支一致（URL 解析后
+                        // 逐组件 safe_filename），先净化再落盘：
+                        // "/" "\" → "_"，控制字符转义，"." ".." → "_"。
+                        let safe_name = ut_core::utils::safe_filename(&e.name);
+                        let link_path = local_dir.join(&safe_name);
                         let _ = fs::remove_file(&link_path);
                         #[cfg(unix)]
                         {
