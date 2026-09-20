@@ -543,6 +543,14 @@ impl WgetrcParser {
                 config.prefer_family = parse_address_family(value)?;
             }
             "header" => {
+                // wget init.c cmd_spec_header：wgetrc 路径同样校验，
+                // 非法头部按命令错误拒绝（不 exit）
+                if !value.is_empty() && !check_user_specified_header(value) {
+                    return Err(ConfigError::InvalidValue {
+                        option: "header".to_string(),
+                        reason: format!("invalid header: {}", value),
+                    });
+                }
                 config.http.headers.push(value.to_string());
             }
             "post_data" | "post-data" => {
@@ -1209,4 +1217,25 @@ fn normalize_wgetrc_key(key: &str) -> String {
         "warctempdir" => "warc-tempdir".to_string(),
         _ => key.to_string(),
     }
+}
+
+/// Validate a user-specified header (wget init.c:1891-1909): must contain
+/// `:` preceded by at least one non-whitespace character, and must not
+/// contain newlines/whitespace before the colon.
+pub(crate) fn check_user_specified_header(s: &str) -> bool {
+    // The header MUST NOT contain newlines (checked over the whole value).
+    if s.contains('\n') {
+        return false;
+    }
+    let mut saw_any = false;
+    for c in s.chars() {
+        if c == ':' {
+            return saw_any;
+        }
+        if c.is_whitespace() {
+            return false;
+        }
+        saw_any = true;
+    }
+    false
 }
