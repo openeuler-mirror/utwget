@@ -1859,6 +1859,7 @@ dependencies = [
  "ut-progress",
  "ut-warc",
  "webpki-roots 0.26.11",
+ "zeroize",
 ]
 
 [[package]]

@@ -712,7 +712,7 @@ impl Retriever {
         req.header("Connection", "close");
         // Proxy authentication (Basic), distinct from the FTP target's creds.
         if let (Some(ref user), Some(ref pass)) = (&proxy.user, &proxy.password) {
-            let creds = crate::utils::base64_encode(&format!("{}:{}", user, pass));
+            let creds = crate::utils::base64_encode(&format!("{}:{}", user.as_str(), pass.as_str()));
             req.header("Proxy-Authorization", format!("Basic {}", creds));
         }
 
@@ -1918,14 +1918,14 @@ impl Retriever {
             let proxy_port = proxy.port;
             // Use URL-embedded credentials as fallback for --proxy-user/--proxy-password
             let proxy_user = self.config.proxy.proxy_user.as_deref()
-                .or(proxy.user.as_deref());
+                .or(proxy.user.as_ref().map(|s| s.as_str()));
             let proxy_pass = self
                 .config
                 .proxy
                 .proxy_password
                 .as_deref()
                 .map(|p| p.as_str())
-                .or(proxy.password.as_deref());
+                .or(proxy.password.as_ref().map(|s| s.as_str()));
             debug!("connecting via proxy {}:{}", proxy_host, proxy_port);
 
             let mut stream = self.create_tcp_stream(&proxy_host, proxy_port)?;

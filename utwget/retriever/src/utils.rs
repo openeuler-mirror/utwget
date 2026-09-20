@@ -98,8 +98,12 @@ pub(crate) struct ProxyInfo {
     /// Proxy TCP port.
     pub port: u16,
     /// Credentials extracted from the proxy URL (user:pass@host:port), if any.
-    pub user: Option<String>,
-    pub password: Option<String>,
+    ///
+    /// Zeroized on drop (审查安全6)：ProxyInfo 存活于整个下载过程，明文
+    /// String 会在释放后把代理凭据残留进已回收的堆内存；其余凭据路径
+    /// （URL userinfo、wgetrc、Credentials）均已 Zeroizing，此处对齐。
+    pub user: Option<zeroize::Zeroizing<String>>,
+    pub password: Option<zeroize::Zeroizing<String>>,
 }
 
 /// Resolve the proxy configuration for a given URL.
@@ -112,7 +116,7 @@ pub(crate) struct ProxyInfo {
 /// - `host:port`
 /// - `user:pass@host:port`
 /// - `host`
-fn parse_proxy_url(proxy: &str) -> (String, u16, Option<String>, Option<String>) {
+fn parse_proxy_url(proxy: &str) -> (String, u16, Option<zeroize::Zeroizing<String>>, Option<zeroize::Zeroizing<String>>) {
     // Remove scheme prefix if present
     let addr = proxy
         .strip_prefix("http://")
@@ -128,9 +132,13 @@ fn parse_proxy_url(proxy: &str) -> (String, u16, Option<String>, Option<String>)
         let userinfo = &addr[..at_pos];
         let rest = &addr[at_pos + 1..];
         if let Some((user, pass)) = userinfo.split_once(':') {
-            (Some(user.to_string()), Some(pass.to_string()), rest)
+            (
+                Some(zeroize::Zeroizing::new(user.to_string())),
+                Some(zeroize::Zeroizing::new(pass.to_string())),
+                rest,
+            )
         } else {
-            (Some(userinfo.to_string()), None, rest)
+            (Some(zeroize::Zeroizing::new(userinfo.to_string())), None, rest)
         }
     } else {
         (None, None, addr)
