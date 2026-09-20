@@ -2198,7 +2198,16 @@ impl Retriever {
 
         // Host directory (unless -nH or saving flat without -r/-x)
         if !self.config.no_host_directories && create_dirs {
-            path.push(sanitize(&url.host));
+            // 架构 #6（功能实测）：非默认端口时目录名附加 ":port"
+            //（wget url.c:1782-1794 scheme_default_port 比较）——同主机
+            // 不同端口此前会写到同一目录互相覆盖。
+            let default_port = url.scheme.default_port();
+            let host_dir = if url.port != default_port {
+                format!("{}:{}", url.host, url.port)
+            } else {
+                url.host.clone()
+            };
+            path.push(sanitize(&host_dir));
         }
 
         // Protocol directory (--protocol-directories)
