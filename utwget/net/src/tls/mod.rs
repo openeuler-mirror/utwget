@@ -39,8 +39,8 @@ mod policies;
 ///
 /// # Type Safety
 ///
-/// The trait takes a `Box<dyn Transport<Error = io::Error>>` and returns
-/// a `Box<dyn Transport<Error = TlsError>>`, ensuring type-safe error
+/// The trait takes a `Box<dyn Transport>` (plain TCP) and returns
+/// a `Box<dyn Transport>` (TLS), ensuring type-safe error
 /// handling for TLS operations.
 pub trait TlsConnector: Send + Sync {
     /// Establishes a TLS connection over an existing TCP transport.
@@ -57,11 +57,11 @@ pub trait TlsConnector: Send + Sync {
     /// A TLS transport on success, or a `TlsError` on failure.
     fn connect(
         &self,
-        tcp: Box<dyn crate::transport::Transport<Error = std::io::Error>>,
+        tcp: Box<dyn crate::transport::Transport>,
         host: &str,
         port: u16,
         config: &TlsConfig,
-    ) -> Result<Box<dyn crate::transport::Transport<Error = TlsError>>, TlsError>;
+    ) -> Result<Box<dyn crate::transport::Transport>, TlsError>;
 }
 
 /// Configuration options for TLS connections.

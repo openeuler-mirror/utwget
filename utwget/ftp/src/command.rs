@@ -12,20 +12,17 @@ use std::io;
 /// transport types such as plain TCP connections or TLS-wrapped
 /// connections for FTPS.
 pub trait Transport {
-    /// The error type for transport operations.
-    type Error: std::error::Error + Send + Sync + 'static;
-
     /// Read data from the transport into the provided buffer.
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error>;
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>;
 
     /// Write all data from the provided buffer to the transport.
-    fn write_all(&mut self, buf: &[u8]) -> Result<(), Self::Error>;
+    fn write_all(&mut self, buf: &[u8]) -> io::Result<()>;
 
     /// Flush any buffered data to the transport.
-    fn flush(&mut self) -> Result<(), Self::Error>;
+    fn flush(&mut self) -> io::Result<()>;
 
     /// Return the remote peer address, if available.
-    fn peer_addr(&self) -> Result<std::net::SocketAddr, Self::Error>;
+    fn peer_addr(&self) -> io::Result<std::net::SocketAddr>;
 
     /// Return the local socket address, if available.
     ///
@@ -62,13 +59,13 @@ pub trait Transport {
 /// bytes are preserved for the next `read()` call, matching the behavior of
 /// `std::io::BufReader`.
 pub struct BufferedTransport {
-    inner: Box<dyn Transport<Error = io::Error>>,
+    inner: Box<dyn Transport>,
     buf: Vec<u8>,
 }
 
 impl BufferedTransport {
     /// Wrap a transport in a buffered reader.
-    pub fn new(inner: Box<dyn Transport<Error = io::Error>>) -> Self {
+    pub fn new(inner: Box<dyn Transport>) -> Self {
         Self {
             inner,
             buf: Vec::new(),
@@ -108,9 +105,8 @@ impl BufferedTransport {
 }
 
 impl Transport for BufferedTransport {
-    type Error = io::Error;
 
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, io::Error> {
         // Serve from the internal buffer first; if empty, read from inner.
         if !self.buf.is_empty() {
             let n = self.buf.len().min(buf.len());
@@ -121,15 +117,15 @@ impl Transport for BufferedTransport {
         self.inner.read(buf)
     }
 
-    fn write_all(&mut self, buf: &[u8]) -> Result<(), Self::Error> {
+    fn write_all(&mut self, buf: &[u8]) -> Result<(), io::Error> {
         self.inner.write_all(buf)
     }
 
-    fn flush(&mut self) -> Result<(), Self::Error> {
+    fn flush(&mut self) -> Result<(), io::Error> {
         self.inner.flush()
     }
 
-    fn peer_addr(&self) -> Result<std::net::SocketAddr, Self::Error> {
+    fn peer_addr(&self) -> Result<std::net::SocketAddr, io::Error> {
         self.inner.peer_addr()
     }
 
@@ -161,11 +157,10 @@ impl IntoTcpStream for std::net::TcpStream {
 }
 
 impl Transport for std::net::TcpStream {
-    type Error = io::Error;
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> { std::io::Read::read(self, buf) }
-    fn write_all(&mut self, buf: &[u8]) -> Result<(), Self::Error> { std::io::Write::write_all(self, buf) }
-    fn flush(&mut self) -> Result<(), Self::Error> { std::io::Write::flush(self) }
-    fn peer_addr(&self) -> Result<std::net::SocketAddr, Self::Error> { std::net::TcpStream::peer_addr(self) }
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, io::Error> { std::io::Read::read(self, buf) }
+    fn write_all(&mut self, buf: &[u8]) -> Result<(), io::Error> { std::io::Write::write_all(self, buf) }
+    fn flush(&mut self) -> Result<(), io::Error> { std::io::Write::flush(self) }
+    fn peer_addr(&self) -> Result<std::net::SocketAddr, io::Error> { std::net::TcpStream::peer_addr(self) }
     fn local_addr(&self) -> Option<std::net::SocketAddr> { std::net::TcpStream::local_addr(self).ok() }
 }
 
@@ -191,7 +186,7 @@ impl FtpCommand {
     /// # Errors
     ///
     /// Returns `FtpCommandError::Io` if the write fails.
-    pub fn send(transport: &mut dyn Transport<Error = io::Error>, cmd: &str) -> Result<(), FtpCommandError> {
+    pub fn send(transport: &mut dyn Transport, cmd: &str) -> Result<(), FtpCommandError> {
         let mut full = String::from(cmd);
         if !full.ends_with("\r\n") {
             full.push_str("\r\n");
@@ -268,7 +263,7 @@ impl FtpResponse {
     /// # Errors
     ///
     /// Returns `FtpCommandError::Io` on read failure or unexpected EOF.
-    pub fn read_line_from(transport: &mut dyn Transport<Error = io::Error>) -> Result<String, FtpCommandError> {
+    pub fn read_line_from(transport: &mut dyn Transport) -> Result<String, FtpCommandError> {
         // If the transport is a BufferedTransport, use its line-aware read
         // which preserves leftover bytes. Otherwise, fall back to the
         // direct read (which may lose bytes after \n on multi-line responses).
@@ -327,7 +322,7 @@ impl FtpResponse {
     ///
     /// Returns `FtpCommandError::MalformedResponse` if the response
     /// cannot be parsed.
-    pub fn read(transport: &mut dyn Transport<Error = io::Error>) -> Result<Self, FtpCommandError> {
+    pub fn read(transport: &mut dyn Transport) -> Result<Self, FtpCommandError> {
         let first_line = Self::read_line_from(transport)?;
         let trimmed = first_line.trim_end();
         if trimmed.len() < 3 {
@@ -402,7 +397,7 @@ impl FtpResponse {
     ///
     /// Returns `FtpCommandError::PermanentNegative` or `TransientNegative`
     /// for error responses, or `UnexpectedCode` for other mismatches.
-    pub fn expect(transport: &mut dyn Transport<Error = io::Error>, expected_code: u16) -> Result<String, FtpCommandError> {
+    pub fn expect(transport: &mut dyn Transport, expected_code: u16) -> Result<String, FtpCommandError> {
         let resp = Self::read(transport)?;
         if resp.code == expected_code {
             Ok(resp.text)
@@ -418,7 +413,7 @@ impl FtpResponse {
     /// Read a multi-line FTP response.
     ///
     /// This is an alias for `read()` which handles multi-line responses.
-    pub fn read_multiline(transport: &mut dyn Transport<Error = io::Error>) -> Result<Self, FtpCommandError> {
+    pub fn read_multiline(transport: &mut dyn Transport) -> Result<Self, FtpCommandError> {
         Self::read(transport)
     }
 }

@@ -347,11 +347,11 @@ impl Retriever {
 /// This lets the binary-safe response reader work
 /// uniformly over both plain `TcpStream` and TLS transports.
 pub(super) struct TransportRead<'a> {
-    inner: &'a mut Box<dyn ut_net::Transport<Error = ut_core::error::TlsError>>,
+    inner: &'a mut Box<dyn ut_net::Transport>,
 }
 
 impl<'a> TransportRead<'a> {
-    pub(super) fn new(inner: &'a mut Box<dyn ut_net::Transport<Error = ut_core::error::TlsError>>) -> Self {
+    pub(super) fn new(inner: &'a mut Box<dyn ut_net::Transport>) -> Self {
         TransportRead { inner }
     }
 }
@@ -370,11 +370,11 @@ impl<'a> Read for TransportRead<'a> {
 /// the response body is fully read, allowing the connection to be returned to
 /// the TLS connection pool for Keep-Alive reuse.
 pub(super) struct OwnedTransportRead {
-    inner: Option<Box<dyn ut_net::Transport<Error = ut_core::error::TlsError>>>,
+    inner: Option<Box<dyn ut_net::Transport>>,
 }
 
 impl OwnedTransportRead {
-    pub(super) fn new(inner: Box<dyn ut_net::Transport<Error = ut_core::error::TlsError>>) -> Self {
+    pub(super) fn new(inner: Box<dyn ut_net::Transport>) -> Self {
         OwnedTransportRead { inner: Some(inner) }
     }
 
@@ -383,7 +383,7 @@ impl OwnedTransportRead {
     /// Returns `None` if the transport was already taken (e.g. after a
     /// previous return-to-pool). This is used after the response body is
     /// fully consumed to return the connection to the pool for Keep-Alive.
-    pub(super) fn take_inner(&mut self) -> Option<Box<dyn ut_net::Transport<Error = ut_core::error::TlsError>>> {
+    pub(super) fn take_inner(&mut self) -> Option<Box<dyn ut_net::Transport>> {
         self.inner.take()
     }
 }

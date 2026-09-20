@@ -463,11 +463,11 @@ impl TlsConnector for RustlsConnector {
     /// - The TLS handshake fails
     fn connect(
         &self,
-        mut tcp: Box<dyn Transport<Error = io::Error>>,
+        mut tcp: Box<dyn Transport>,
         host: &str,
         _port: u16,
         config: &TlsConfig,
-    ) -> Result<Box<dyn Transport<Error = TlsError>>, TlsError> {
+    ) -> Result<Box<dyn Transport>, TlsError> {
         let tcp_transport = tcp
             .as_any_mut()
             .downcast_mut::<TcpTransport>()
@@ -477,7 +477,7 @@ impl TlsConnector for RustlsConnector {
 
         let stream = tcp_transport
             .take_stream()
-            .map_err(TlsError::Io)?;
+            ?;
 
         let client_config = Self::cached_config(config)?;
 
@@ -531,10 +531,10 @@ impl TlsTransport {
     /// `Ok(())` on successful handshake, or a `TlsError` on failure.
     fn complete_handshake(&mut self) -> Result<(), TlsError> {
         let stream = self.stream.as_mut().ok_or_else(|| {
-            TlsError::HandshakeFailed("stream not available".into())
+            io::Error::other("TLS transport invariant violated: stream not available")
         })?;
         let conn = self.conn.as_mut().ok_or_else(|| {
-            TlsError::HandshakeFailed("connection not available".into())
+            io::Error::other("TLS transport invariant violated: connection not available")
         })?;
 
         loop {
@@ -542,7 +542,7 @@ impl TlsTransport {
             // covers the ClientHello up front and the client Finished once the
             // server flight has been processed).
             if conn.wants_write() {
-                let _ = conn.write_tls(&mut *stream).map_err(TlsError::Io)?;
+                let _ = conn.write_tls(&mut *stream)?;
                 continue;
             }
 
@@ -577,7 +577,6 @@ impl TlsTransport {
 }
 
 impl Transport for TlsTransport {
-    type Error = TlsError;
 
     /// Reads decrypted application data from the TLS connection.
     ///
@@ -599,7 +598,7 @@ impl Transport for TlsTransport {
     /// # Returns
     ///
     /// The number of bytes read on success, or a `TlsError` on failure.
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, TlsError> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if !self.peek_buf.is_empty() {
             let n = self.peek_buf.len().min(buf.len());
             buf[..n].copy_from_slice(&self.peek_buf[..n]);
@@ -608,10 +607,10 @@ impl Transport for TlsTransport {
         }
 
         let stream = self.stream.as_mut().ok_or_else(|| {
-            TlsError::HandshakeFailed("stream not available".into())
+            io::Error::other("TLS transport invariant violated: stream not available")
         })?;
         let conn = self.conn.as_mut().ok_or_else(|| {
-            TlsError::HandshakeFailed("connection not available".into())
+            io::Error::other("TLS transport invariant violated: connection not available")
         })?;
 
         loop {
@@ -630,7 +629,7 @@ impl Transport for TlsTransport {
                     {
                         0
                     }
-                    Err(e) => return Err(TlsError::Io(e)),
+                    Err(e) => return Err(e),
                 }
             };
             if n > 0 {
@@ -644,10 +643,10 @@ impl Transport for TlsTransport {
             match conn.read_tls(&mut *stream) {
                 Ok(0) => return Ok(0),
                 Ok(_) => {}
-                Err(e) => return Err(TlsError::Io(e)),
+                Err(e) => return Err(e),
             }
             conn.process_new_packets()
-                .map_err(|e| TlsError::HandshakeFailed(e.to_string()))?;
+                .map_err(|e| io::Error::other(e.to_string()))?;
         }
     }
 
@@ -662,18 +661,18 @@ impl Transport for TlsTransport {
     /// # Returns
     ///
     /// `Ok(())` on success, or a `TlsError` on failure.
-    fn write(&mut self, buf: &[u8]) -> Result<(), TlsError> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<()> {
         let stream = self.stream.as_mut().ok_or_else(|| {
-            TlsError::HandshakeFailed("stream not available".into())
+            io::Error::other("TLS transport invariant violated: stream not available")
         })?;
         let conn = self.conn.as_mut().ok_or_else(|| {
-            TlsError::HandshakeFailed("connection not available".into())
+            io::Error::other("TLS transport invariant violated: connection not available")
         })?;
 
         {
             let mut writer = conn.writer();
-            writer.write_all(buf).map_err(TlsError::Io)?;
-            writer.flush().map_err(TlsError::Io)?;
+            writer.write_all(buf)?;
+            writer.flush()?;
         }
 
         // NOTE: this method has write-all semantics by contract (the doc on
@@ -690,12 +689,12 @@ impl Transport for TlsTransport {
                 // connection (a blocking write would otherwise either accept
                 // ≥1 byte or return an error) — bail out instead of spinning
                 // forever on a closed socket.
-                let n = conn.write_tls(&mut *stream).map_err(TlsError::Io)?;
+                let n = conn.write_tls(&mut *stream)?;
                 if n == 0 {
-                    return Err(TlsError::Io(std::io::Error::new(
+                    return Err(std::io::Error::new(
                         std::io::ErrorKind::ConnectionReset,
                         "peer closed connection during TLS record flush",
-                    )));
+                    ));
                 }
             } else {
                 break;
@@ -718,25 +717,25 @@ impl Transport for TlsTransport {
     /// # Returns
     ///
     /// `Ok(true)` if ready, `Ok(false)` if timeout, or an error.
-    fn poll_ready(&mut self, interest: Interest, timeout: Duration) -> Result<bool, TlsError> {
+    fn poll_ready(&mut self, interest: Interest, timeout: Duration) -> io::Result<bool> {
         let stream = self.stream.as_mut().ok_or_else(|| {
-            TlsError::HandshakeFailed("stream not available".into())
+            io::Error::other("TLS transport invariant violated: stream not available")
         })?;
 
         #[cfg(unix)]
         {
             let fd = stream.as_raw_fd();
-            stream.set_nonblocking(true).map_err(TlsError::Io)?;
+            stream.set_nonblocking(true)?;
             let result = crate::transport::poll_fd(fd, interest, timeout);
             let _ = stream.set_nonblocking(false);
-            result.map_err(TlsError::Io)
+            result
         }
 
         #[cfg(not(unix))]
         {
             // Non-unix fallback: try non-blocking peek to check readiness.
             // This is less efficient than poll(2) but correct.
-            stream.set_nonblocking(true).map_err(TlsError::Io)?;
+            stream.set_nonblocking(true)?;
             let deadline = std::time::Instant::now() + timeout;
             let result = loop {
                 if interest.readable {
@@ -744,7 +743,7 @@ impl Transport for TlsTransport {
                     match stream.peek(&mut buf) {
                         Ok(_) => break Ok(true),
                         Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                        Err(e) => break Err(TlsError::Io(e)),
+                        Err(e) => break Err(e),
                     }
                 }
                 if interest.writable {
@@ -774,7 +773,7 @@ impl Transport for TlsTransport {
     /// # Returns
     ///
     /// The number of bytes peeked on success, or a `TlsError` on failure.
-    fn peek(&mut self, buf: &mut [u8]) -> Result<usize, TlsError> {
+    fn peek(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if !self.peek_buf.is_empty() {
             let n = self.peek_buf.len().min(buf.len());
             buf[..n].copy_from_slice(&self.peek_buf[..n]);
@@ -795,7 +794,7 @@ impl Transport for TlsTransport {
     /// # Returns
     ///
     /// `Ok(())` on success, or a `TlsError` on failure.
-    fn close(&mut self) -> Result<(), TlsError> {
+    fn close(&mut self) -> io::Result<()> {
         if let Some(mut conn) = self.conn.take() {
             conn.send_close_notify();
             if conn.wants_write() {

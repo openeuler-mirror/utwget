@@ -40,17 +40,11 @@ use std::time::Duration;
 /// connections. Implementations must support reading, writing, polling
 /// for readiness, and connection state checking.
 ///
-/// # Type Parameter
-///
-/// * `Error` - The error type for operations. Must implement `Error + Send + Sync + 'static`.
-///
-/// # Implementors
-///
-/// - `TcpTransport` - Plain TCP connections (error: `io::Error`)
-/// - TLS transports - Secure connections (error: `TlsError`)
+/// All operations return `io::Error`: TLS record errors are surfaced by
+/// rustls as `io::Error` anyway, and the previous associated `Error` type
+/// split `dyn Transport` into two incompatible object types
+/// (`Error = io::Error` vs `Error = TlsError`) — 审查架构4.
 pub trait Transport: Send {
-    /// The error type for transport operations.
-    type Error: std::error::Error + Send + Sync + 'static;
 
     /// Reads data from the transport.
     ///
@@ -61,7 +55,7 @@ pub trait Transport: Send {
     /// # Returns
     ///
     /// The number of bytes read on success, or an error on failure.
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error>;
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>;
 
     /// Writes data to the transport.
     ///
@@ -74,7 +68,7 @@ pub trait Transport: Send {
     /// # Returns
     ///
     /// `Ok(())` on success, or an error on failure.
-    fn write(&mut self, buf: &[u8]) -> Result<(), Self::Error>;
+    fn write(&mut self, buf: &[u8]) -> io::Result<()>;
 
     /// Polls the transport for readiness.
     ///
@@ -91,7 +85,7 @@ pub trait Transport: Send {
     /// - `Ok(true)` - The transport is ready for the requested operation(s).
     /// - `Ok(false)` - The timeout expired before the transport became ready.
     /// - `Err(_)` - An error occurred during polling.
-    fn poll_ready(&mut self, interest: Interest, timeout: Duration) -> Result<bool, Self::Error>;
+    fn poll_ready(&mut self, interest: Interest, timeout: Duration) -> io::Result<bool>;
 
     /// Peeks data from the transport without consuming it.
     ///
@@ -104,7 +98,7 @@ pub trait Transport: Send {
     /// # Returns
     ///
     /// The number of bytes peeked on success, or an error on failure.
-    fn peek(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error>;
+    fn peek(&mut self, buf: &mut [u8]) -> io::Result<usize>;
 
     /// Closes the transport.
     ///
@@ -113,7 +107,7 @@ pub trait Transport: Send {
     /// # Returns
     ///
     /// `Ok(())` on success, or an error on failure.
-    fn close(&mut self) -> Result<(), Self::Error>;
+    fn close(&mut self) -> io::Result<()>;
 
     /// Checks if the transport is still alive.
     ///
@@ -284,8 +278,6 @@ impl TcpTransport {
 }
 
 impl Transport for TcpTransport {
-    type Error = io::Error;
-
     /// Reads data from the TCP stream.
     ///
     /// # Arguments
