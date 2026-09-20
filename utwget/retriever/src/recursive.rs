@@ -109,6 +109,10 @@ pub struct RecursiveRetriever {
     css_extractor: CssExtractor,
     /// Cache of robots.txt allow/deny status per host.
     robots_cache: HashMap<String, bool>,
+    /// 架构 #7（功能实测）：递归下载统计（字节数/文件数），串行与并行
+    /// 路径共用，供 CLI 最终汇总打印。
+    stats_bytes: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    stats_files: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// The parsed start URL, used as the --no-parent reference point.
     /// `None` before `retrieve_tree` is first called.
     start_url: Option<ParsedUrl>,
@@ -132,6 +136,8 @@ impl RecursiveRetriever {
             html_extractor: HtmlExtractor,
             css_extractor: CssExtractor,
             robots_cache: HashMap::new(),
+            stats_bytes: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            stats_files: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             start_url: None,
         }
     }
@@ -296,6 +302,9 @@ impl RecursiveRetriever {
                 match self.retriever.retrieve_new_chain_with_retry(&url_str) {
                     Ok(RetrieveOutcome::Success(body_result)) => {
                         any_downloaded = true;
+                        // 架构 #7：累加下载统计
+                        self.stats_bytes.fetch_add(body_result.bytes_read, std::sync::atomic::Ordering::Relaxed);
+                        self.stats_files.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let local = body_result.local_file.as_deref();
 
                         // Determine whether to descend into children.
@@ -513,6 +522,8 @@ impl RecursiveRetriever {
                 let shared_registry = shared_registry.clone();
                 let robots_store = robots_store.clone();
                 let robots_parser = robots_parser.clone();
+                let stats_bytes_local = self.stats_bytes.clone();
+                let stats_files_local = self.stats_files.clone();
 
                 std::thread::Builder::new()
                     .name(format!("recursive-worker-{}", worker_id))
@@ -626,6 +637,9 @@ impl RecursiveRetriever {
                             match retriever.retrieve_new_chain_with_retry(&url_str) {
                                 Ok(RetrieveOutcome::Success(body_result)) => {
                                     any_downloaded.store(true, Ordering::Relaxed);
+                                    // 架构 #7：累加下载统计（闭包内用局部 clone）
+                                    stats_bytes_local.fetch_add(body_result.bytes_read, std::sync::atomic::Ordering::Relaxed);
+                                    stats_files_local.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                                     let local = body_result.local_file.as_deref();
 
                                     // Descend? Mirrors the sequential path:
@@ -1082,6 +1096,14 @@ impl RecursiveRetriever {
     /// # Returns
     ///
     /// A mutable reference to the `Retriever` used for individual downloads.
+    /// 递归下载统计：(总字节数, 文件数)（架构 #7）。
+    pub fn stats(&self) -> (u64, u64) {
+        (
+            self.stats_bytes.load(std::sync::atomic::Ordering::Relaxed),
+            self.stats_files.load(std::sync::atomic::Ordering::Relaxed),
+        )
+    }
+
     pub fn retriever_mut(&mut self) -> &mut Retriever {
         &mut self.retriever
     }
