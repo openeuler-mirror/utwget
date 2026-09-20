@@ -276,7 +276,25 @@ impl WgetrcParser {
         let key = key.to_ascii_lowercase();
         let key = normalize_wgetrc_key(&key);
 
-        match key.as_str() {
+        match Self::apply_set_key(&key, value, config) {
+            // 架构 #5（功能实测）：GNU wget 对 wgetrc 键的连字符与
+            // 下划线形态等价（init.c 变量表两种都收）。未知键自动尝试
+            // 另一种形态后再报错。
+            Err(ConfigError::UnknownOption(k)) => {
+                let alt = if k.contains('-') {
+                    k.replace('-', "_")
+                } else {
+                    k.replace('_', "-")
+                };
+                Self::apply_set_key(&alt, value, config)
+                    .map_err(|_| ConfigError::UnknownOption(key))
+            }
+            r => r,
+        }
+    }
+
+    fn apply_set_key(key: &str, value: &str, config: &mut ut_core::Config) -> Result<(), ConfigError> {
+        match key {
             "directory_prefix" => {
                 config.dir_prefix = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
                     option: key.to_string(),
@@ -637,7 +655,23 @@ impl WgetrcParser {
     pub fn apply_onoff(key: &str, flag: bool, config: &mut ut_core::Config) -> Result<(), ConfigError> {
         let key = key.to_ascii_lowercase();
 
-        match key.as_str() {
+        match Self::apply_onoff_key(&key, flag, config) {
+            // 架构 #5：同 apply_set——连字符/下划线等价。
+            Err(ConfigError::UnknownOption(k)) => {
+                let alt = if k.contains('-') {
+                    k.replace('-', "_")
+                } else {
+                    k.replace('_', "-")
+                };
+                Self::apply_onoff_key(&alt, flag, config)
+                    .map_err(|_| ConfigError::UnknownOption(key))
+            }
+            r => r,
+        }
+    }
+
+    fn apply_onoff_key(key: &str, flag: bool, config: &mut ut_core::Config) -> Result<(), ConfigError> {
+        match key {
             "verbose" => {
                 if flag {
                     config.verbose = config.verbose.max(1);
