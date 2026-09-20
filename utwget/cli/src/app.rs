@@ -1526,6 +1526,12 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) {
     if args.continue_download { config.continue_download = true; }
     if args.start_pos.is_some() {
         config.start_position = args.start_pos;
+        // GNU wget main.c:1773-1780: 同时指定 --start-pos 与 --continue
+        // 时打印警告并禁用 --continue（start-pos 优先）。
+        if args.continue_download {
+            eprintln!("{}", crate::i18n::translate("utwget.warning_start_pos_continue"));
+            config.continue_download = false;
+        }
     }
     if args.timestamping { config.timestamping = true; }
 
