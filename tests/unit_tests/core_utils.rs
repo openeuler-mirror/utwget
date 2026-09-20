@@ -378,3 +378,19 @@ fn safe_filename_esc_still_governed_by_ctrl_flag() {
     );
     assert_eq!(result, "a\\x1Bb");
 }
+
+// ============================================================================
+// 重定向超限是终态错误（审查 P0-6）
+// ============================================================================
+
+#[test]
+fn too_many_redirects_is_terminal_not_retryable() {
+    // wget retr.c：重定向超限映射为 WRONGCODE（exit 8），不重试。
+    // 若标记为可重试，任何经 Protocol 包装的路径都会整链从第一跳
+    // 重走 × --tries（默认 20）并带退避睡眠。
+    let e = ut_core::WgetError::TooManyRedirects { max: 20 };
+    assert!(
+        !e.is_retryable(),
+        "TooManyRedirects must be terminal (wget WRONGCODE, exit 8), not retryable"
+    );
+}

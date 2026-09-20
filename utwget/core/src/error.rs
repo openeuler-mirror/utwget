@@ -337,7 +337,10 @@ impl WgetError {
                 | WgetError::Http { status: 500..=599, .. }
                 | WgetError::BodyTruncated { .. }
                 | WgetError::StaleConnection
-                | WgetError::TooManyRedirects { .. }
+                // NOT TooManyRedirects: the redirect limit is terminal
+                // (wget retr.c maps it to WRONGCODE, exit 8, no retry).
+                // Re-walking the whole chain from hop 1 per --tries with
+                // backoff would just hammer the same redirect loop.
         )
     }
 }
