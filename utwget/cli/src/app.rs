@@ -391,48 +391,43 @@ impl App {
         // runtime teardown per invocation).
         let pool = ut_retriever::TlsConnectionPool::new(concurrency.max(2));
 
-        /// Minimal counting semaphore: std has no built-in, and pulling in
-        /// tokio just for a semaphore is what this refactor removes.
-        struct Semaphore {
-            count: std::sync::Mutex<usize>,
-            cv: std::sync::Condvar,
-        }
-        impl Semaphore {
-            fn new(permits: usize) -> Self {
-                Semaphore {
-                    count: std::sync::Mutex::new(permits),
-                    cv: std::sync::Condvar::new(),
-                }
-            }
-            fn acquire(&self) {
-                let mut n = self.count.lock().unwrap_or_else(|e| e.into_inner());
-                while *n == 0 {
-                    n = self.cv.wait(n).unwrap_or_else(|e| e.into_inner());
-                }
-                *n -= 1;
-            }
-            fn release(&self) {
-                let mut n = self.count.lock().unwrap_or_else(|e| e.into_inner());
-                *n += 1;
-                self.cv.notify_one();
-            }
-        }
-        let semaphore = Arc::new(Semaphore::new(concurrency.max(1)));
+        // Worker pool: spawn exactly min(concurrency, urls.len()) worker
+        // threads that pull URLs from a shared queue. The previous design
+        // spawned one thread per URL and acquired a semaphore inside the
+        // thread — the semaphore bounded *work*, not *threads*, so an input
+        // file with 100k URLs created 100k OS threads (~2 MB stack
+        // reservation each) even though only N ran concurrently. The pool
+        // bounds threads to the requested concurrency (review P0-7).
+        let urls_len = urls.len();
+        let queue: Arc<std::sync::Mutex<std::collections::VecDeque<String>>> =
+            Arc::new(std::sync::Mutex::new(urls.into_iter().collect()));
 
+        let worker_count = concurrency.max(1).min(urls_len);
         let mut handles = Vec::new();
-        for url in urls {
+        for worker_id in 0..worker_count {
             let config = config.clone();
             let pool = pool.clone();
             let worst_status = worst_status.clone();
             let urls_downloaded = urls_downloaded.clone();
             let urls_attempted = urls_attempted.clone();
-            let semaphore = semaphore.clone();
+            let queue = queue.clone();
 
             let handle = std::thread::Builder::new()
-                .name(format!("dl-{}", urls_attempted.load(Ordering::Relaxed)))
-                .spawn(move || {
-                    // Bound concurrency before doing any work.
-                    semaphore.acquire();
+                .name(format!("dl-worker-{}", worker_id))
+                .spawn(move || loop {
+                    // Pull the next URL; the lock is never held during the
+                    // download itself, so a panicking worker cannot poison
+                    // the queue for its peers.
+                    let url = {
+                        let mut q = queue
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        q.pop_front()
+                    };
+                    let url = match url {
+                        Some(u) => u,
+                        None => break,
+                    };
                     urls_attempted.fetch_add(1, Ordering::Relaxed);
 
                     let style = if std::env::var("UTWGET_CONCURRENT_SILENT").is_ok() {
@@ -441,8 +436,11 @@ impl App {
                         ut_core::ProgressStyle::Verbose
                     };
                     let progress = ut_progress::create_progress_display(style, true);
-                    let mut retriever =
-                        ut_retriever::Retriever::with_connection_pool(config, progress, pool);
+                    let mut retriever = ut_retriever::Retriever::with_connection_pool(
+                        config.clone(),
+                        progress,
+                        pool.clone(),
+                    );
                     // Fresh retriever per URL → chain counter starts at 0;
                     // use the chain-start entry point for consistency.
                     let result = retriever.retrieve_new_chain_with_retry(&url);
@@ -477,8 +475,6 @@ impl App {
                             }
                         }
                     }
-
-                    semaphore.release();
                 });
             match handle {
                 Ok(h) => handles.push(h),
