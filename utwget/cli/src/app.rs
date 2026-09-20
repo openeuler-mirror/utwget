@@ -1759,10 +1759,13 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
             // wget accepts the legacy values at the CLI and fails at
             // handshake with "The given SSL/TLS method is not supported"
             // (gnutls.c). Surface the same message instead of a bare
-            // "invalid value" so users understand TLS 1.0/1.1/SSL are
-            // gone, not mistyped.
+            // "invalid value" so users understand the method is gone,
+            // not mistyped. TLS 1.0/1.1 在 rustls 中不受支持，此前被
+            // 静默映射为 TLS 1.2——对显式请求的静默改写（审查安全2），
+            // 现在与 sslv2/v3 一样硬报错。
             eprintln!(
-                "utwget: The given SSL/TLS method is not supported: --secure-protocol={}",
+                "utwget: The given SSL/TLS method is not supported: --secure-protocol={} \
+                 (minimum supported is TLS 1.2; use auto, pfs, tlsv1_2 or tlsv1_3)",
                 sp
             );
             std::process::exit(2);
@@ -2148,9 +2151,17 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
 /// Parse a `--secure-protocol` argument string into a `SecureProtocol` value.
 ///
 /// Accepts the following values (case-insensitive):
-/// * `"auto"` or `"pfs"` — automatically select the best protocol.
+/// * `"auto"` — automatically select the best protocol.
+/// * `"pfs"` — automatically select, PFS ciphers only.
 /// * `"tlsv1_2"`, `"tlsv1.2"`, or `"tls1.2"` — TLS 1.2 only.
 /// * `"tlsv1_3"`, `"tlsv1.3"`, or `"tls1.3"` — TLS 1.3 only.
+///
+/// Rejected (caller exits 2):
+/// * `"tlsv1"`, `"tlsv1.1"`, `"tls1.1"` — TLS 1.0/1.1 are unsupported by
+///   rustls; they are NOT silently upgraded to TLS 1.2 (an explicit request
+///   must not be silently re-interpreted).
+/// * `"sslv2"`, `"sslv3"` — deprecated/unsafe, rejected explicitly.
+/// * anything else — unknown value.
 ///
 /// # Arguments
 /// * `s` — The protocol string from the command line.
@@ -2161,12 +2172,9 @@ fn parse_secure_protocol_arg(s: &str) -> Result<ut_core::SecureProtocol, ()> {
     match s.to_ascii_lowercase().as_str() {
         "auto" => Ok(ut_core::SecureProtocol::Auto),
         "pfs" => Ok(ut_core::SecureProtocol::Pfs),
-        "tlsv1_2" | "tlsv1.2" | "tls1.2" | "tlsv1" | "tlsv1.1" | "tls1.1" => {
-            // TLSv1 and TLSv1_1 are mapped to TLSv1_2 (the minimum supported
-            // by rustls; TLS 1.0/1.1 are deprecated and unsupported).
-            Ok(ut_core::SecureProtocol::TlsV1_2)
-        }
+        "tlsv1_2" | "tlsv1.2" | "tls1.2" => Ok(ut_core::SecureProtocol::TlsV1_2),
         "tlsv1_3" | "tlsv1.3" | "tls1.3" => Ok(ut_core::SecureProtocol::TlsV1_3),
+        "tlsv1" | "tlsv1.1" | "tls1.1" => Err(()), // 不支持且不静默升级（审查安全2）
         "sslv2" | "sslv3" => Err(()), // Deprecated/unsafe, reject explicitly
         _ => Err(()),
     }
