@@ -35,6 +35,14 @@ use clap::Parser;
 /// ```
 fn rearrange_args() -> Vec<String> {
     let original_args: Vec<String> = std::env::args().collect();
+    rearrange_args_from(&original_args)
+}
+
+/// Like [`rearrange_args`], but works on an explicit argv (program name included).
+///
+/// Exposed for the regression tests in `tests/unit_tests/cli_args.rs`.
+pub fn rearrange_args_from(argv: &[String]) -> Vec<String> {
+    let original_args: &[String] = argv;
 
     // Expand compound short options to long forms
     // e.g., -nc -> --no-clobber, -nd -> --no-directories, -nv -> --no-verbose, etc.
@@ -60,7 +68,7 @@ fn rearrange_args() -> Vec<String> {
     ].iter().copied().collect();
 
     let mut args: Vec<String> = Vec::new();
-    for arg in &original_args {
+    for arg in original_args {
         if arg.starts_with('-') && !arg.starts_with("--") && arg.len() > 1 {
             let short = &arg[1..];
             // Check the old-style compound map first (e.g. -x)
@@ -103,10 +111,23 @@ fn rearrange_args() -> Vec<String> {
     let mut urls: Vec<String> = Vec::new();
     let mut i = 1; // Skip program name
 
+    // `--` ends option parsing: everything after it is a positional URL, even
+    // if it looks like an option. This is what makes `utwget -- <url>` safe
+    // when the URL is server-controlled (e.g. metalink mirror lists): a URL
+    // such as `--use-askpass=/tmp/evil` can no longer be parsed as an option.
+    let mut end_of_options = false;
+
     while i < args.len() {
         let arg = &args[i];
 
-        if let Some(long_form) = arg.strip_prefix("--") {
+        if end_of_options {
+            urls.push(arg.clone());
+        } else if arg == "--" {
+            // Keep the separator itself so clap still sees it after the
+            // options-first reorder.
+            end_of_options = true;
+            urls.push(arg.clone());
+        } else if let Some(long_form) = arg.strip_prefix("--") {
             // Long option
             let opt_name = long_form.split('=').next().unwrap_or("");
             options.push(arg.clone());
@@ -160,9 +181,17 @@ fn rearrange_args() -> Vec<String> {
         .into_iter()
         .collect();
 
+    // Args after `--` are positional URLs, not options: the --no-FOO rewrite
+    // must not touch them (a URL is free to start with "--no-...").
+    let end_of_options_pos = result.iter().position(|a| a == "--");
+
     let result: Vec<String> = result
         .iter()
-        .map(|arg| {
+        .enumerate()
+        .map(|(idx, arg)| {
+            if end_of_options_pos.map_or(false, |pos| idx > pos) {
+                return arg.clone();
+            }
             if let Some(rest) = arg.strip_prefix("--no-") {
                 let opt_name = rest.split('=').next().unwrap_or("");
                 // If this --no-FOO is already declared in args.rs, leave it.

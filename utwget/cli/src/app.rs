@@ -1204,6 +1204,11 @@ fn inherit_metalink_options(config: &ut_core::Config) -> Vec<String> {
             // timeouts silently did not apply to mirror fetches.
             let mut args: Vec<String> = vec!["-O".into(), path.display().to_string(), "--no-verbose".into()];
             args.extend(Self::inherit_metalink_options(&parent_config));
+            // End-of-options separator: the URL is server-controlled (it
+            // comes from a metalink document), so a URL starting with `-`
+            // (e.g. `--use-askpass=/tmp/evil`) must be parsed as a positional
+            // URL, never as an option of the child process.
+            args.push("--".into());
 
             let output = std::process::Command::new(&self_exe)
                 .args(&args)
