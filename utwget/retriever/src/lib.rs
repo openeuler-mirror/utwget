@@ -6,7 +6,6 @@
 //! - Spider mode for checking URLs without downloading
 //! - Extended file attributes (xattr) support
 //! - Download registry for tracking downloaded files
-//! - Async download support (with `async` feature)
 //! - HTTP/2 support (with `http2` feature)
 //! - TLS connection pooling for connection reuse
 
