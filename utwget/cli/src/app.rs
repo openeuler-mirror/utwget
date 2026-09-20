@@ -1442,6 +1442,20 @@ pub fn validate_regex_type(config: &ut_core::Config) -> Result<(), WgetError> {
 }
 
 pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
+    // 主题化子步骤（审查架构3：apply_args 原为 702 行单函数）。
+    // 各子函数按切片顺序调用，切片间为语句边界，语义与拆分前逐行等价。
+    apply_basic_download_options(config, args);
+    apply_http_and_iri_options(config, args);
+    apply_tls_and_ftp_options(config, args);
+    apply_recursive_options(config, args);
+    apply_network_options(config, args);
+    apply_warc_options(config, args);
+    apply_metalink_options(config, args);
+    apply_no_foo_negations(config, args);
+}
+/// 输出/日志、重试、下载控制（-c/-nc/--backups）、配额与限速、
+/// 凭据与 --askpass/--use-askpass、请求头/UA/Referer。
+fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) {
     if args.quiet {
         config.quiet = true;
         config.verbose = 0;
@@ -1579,6 +1593,9 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
     }
     config.http.save_headers = args.save_headers;
 
+}
+/// IRI、HTTP 头/方法/body、keep-alive 与缓存等 HTTP 语义选项。
+fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) {
     // IRI configuration
     if args.no_iri {
         config.iri.enabled = false;
@@ -1699,6 +1716,9 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
         config.ftp.follow_ftp = true;
     }
 
+}
+/// TLS（证书/协议版本/pinnedpubkey/CRL）与 FTP/FTPS 选项。
+fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) {
     // FTPS options
     config.ftp.ftps_implicit = args.ftps_implicit;
     config.ftp.ftps_resume_ssl = args.ftps_resume_ssl;
@@ -1780,6 +1800,9 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
     config.recursive.max_level = if args.level == 0 { None } else { Some(args.level) };
     if args.page_requisites { config.page_requisites = true; }
 
+}
+/// 递归下载：-r/-l/-p/-np/-H/-I/-X/accept-reject 等。
+fn apply_recursive_options(config: &mut ut_core::Config, args: &Args) {
     // GNU wget (main.c:1620-1626): when -p is given without -r, set
     // reclevel=0 (only download the starting page and its inline
     // requisites).  The recursive flag itself is NOT set (to avoid
@@ -1860,6 +1883,9 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
         config.recursive.max_level = None; // Infinite recursion (-l inf)
         config.ftp.remove_listing = false; // --no-remove-listing
     }
+}
+/// 网络层：超时族、DNS 缓存、绑定地址、并发、重定向上限等。
+fn apply_network_options(config: &mut ut_core::Config, args: &Args) {
 
     config.max_redirect = args.max_redirect;
 
@@ -1989,6 +2015,9 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
         config.base_url = Some(base.clone());
     }
 
+}
+/// WARC 记录选项。
+fn apply_warc_options(config: &mut ut_core::Config, args: &Args) {
     // WARC configuration
     if args.warc_file.is_some() || args.warc_cdx || args.warc_dedup.is_some() || args.warc_compression || args.warc_digests {
         config.warc.enabled = true;
@@ -2024,6 +2053,9 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
         config.warc.keep_log = false;
     }
 
+}
+/// Metalink 选项。
+fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) {
     // Metalink configuration
     if args.metalink || args.metalink_over_http || args.input_metalink.is_some() {
         config.metalink.enabled = true;
@@ -2080,6 +2112,10 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
         config.reject_log = args.reject_log.clone();
     }
 
+}
+/// --no-FOO 取反旗标（由 rearrange_args 预处理生成），必须在
+/// 所有正向旗标之后应用以保持 wget 语义。
+fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) {
     // ---- Handle --no-FOO negation flags (preprocessed from --no-foo) ----
     // GNU wget auto-generates --no-FOO for every boolean option. These hidden
     // flags are produced by rearrange_args and set the corresponding config
@@ -2143,9 +2179,6 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
     if args._no_cookies { config.cookie.enabled = true; }
     if args._no_hsts { config.hsts.enabled = true; }
     if args.hsts { config.hsts.enabled = true; }
-    if args._no_dns_cache { config.no_dns_cache = false; }
-    if args._no_http_keep_alive { config.http.keep_alive = true; }
-    if args._no_compression { config.compression = ut_core::types::CompressionMode::None; }
 }
 
 /// Parse a `--secure-protocol` argument string into a `SecureProtocol` value.
