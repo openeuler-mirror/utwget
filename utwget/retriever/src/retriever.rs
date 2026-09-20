@@ -706,7 +706,7 @@ impl Retriever {
             target,
             url.host_header(),
         );
-        let user_agent = self.config.http.user_agent.as_deref().unwrap_or("Wget/1.21.4");
+        let user_agent = self.config.http.user_agent.as_deref().unwrap_or(ut_core::config::DEFAULT_USER_AGENT);
         req.header("User-Agent", user_agent);
         req.header("Accept", "*/*");
         req.header("Connection", "close");

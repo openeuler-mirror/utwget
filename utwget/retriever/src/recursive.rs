@@ -215,7 +215,7 @@ impl RecursiveRetriever {
         let start_host = parsed.host.clone();
         self.start_url = Some(parsed.clone());
         let mut robot_parser = RobotParser::new(
-            self.retriever.config().http.user_agent.as_deref().unwrap_or("Wget/1.21.4")
+            self.retriever.config().http.user_agent.as_deref().unwrap_or(ut_core::config::DEFAULT_USER_AGENT)
         );
         let mut exit_status = RecursiveExitStatus::Success;
         let mut any_downloaded = false;
@@ -486,7 +486,7 @@ impl RecursiveRetriever {
                 .http
                 .user_agent
                 .as_deref()
-                .unwrap_or("Wget/1.21.4"),
+                .unwrap_or(ut_core::config::DEFAULT_USER_AGENT),
         )));
 
         // Get config and TLS pool for cloning to each worker

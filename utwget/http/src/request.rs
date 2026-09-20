@@ -261,7 +261,7 @@ pub fn build_request(
         .http
         .user_agent
         .as_deref()
-        .unwrap_or("Wget/1.21.4");
+        .unwrap_or(ut_core::config::DEFAULT_USER_AGENT);
     req.header(crate::headers::USER_AGENT, user_agent);
 
     // Always add Host header for HTTP/1.1
