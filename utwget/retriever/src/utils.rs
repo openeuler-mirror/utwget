@@ -139,6 +139,39 @@ pub(crate) fn resolve_proxy(url: &ParsedUrl, config: &Config) -> ProxyInfo {
     }
 }
 
+/// GNU wget `sufmatch` semantics (host.c:1018-1043) for --no-proxy / no_proxy
+/// entries, case-insensitive:
+///
+/// - exact match: `host == domain`
+/// - subdomain match: `host` ends with `.` + `domain` (NO_PROXY=example.com
+///   also matches sub.example.com — the proxy-bypass entry covers its
+///   whole domain, not just the literal host)
+/// - dot-prefixed entry: domain `.example.com` matches any host ending with
+///   `.example.com` but NOT the bare `example.com`
+///
+/// A suffix match always requires a dot boundary: `anexample.com` never
+/// matches `example.com`.
+pub fn no_proxy_matches(host: &str, no_proxy: &[String]) -> bool {
+    let host_lower = host.to_ascii_lowercase();
+    for domain in no_proxy {
+        let domain = domain.trim().to_ascii_lowercase();
+        if domain.is_empty() {
+            continue;
+        }
+        if domain == host_lower {
+            return true;
+        }
+        if let Some(prefix) = host_lower.strip_suffix(&domain) {
+            // host is a subdomain of domain iff a dot sits right before the
+            // domain suffix; a dot-prefixed entry carries its own leading dot.
+            if prefix.ends_with('.') || domain.starts_with('.') {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Check if a URL should use a proxy based on the configuration.
 pub(crate) fn is_url_proxied(url: &ParsedUrl, config: &Config) -> bool {
     if !config.proxy.use_proxy {
@@ -155,19 +188,9 @@ pub(crate) fn is_url_proxied(url: &ParsedUrl, config: &Config) -> bool {
         return false;
     }
 
-    // Check --no-proxy domains (case-insensitive, supports subdomain matching)
-    let host_lower = url.host.to_ascii_lowercase();
-    for domain in &config.proxy.no_proxy {
-        let domain = domain.trim().to_ascii_lowercase();
-        if domain == host_lower
-            || (domain.starts_with('.') && host_lower.ends_with(&domain))
-            || host_lower == domain.trim_start_matches('.')
-        {
-            return false;
-        }
-    }
-
-    true
+    // Check --no-proxy domains (GNU wget sufmatch semantics, see
+    // [`no_proxy_matches`])
+    !no_proxy_matches(&url.host, &config.proxy.no_proxy)
 }
 
 /// Check if an error is retryable based on configuration.
