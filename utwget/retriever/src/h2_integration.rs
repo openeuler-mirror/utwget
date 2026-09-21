@@ -11,6 +11,7 @@
 //! the expensive TLS + HTTP/2 handshake on every request.
 
 use std::io::{Read, Write};
+use std::net::ToSocketAddrs;
 use std::sync::{Arc, Mutex, OnceLock};
 use log::debug;
 
@@ -220,10 +221,11 @@ impl H2Retriever {
         tls_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
 
         let connect_timeout = config.connect_timeout.or(config.timeout);
-        let client = ut_http::h2::H2Client::connect(host, port, tls_config, connect_timeout)
-            .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                format!("HTTP/2 connection failed: {}", e)
-            )))?;
+        // 协议审查 K1：接入读取超时（--read-timeout/--timeout），否则
+        // H2 响应头/body 读取无界，--timeout 全部失效。
+        let read_timeout = config.read_timeout.or(config.timeout);
+        let client = ut_http::h2::H2Client::connect(host, port, tls_config, connect_timeout, read_timeout)
+            .map_err(|e| map_h2_connect_error(e, connect_timeout))?;
 
         Ok(H2Retriever {
             client: Some(client),
@@ -249,11 +251,41 @@ impl H2Retriever {
 
         debug!("connecting to proxy {}:{}", proxy.host, proxy.port);
 
-        // Connect to proxy
-        let mut stream = std::net::TcpStream::connect(format!("{}:{}", proxy.host, proxy.port))
-            .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                format!("failed to connect to proxy: {}", e)
-            )))?;
+        let connect_timeout = config.connect_timeout.or(config.timeout);
+
+        // Connect to proxy. 协议审查 K1：裸 TcpStream::connect 无界——
+        // 静默代理地址会挂死整个连接流程；受 --connect-timeout 约束。
+        let proxy_addr = format!("{}:{}", proxy.host, proxy.port);
+        let mut stream = match config.connect_timeout.or(config.timeout) {
+            Some(t) => {
+                let addrs: Vec<_> = proxy_addr
+                    .to_socket_addrs()
+                    .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
+                        format!("failed to resolve proxy address: {}", e)
+                    )))?
+                    .collect();
+                let mut last: Option<std::io::Error> = None;
+                let mut connected = None;
+                for addr in addrs {
+                    match std::net::TcpStream::connect_timeout(&addr, t) {
+                        Ok(s) => {
+                            connected = Some(s);
+                            break;
+                        }
+                        Err(e) => last = Some(e),
+                    }
+                }
+                connected.ok_or_else(|| {
+                    RetrieveError::Protocol(WgetError::Http2(
+                        format!("failed to connect to proxy: {}", last.map(|e| e.to_string()).unwrap_or_default()),
+                    ))
+                })?
+            }
+            None => std::net::TcpStream::connect(&proxy_addr)
+                .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
+                    format!("failed to connect to proxy: {}", e)
+                )))?,
+        };
 
         // Set connection timeout
         if let Some(timeout) = config.connect_timeout {
@@ -358,19 +390,39 @@ impl H2Retriever {
             "failed to create H2 runtime (system resource limit?)".into()
         )))?;
 
-        let tls_stream = rt
-            .block_on(tls_connector.connect(server_name, tokio_stream))
-            .map_err(|e| RetrieveError::Protocol(WgetError::Tls(
-                ut_core::error::TlsError::HandshakeFailed(e.to_string())
-            )))?;
+        // 协议审查 K1：隧道 TLS 握手此前无界——同样受 connect-timeout
+        // 约束（与 H2Client::connect 的直连握手一致）。
+        let tls_stream = match connect_timeout {
+            Some(t) => match rt.block_on(async { tokio::time::timeout(t, tls_connector.connect(server_name, tokio_stream)).await }) {
+                Ok(r) => r.map_err(|e| RetrieveError::Protocol(WgetError::Tls(
+                    ut_core::error::TlsError::HandshakeFailed(e.to_string())
+                )))?,
+                Err(_) => return Err(RetrieveError::Protocol(WgetError::ConnectionTimeout(t))),
+            },
+            None => rt
+                .block_on(tls_connector.connect(server_name, tokio_stream))
+                .map_err(|e| RetrieveError::Protocol(WgetError::Tls(
+                    ut_core::error::TlsError::HandshakeFailed(e.to_string())
+                )))?,
+        };
 
         debug!("TLS handshake completed through proxy tunnel");
 
         // Perform HTTP/2 handshake over TLS using the shared runtime
-        let (sender, conn) = rt.block_on(ut_http::h2::client::handshake(tls_stream))
-            .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                format!("HTTP/2 handshake failed: {}", e)
-            )))?;
+        // (协议审查 K1：h2 握手同样受 connect-timeout 约束).
+        let (sender, conn) = match connect_timeout {
+            Some(t) => match rt.block_on(async { tokio::time::timeout(t, ut_http::h2::client::handshake(tls_stream)).await }) {
+                Ok(r) => r.map_err(|e| RetrieveError::Protocol(WgetError::Http2(
+                    format!("HTTP/2 handshake failed: {}", e)
+                )))?,
+                Err(_) => return Err(RetrieveError::Protocol(WgetError::ConnectionTimeout(t))),
+            },
+            None => rt
+                .block_on(ut_http::h2::client::handshake(tls_stream))
+                .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
+                    format!("HTTP/2 handshake failed: {}", e)
+                )))?,
+        };
 
         // Spawn connection driver on the shared runtime so it stays alive
         // for the lifetime of the connection (not dropped with this function).
@@ -380,7 +432,9 @@ impl H2Retriever {
             }
         });
 
-        let client = ut_http::h2::H2Client::from_sender(sender)
+        // 协议审查 K1：H2 客户端携带读取超时，响应头/body 读取套上限。
+        let read_timeout = config.read_timeout.or(config.timeout);
+        let client = ut_http::h2::H2Client::from_sender(sender, read_timeout)
             .map_err(|e| RetrieveError::Protocol(WgetError::Http2(format!("H2 client creation failed: {}", e))))?;
 
         Ok(H2Retriever {
@@ -471,7 +525,7 @@ impl H2Retriever {
         let (response, mut send_stream) = client.send_request_with_end(http_request, !has_body)
             .map_err(|e| {
                 self.reusable = false;
-                RetrieveError::Protocol(WgetError::Http2(format!("request failed: {}", e)))
+                RetrieveError::Protocol(map_h2_request_error(e))
             })?;
 
         if let Some(body) = &request.body {
@@ -537,6 +591,36 @@ impl Drop for H2Retriever {
             h2_pool().put(self.host.clone(), self.port, client);
         }
     }
+}
+
+/// 协议审查 K1：H2 连接错误归类。超时（TCP/TLS/h2 握手）以
+/// io::Error(TimedOut) 上抛——映射为可重试的 ConnectionTimeout，
+/// 而非笼统的 Http2（终态）错误。
+fn map_h2_connect_error(
+    e: Box<dyn std::error::Error>,
+    connect_timeout: Option<std::time::Duration>,
+) -> RetrieveError {
+    if e.downcast_ref::<std::io::Error>()
+        .map_or(false, |io| io.kind() == std::io::ErrorKind::TimedOut)
+    {
+        return RetrieveError::Protocol(match connect_timeout {
+            Some(t) => WgetError::ConnectionTimeout(t),
+            None => WgetError::ReadTimeout,
+        });
+    }
+    RetrieveError::Protocol(WgetError::Http2(format!("HTTP/2 connection failed: {}", e)))
+}
+
+/// 协议审查 K1：H2 请求/响应头错误归类。响应头等待超时映射为可重试
+/// 的 ReadTimeout（与 HTTP/1.1 路径 classify_read_error 的语义一致）；
+/// 其余仍为 Http2 终态。
+fn map_h2_request_error(e: Box<dyn std::error::Error>) -> WgetError {
+    if e.downcast_ref::<std::io::Error>()
+        .map_or(false, |io| io.kind() == std::io::ErrorKind::TimedOut)
+    {
+        return WgetError::ReadTimeout;
+    }
+    WgetError::Http2(format!("request failed: {}", e))
 }
 
 /// Build a rustls `ClientConfig` for HTTP/2 from the application's TLS settings.
