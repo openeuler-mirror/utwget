@@ -39,6 +39,7 @@
 #[path = "unit_tests/ftp_pasv.rs"] mod ftp_pasv;
 #[path = "unit_tests/ftp_transient.rs"] mod ftp_transient;
 #[path = "unit_tests/http_chunked.rs"] mod http_chunked;
+#[path = "unit_tests/error_retry_semantics.rs"] mod error_retry_semantics;
 #[path = "unit_tests/no_proxy_match.rs"] mod no_proxy_match;
 #[path = "unit_tests/tries_zero_unlimited.rs"] mod tries_zero_unlimited;
 #[path = "unit_tests/set_cookie_redact.rs"] mod set_cookie_redact;

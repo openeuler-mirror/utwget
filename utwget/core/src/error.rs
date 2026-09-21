@@ -189,6 +189,16 @@ pub enum WgetError {
     #[error("protocol I/O error: {0}")]
     ProtocolIo(String),
 
+    /// The request could not be fully written to the connection after
+    /// (possibly partial) delivery.
+    ///
+    /// 协议审查 Y2：请求写出失败时请求可能已到达服务器——静默重试
+    /// 会重放非幂等请求（POST/PUT 双执行），与 H2 路径"发送后失败须
+    /// 终态"的设计注释一致。终态错误；exit 4 对齐 wget CONERROR
+    /// （exits.c → WGET_EXIT_NETWORK_FAIL）。
+    #[error("request write failed (request may have been delivered; not retrying): {0}")]
+    RequestWriteFailed(String),
+
     /// Server sent bytes that do not parse as an HTTP response head.
     ///
     /// Distinct from `ProtocolIo`: a garbage response is a deterministic

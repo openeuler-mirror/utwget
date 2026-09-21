@@ -74,7 +74,9 @@ impl ExitStatus {
 
             // Transient protocol/FTP network I/O failures are network
             // failures (wget retr.c read/write errors → NETWORK_FAIL).
-            WgetError::ProtocolIo(_) | WgetError::FtpIo(_) => ExitStatus::NetworkFail,
+            // RequestWriteFailed is terminal (非幂等请求不可重放) but
+            // still a network-class failure (审查协议 Y2).
+            WgetError::ProtocolIo(_) | WgetError::FtpIo(_) | WgetError::RequestWriteFailed(_) => ExitStatus::NetworkFail,
 
             // Deterministic garbage from the server (wget HERR → exit 7).
             WgetError::MalformedResponse(_) => ExitStatus::ProtocolError,
