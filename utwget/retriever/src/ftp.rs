@@ -290,10 +290,13 @@ impl Retriever {
                 .with_timeout(self.config.read_timeout.or(self.config.timeout).unwrap_or(std::time::Duration::from_secs(60)))
                 .with_tcp_connector(build_ftps_connector(&self.config));
 
+            // Connect-time SSRF enforcement (架构 SS-1)：FTPS 控制连接
+            // 不经过 create_tcp_stream，需在连接前补检查。
+            // 协议审查 F6：此前仅隐式 FTPS 分支有此检查——显式 FTPS
+            // （AUTH TLS）与 glob 路径绕过连接期 SSRF 检查。
+            enforce_connect_ssrf(&self.config, &url.host, port)?;
+
             if self.config.ftp.ftps_implicit {
-                // Connect-time SSRF enforcement (架构 SS-1)：FTPS 控制连接
-                // 不经过 create_tcp_stream，需在此补检查。
-                enforce_connect_ssrf(&self.config, &url.host, port)?;
                 // Implicit FTPS: connect with TLS from the start
                 if let Err(e) = ftps_client.connect_implicit(&url.host, port) {
                     let err = RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e)));
@@ -773,6 +776,9 @@ impl Retriever {
             let mut ftps = ut_ftp::FtpsClient::with_config(ftps_cfg)
                 .with_timeout(self.config.read_timeout.or(self.config.timeout).unwrap_or(std::time::Duration::from_secs(60)))
                 .with_tcp_connector(build_ftps_connector(&self.config));
+            // 协议审查 F6：glob 的 FTPS 分支此前完全绕过连接期 SSRF
+            // 检查（明文分支有 ssrf_pinned_host），此处补齐。
+            enforce_connect_ssrf(&self.config, &url.host, port)?;
             if self.config.ftp.ftps_implicit {
                 ftps.connect_implicit(&url.host, port)
                     .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e))))?;
