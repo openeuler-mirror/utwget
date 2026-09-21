@@ -516,3 +516,33 @@ fn test_strip_fragment() {
     assert_eq!(strip_fragment("no-fragment"), "no-fragment");
     assert_eq!(strip_fragment("only#"), "only");
 }
+
+// ========== 协议审查 U1：裸 IPv6 字面量必须拒绝 ==========
+
+#[test]
+fn test_bare_ipv6_localhost_is_parse_error() {
+    // 此前 `http://::1/` 解析成 host=":" port=1。
+    let err = ParsedUrl::parse("http://::1/").unwrap_err();
+    assert!(err.to_string().contains("brackets"), "got: {}", err);
+}
+
+#[test]
+fn test_bare_ipv6_full_literal_is_parse_error() {
+    // 此前 `http://2001:db8::1/` 劈成 host="2001:db8:" port=1。
+    let err = ParsedUrl::parse("http://2001:db8::1/").unwrap_err();
+    assert!(err.to_string().contains("brackets"), "got: {}", err);
+}
+
+#[test]
+fn test_bracketed_ipv6_still_parses() {
+    let url = ParsedUrl::parse("http://[::1]:8080/x").unwrap();
+    assert_eq!(url.host, "::1");
+    assert_eq!(url.port, 8080);
+}
+
+#[test]
+fn test_ipv4_with_port_still_parses() {
+    let url = ParsedUrl::parse("http://192.168.1.1:8080/x").unwrap();
+    assert_eq!(url.host, "192.168.1.1");
+    assert_eq!(url.port, 8080);
+}

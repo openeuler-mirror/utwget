@@ -676,6 +676,17 @@ fn parse_host_port(host_port: &str, scheme: Scheme) -> Result<(String, u16)> {
                 if h.is_empty() {
                     return Err(WgetError::UrlParse("empty host".to_string()));
                 }
+                // 协议审查 U1：切分后的 host 仍含冒号即裸 IPv6 字面量
+                // （无方括号）——此前 `http://::1/` 会解析成 host=":"
+                // port=1，`http://2001:db8::1/` 劈成 host="2001:db8:"
+                // port=1 并报伪造 DNS 错误。IPv6 字面量必须加方括号
+                // （RFC 3986 §3.2.2），否则解析错误。
+                if h.contains(':') {
+                    return Err(WgetError::UrlParse(format!(
+                        "bare IPv6 literal requires brackets: {}",
+                        host_port
+                    )));
+                }
                 (h, Some(&host_port[ci + 1..]))
             }
             None => (host_port, None),
