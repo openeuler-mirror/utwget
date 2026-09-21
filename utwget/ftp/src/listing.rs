@@ -237,7 +237,7 @@ fn parse_unix_entry(line: &str) -> Option<FtpEntry> {
     // Between links (parts[1]) and size (parts[month_idx-1]) sit the owner
     // and, when present, the group columns.
     let owner = parts.get(2).map(|s| s.to_string());
-    let group = if month_idx - 1 >= 4 {
+    let group = if month_idx > 4 {
         parts.get(3).map(|s| s.to_string())
     } else {
         None

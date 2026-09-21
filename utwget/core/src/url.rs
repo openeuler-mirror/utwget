@@ -876,6 +876,28 @@ fn normalize_dot_segments(path: &str) -> String {
     result
 }
 
+/// Percent-encode a userinfo component (RFC 3986 §3.2.1).
+///
+/// 允许 unreserved / sub-delims / ':' 原样出现；'@'（userinfo 与 host
+/// 的定界符）、'/'、'?'、'#'、非 ASCII 与控制字符一律转义。与 wget
+/// url_string 对 URL 内嵌凭据的转义一致——`ftp_child_authority` 等重
+/// 建带凭据 URL 的路径必须使用它，否则解码后的密码若含 '@' 会把
+/// URL 劈成错误的 userinfo/host 边界。
+pub fn encode_userinfo(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for &b in s.as_bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9'
+            | b'-' | b'.' | b'_' | b'~'
+            | b'!' | b'$' | b'&' | b'\'' | b'(' | b')'
+            | b'*' | b'+' | b',' | b';' | b'='
+            | b':' => out.push(b as char),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
 /// Percent-encode characters that must not appear raw in an HTTP request
 /// target (RFC 9110): ASCII spaces, C0 control characters (0x00-0x1F), DEL
 /// (0x7F), and raw non-ASCII bytes (0x80-0xFF). Already-percent-encoded

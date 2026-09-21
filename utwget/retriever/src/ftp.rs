@@ -894,10 +894,14 @@ fn ftp_child_authority(url: &ParsedUrl) -> String {
     let mut auth = String::from(url.scheme.as_str());
     auth.push_str("://");
     if let Some(ref user) = url.user {
-        auth.push_str(&ut_core::url::encode_request_target(user));
+        // 协议审查 U2 配套：ParsedUrl 保存的是解码后的凭据，重建 URL
+        // 必须用 userinfo 级转义（'@' ':' '/' 等定界字符转 %HH）——
+        // 此前的 encode_request_target 不转 '@'，密码含 '@' 的解码值
+        // 会撑破 userinfo/host 边界。
+        auth.push_str(&ut_core::url::encode_userinfo(user));
         if let Some(ref pass) = url.password {
             auth.push(':');
-            auth.push_str(&ut_core::url::encode_request_target(pass.as_str()));
+            auth.push_str(&ut_core::url::encode_userinfo(pass.as_str()));
         }
         auth.push('@');
     }
