@@ -533,3 +533,71 @@ fn ftp_symlink_entry_traversal_names_are_neutralized() {
     assert_eq!(names[2], "abs_target");    // "abs/target"
     assert_eq!(names[3], "sub_.._.._injected.txt"); // "sub/../../injected.txt"
 }
+
+// ========== 协议审查 F2：无 group 列的 Unix 列表（busybox/AIX/部分 IIS 仿真）==========
+
+#[test]
+fn test_unix_listing_groupless_busybox_style() {
+    // busybox 风格：permissions links owner size month day time name
+    // 此前 size 位上是月份名，parts[4].parse::<u64> 失败 → 整行被
+    // 静默丢弃，递归 FTP 对该类服务器返回空列表。
+    let raw = concat!(
+        "drwxr-xr-x 2 root 4096 Jan 1 10:00 docs\n",
+        "-rw-r--r-- 1 root 123456 Jan 1 10:01 file.txt\n",
+    );
+    let entries = parse_unix_listing(raw);
+    assert_eq!(entries.len(), 2, "groupless entries must not be dropped");
+
+    assert_eq!(entries[0].name, "docs");
+    assert!(entries[0].is_dir);
+    assert_eq!(entries[0].size, Some(4096));
+    assert_eq!(entries[0].owner.as_deref(), Some("root"));
+    assert_eq!(entries[0].group, None);
+
+    assert_eq!(entries[1].name, "file.txt");
+    assert!(!entries[1].is_dir);
+    assert_eq!(entries[1].size, Some(123456));
+}
+
+#[test]
+fn test_unix_listing_groupless_with_year_form() {
+    let raw = "-rw-r--r-- 1 root 4096 Jan 15 2025 file.txt\n";
+    let entries = parse_unix_listing(raw);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].name, "file.txt");
+    assert_eq!(entries[0].size, Some(4096));
+    assert_eq!(entries[0].group, None);
+}
+
+#[test]
+fn test_unix_listing_groupless_symlink_with_target() {
+    let raw = "lrwxrwxrwx 1 root 13 Jan 1 10:00 link -> target dir\n";
+    let entries = parse_unix_listing(raw);
+    assert_eq!(entries.len(), 1);
+    assert!(entries[0].is_symlink);
+    assert_eq!(entries[0].name, "link");
+    assert_eq!(entries[0].linkto.as_deref(), Some("target dir"));
+}
+
+#[test]
+fn test_unix_listing_owner_named_like_month_still_parses() {
+    // owner/group 名恰好是月份缩写时不得误定位日期三元组。
+    let raw = "-rw-r--r-- 1 mar may 4096 Jan 15 10:30 file.txt\n";
+    let entries = parse_unix_listing(raw);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].name, "file.txt");
+    assert_eq!(entries[0].size, Some(4096));
+    assert_eq!(entries[0].owner.as_deref(), Some("mar"));
+    assert_eq!(entries[0].group.as_deref(), Some("may"));
+}
+
+#[test]
+fn test_unix_listing_standard_eight_fields_still_parses() {
+    // 回归：标准 8 字段布局不受影响。
+    let raw = "-rw-r--r--  1 owner group     123456 Jan 15 10:31 file.txt\n";
+    let entries = parse_unix_listing(raw);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].size, Some(123456));
+    assert_eq!(entries[0].owner.as_deref(), Some("owner"));
+    assert_eq!(entries[0].group.as_deref(), Some("group"));
+}
