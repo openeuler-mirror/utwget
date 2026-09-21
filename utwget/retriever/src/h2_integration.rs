@@ -49,6 +49,23 @@ fn h2_runtime() -> Option<&'static tokio::runtime::Runtime> {
     ut_http::h2::shared_h2_runtime().ok()
 }
 
+/// 协议审查 K2：池条目驱逐感知。LRU 驱逐此前会盲选最旧条目——若该
+/// 连接上仍有正在消费的 HTTP/2 body 流（H2Retriever 把连接放回池后
+/// body 继续流式落盘），drop 连接即切断流（>8 主机并行递归时偶发
+/// 截断）。H2PoolEntry 让池驱逐时优先跳过在途连接。
+pub trait H2PoolEntry {
+    /// 连接上是否仍有在途工作（如正在消费的 body 流）。默认 false。
+    fn has_inflight_work(&self) -> bool {
+        false
+    }
+}
+
+impl H2PoolEntry for ut_http::h2::H2Client {
+    fn has_inflight_work(&self) -> bool {
+        self.has_inflight_bodies()
+    }
+}
+
 /// A generic connection pool keyed by (host, port) with LRU eviction.
 ///
 /// Generic over the connection type `T` so the pool logic can be unit-tested
@@ -89,8 +106,13 @@ impl<T> ConnectionPool<T> {
 
     /// Return a connection to the pool for reuse.
     ///
-    /// If the pool is full, the least-recently-used entry is evicted.
-    pub fn put(&self, host: String, port: u16, conn: T) {
+    /// If the pool is full, the least-recently-used entry without in-flight
+    /// work is evicted (协议审查 K2)；若所有条目都在途，退回纯 LRU 驱逐，
+    /// 保证池容量上界仍然成立。
+    pub fn put(&self, host: String, port: u16, conn: T)
+    where
+        T: H2PoolEntry,
+    {
         let key = (host, port);
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         let mut order = self.order.lock().unwrap_or_else(|e| e.into_inner());
@@ -101,8 +123,17 @@ impl<T> ConnectionPool<T> {
         }
 
         if cache.len() >= self.max_entries {
-            if let Some(evicted_key) = order.pop_front() {
+            // 优先驱逐"最旧的、无在途工作"的条目；全部在途时退回 LRU。
+            let victim = order
+                .iter()
+                .find(|k| cache.get(*k).map_or(true, |c| !c.has_inflight_work()))
+                .cloned()
+                .or_else(|| order.front().cloned());
+            if let Some(evicted_key) = victim {
                 cache.remove(&evicted_key);
+                if let Some(pos) = order.iter().position(|k| k == &evicted_key) {
+                    order.remove(pos);
+                }
                 debug!("evicted H2 pool entry (LRU) for {}:{}", evicted_key.0, evicted_key.1);
             }
         }
@@ -671,4 +702,59 @@ pub fn should_use_http2(url: &ParsedUrl, config: &Config) -> bool {
     }
 
     true
+}
+
+#[cfg(test)]
+mod pool_eviction_tests {
+    use super::*;
+
+    #[derive(Debug, PartialEq)]
+    struct MockConn {
+        inflight: bool,
+    }
+
+    impl H2PoolEntry for MockConn {
+        fn has_inflight_work(&self) -> bool {
+            self.inflight
+        }
+    }
+
+    /// 协议审查 K2：驱逐必须跳过在途条目——LRU 最旧者在途时，
+    /// 驱逐次旧者，在途连接存活。
+    #[test]
+    fn eviction_skips_inflight_entries() {
+        let pool = ConnectionPool::new(2);
+        pool.put("a".into(), 443, MockConn { inflight: false });
+        pool.put("b".into(), 443, MockConn { inflight: true });
+        // 池满：最旧的 a（无在途）被驱逐，b 存活。
+        pool.put("c".into(), 443, MockConn { inflight: false });
+        assert!(pool.take("a", 443).is_none(), "idle oldest entry should be evicted");
+        assert!(pool.take("b", 443).is_some(), "inflight entry must survive eviction");
+        assert!(pool.take("c", 443).is_some());
+    }
+
+    /// 全部条目在途时退回 LRU 驱逐——容量上界必须仍然成立。
+    #[test]
+    fn all_inflight_falls_back_to_lru() {
+        let pool = ConnectionPool::new(2);
+        pool.put("a".into(), 443, MockConn { inflight: true });
+        pool.put("b".into(), 443, MockConn { inflight: true });
+        pool.put("c".into(), 443, MockConn { inflight: false });
+        assert_eq!(pool.len(), 2);
+        assert!(pool.take("a", 443).is_none(), "LRU fallback evicts oldest");
+        assert!(pool.take("b", 443).is_some());
+        assert!(pool.take("c", 443).is_some());
+    }
+
+    /// 无在途时保持原 LRU 语义。
+    #[test]
+    fn plain_lru_order_preserved_when_idle() {
+        let pool = ConnectionPool::new(2);
+        pool.put("a".into(), 443, MockConn { inflight: false });
+        pool.put("b".into(), 443, MockConn { inflight: false });
+        pool.put("c".into(), 443, MockConn { inflight: false });
+        assert!(pool.take("a", 443).is_none());
+        assert!(pool.take("b", 443).is_some());
+        assert!(pool.take("c", 443).is_some());
+    }
 }
