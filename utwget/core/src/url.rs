@@ -116,7 +116,16 @@ impl ParsedUrl {
         let host = encode_idn_host(&host);
 
         let (path, query, fragment) = parse_path_query_fragment(after_slash);
-        let (path_only, params) = split_params(&path);
+        // 协议审查 U3：';params' 组件仅 FTP/FTPS 支持（wget url.c 的
+        // scm_has_params，http/https 不含该标志）。此前对所有 scheme 在
+        // 首个 ';' 截断——HTTP 路径 "/a;b/c" 被劈成 path="/a"、
+        // params="b/c"，本地文件名在 ';' 处截断。wget 对 HTTP 把 ';'
+        // 保留在路径（以及本地文件名）里。
+        let (path_only, params) = if matches!(scheme, Scheme::Ftp | Scheme::Ftps) {
+            split_params(&path)
+        } else {
+            (path.clone(), None)
+        };
         let path_only = if path_only.is_empty() { "/".to_string() } else { path_only };
         // Normalize "." and ".." segments per RFC 3986 §5.2.4.
         // GNU wget calls path_simplify() during url_parse(); failing to do so
