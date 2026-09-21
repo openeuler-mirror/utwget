@@ -2657,7 +2657,16 @@ impl Retriever {
         // 连接可复用的判定与归还。
         let mut reusable = self.pending_keep_alive;
 
-        if let Some(len) = content_length {
+        // 协议审查 H2：204/205/304 按定义无 body（RFC 9110）——即使
+        // 服务器在 304 中回显 Content-Length 也不排空，否则 keep-alive
+        // 下每个条件请求阻塞至 --read-timeout。与 stream_response_body
+        // 的纯头处理（response.rs）保持一致：连接头部位留空即可复用。
+        if response.status_code == 204
+            || response.status_code == 205
+            || response.status_code == 304
+        {
+            // fall through to the pool-return block below; nothing to drain
+        } else if let Some(len) = content_length {
             // 架构 H-13（CL 路径，原行为）：已知且 ≤max 的 body 直接
             // 排空到 EOF 期望字节数。
             if len <= max {
