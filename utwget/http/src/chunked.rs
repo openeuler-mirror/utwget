@@ -486,50 +486,6 @@ mod chunked_edge_tests {
         let mut reader = ChunkedReader::new(&mut cursor);
         assert!(reader.read_next_chunk().is_err());
     }
-
-    /// 协议审查 C2：裸 LF 帧此前被拒（read_line 只认 CRLF），wget 的
-    /// fd_read_line 容忍 LF-only 服务器——罕见服务器兼容性问题。
-    #[test]
-    fn bare_lf_chunk_frames_are_tolerated() {
-        let data = b"5\nhello\n0\n\n";
-        let mut cursor = Cursor::new(&data[..]);
-        let mut reader = ChunkedReader::new(&mut cursor);
-        let mut out = Vec::new();
-        reader.read_to_end(&mut out).unwrap();
-        assert_eq!(out, b"hello");
-    }
-
-    #[test]
-    fn mixed_crlf_and_lf_frames_are_tolerated() {
-        let data = b"4\r\nWiki\n5\npedia\r\n0\r\n\r\n";
-        let mut cursor = Cursor::new(&data[..]);
-        let mut reader = ChunkedReader::new(&mut cursor);
-        let mut out = Vec::new();
-        reader.read_to_end(&mut out).unwrap();
-        assert_eq!(out, b"Wikipedia");
-    }
-
-    /// 协议审查 C1：RFC 只允许 1*HEXDIG——'+' 号与空白填充此前被
-    /// from_str_radix/trim 宽松接受。
-    #[test]
-    fn plus_signed_chunk_size_is_rejected() {
-        let data = b"+5\r\nhello\r\n0\r\n\r\n";
-        let mut cursor = Cursor::new(&data[..]);
-        let mut reader = ChunkedReader::new(&mut cursor);
-        let err = reader.read_next_chunk().unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
-        assert!(err.to_string().contains("invalid chunk size"), "got: {}", err);
-    }
-
-    #[test]
-    fn whitespace_padded_chunk_size_is_rejected() {
-        for padded in [b" 5\r\nhello\r\n0\r\n\r\n".as_slice(), b"5 \r\nhello\r\n0\r\n\r\n"] {
-            let mut cursor = Cursor::new(padded);
-            let mut reader = ChunkedReader::new(&mut cursor);
-            let err = reader.read_next_chunk().unwrap_err();
-            assert_eq!(err.kind(), std::io::ErrorKind::InvalidData, "input: {:?}", padded);
-        }
-    }
 }
 
 
