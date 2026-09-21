@@ -653,6 +653,14 @@ fn parse_authority(authority: &str) -> Result<(Option<String>, Option<String>, S
         Some(ci) => (Some(ui[..ci].to_string()), Some(ui[ci + 1..].to_string())),
         None => (Some(ui.to_string()), None),
     };
+    // 协议审查 U2：URL 内嵌凭据是 percent-encoded 组件（RFC 3986
+    // §3.2.1），发送 Basic 前须反转义——wget 会解码
+    // （url_parse → parse_credentials → url_unescape），此前
+    // `http://%61lice:p%40ss@host/` 会把字面 "%61lice" 发给服务器。
+    // FTP 路径已在别处解码，此处解码统一两条路径（注意用字节级
+    // decode_iri，密码中的 %E6%96%87 等多字节序列不得经 Latin-1 损坏）。
+    let user = user.map(|u| decode_iri(&u));
+    let pass = pass.map(|p| decode_iri(&p));
     Ok((user, pass, hp.to_string()))
 }
 

@@ -546,3 +546,27 @@ fn test_ipv4_with_port_still_parses() {
     assert_eq!(url.host, "192.168.1.1");
     assert_eq!(url.port, 8080);
 }
+
+// ========== 协议审查 U2：URL 内嵌凭据 percent-decode ==========
+
+#[test]
+fn test_userinfo_percent_decoding() {
+    // wget 会反转义 userinfo（url_unescape）；此前发送字面 "%61lice"。
+    let url = ParsedUrl::parse("http://%61lice:p%40ss@host/").unwrap();
+    assert_eq!(url.user.as_deref(), Some("alice"));
+    assert_eq!(url.password.as_deref().map(String::as_str), Some("p@ss"));
+}
+
+#[test]
+fn test_userinfo_multibyte_percent_decoding_is_byte_correct() {
+    // 密码含多字节 UTF-8 序列：必须走字节级解码，不得 Latin-1 损坏。
+    let url = ParsedUrl::parse("http://u:%E6%96%87@host/").unwrap();
+    assert_eq!(url.password.as_deref().map(String::as_str), Some("文"));
+}
+
+#[test]
+fn test_userinfo_without_escapes_unchanged() {
+    let url = ParsedUrl::parse("http://alice:s3cret@host/").unwrap();
+    assert_eq!(url.user.as_deref(), Some("alice"));
+    assert_eq!(url.password.as_deref().map(String::as_str), Some("s3cret"));
+}
