@@ -648,9 +648,12 @@ pub(crate) fn build_proxy_request(
     };
     proxy_req.path = format!("http://{}:{}{}", host_for_uri, target_port, request.path);
     
-    // Add Proxy-Authorization header if credentials are provided
-    if let (Some(user), Some(password)) = (proxy_user, proxy_password) {
-        let credentials = format!("{}:{}", user, password);
+    // Add Proxy-Authorization header if credentials are provided.
+    // 协议审查 X2：仅有用户名、无密码时也要发 Basic（密码按空处理）——
+    // 此前直接不发 Proxy-Authorization，代理认证静默失效；wget 在此
+    // 场景会（提示并）发送凭据。
+    if let Some(user) = proxy_user {
+        let credentials = format!("{}:{}", user, proxy_password.unwrap_or(""));
         let encoded = base64_encode(&credentials);
         proxy_req.headers.push((
             "Proxy-Authorization".to_string(),

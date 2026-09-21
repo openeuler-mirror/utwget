@@ -123,3 +123,27 @@ fn parse_connect_status_extracts_code_precisely() {
     assert_eq!(parse_connect_status("HTTP/1.1 1200 Weird"), Some(1200));
     assert_eq!(parse_connect_status("garbage"), None);
 }
+
+// ========== 协议审查 X2：仅有代理用户名时也发送 Proxy-Authorization ==========
+
+#[test]
+fn test_connect_request_with_user_but_no_password_sends_basic() {
+    // 此前缺密码即静默不发 Proxy-Authorization，代理认证失效；
+    // wget 场景会发送凭据（提示输入密码后按空密码发送）。
+    let req = ut_net::proxy::build_connect_request("example.com", 443, Some("alice"), None);
+    assert!(req.contains("Proxy-Authorization: Basic "), "got: {}", req);
+    // base64("alice:") == "YWxpY2U6"
+    assert!(req.contains("Basic YWxpY2U6\r\n"), "got: {}", req);
+}
+
+#[test]
+fn test_connect_request_without_user_has_no_auth_header() {
+    let req = ut_net::proxy::build_connect_request("example.com", 443, None, None);
+    assert!(!req.contains("Proxy-Authorization"));
+}
+
+#[test]
+fn test_connect_request_with_user_and_password_sends_basic() {
+    let req = ut_net::proxy::build_connect_request("example.com", 443, Some("u"), Some("p"));
+    assert!(req.contains("Proxy-Authorization: Basic "), "got: {}", req);
+}
