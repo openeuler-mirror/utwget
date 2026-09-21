@@ -178,6 +178,16 @@ fn read_until_eof<R: Read, W: Write>(
     })
 }
 
+/// Maximum number of informational (1xx) interim responses tolerated
+/// before the final response.
+///
+/// 协议审查 H3：`read_response_head` 对 1xx 中间响应此前无数量上限——
+/// 恶意服务器可以无限滴灌 `100 Continue`（仅受滴速 vs 读超时限制），
+/// 让一次请求解析挂起任意久。RFC 9110 §15.2 允许任意多个 1xx，但
+/// 正常交互（100 Continue、103 Early Hints、101 Switching Protocols 之前
+/// 的协商）个位数封顶；超过上限视为服务器协议滥用，fail-closed。
+const MAX_INTERIM_RESPONSES: usize = 10;
+
 /// Reads only the HTTP response head (status line + headers), returning any
 /// leftover body bytes that were read together with the headers.
 ///
@@ -187,6 +197,7 @@ pub fn read_response_head<R: Read>(
     reader: &mut R,
 ) -> Result<(HttpResponse, Vec<u8>), RetrieveError> {
     let mut leftover: Vec<u8> = Vec::new();
+    let mut interim_count: usize = 0;
     loop {
         // Prepend any leftover bytes from the previous 1xx response so they
         // are not lost. If the server sent `100 Continue\r\n\r\n` and the final
@@ -214,6 +225,13 @@ pub fn read_response_head<R: Read>(
         };
 
         if response.is_informational() {
+            interim_count += 1;
+            if interim_count > MAX_INTERIM_RESPONSES {
+                return Err(RetrieveError::Protocol(WgetError::MalformedResponse(format!(
+                    "server sent more than {} interim (1xx) responses before the final response",
+                    MAX_INTERIM_RESPONSES
+                ))));
+            }
             debug!(
                 "skipping informational response: {} {}",
                 response.status_code, response.reason
@@ -334,5 +352,43 @@ mod header_only_status_tests {
         .unwrap();
         assert_eq!(result.bytes, 0);
         assert!(result.connection_reusable);
+    }
+}
+
+#[cfg(test)]
+mod interim_response_limit_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    /// 协议审查 H3：1xx 中间响应超过上限必须报错——恶意服务器可以
+    /// 无限滴灌 100 Continue 拖住解析（此前无跳数限制）。
+    #[test]
+    fn flood_of_interim_responses_is_rejected() {
+        let mut wire = String::new();
+        for _ in 0..=MAX_INTERIM_RESPONSES {
+            wire.push_str("HTTP/1.1 100 Continue\r\nX-Interim: drip\r\n\r\n");
+        }
+        wire.push_str("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        let mut reader = Cursor::new(wire.into_bytes());
+        let err = read_response_head(&mut reader).unwrap_err();
+        match err {
+            RetrieveError::Protocol(WgetError::MalformedResponse(msg)) => {
+                assert!(msg.contains("interim"), "unexpected message: {}", msg);
+            }
+            other => panic!("expected MalformedResponse, got: {}", other),
+        }
+    }
+
+    #[test]
+    fn bounded_interim_responses_still_skipped() {
+        let mut wire = String::new();
+        for _ in 0..MAX_INTERIM_RESPONSES {
+            wire.push_str("HTTP/1.1 100 Continue\r\n\r\n");
+        }
+        wire.push_str("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        let mut reader = Cursor::new(wire.into_bytes());
+        let (resp, leftover) = read_response_head(&mut reader).unwrap();
+        assert_eq!(resp.status_code, 200);
+        assert!(leftover.is_empty());
     }
 }
