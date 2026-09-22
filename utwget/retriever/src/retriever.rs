@@ -52,25 +52,6 @@ use ut_warc::WarcWriterImpl;
 
 use crate::dns::{is_private_ip, dns_cache, DNS_CACHE_TTL};
 
-/// Shared per-session state: cookie jar, .netrc credentials and the HSTS
-/// store. Retriever owns these behind `Arc<Mutex<>>`; `session_context()`
-/// snapshots the handles and `adopt_session_context()` points a second
-/// Retriever at the SAME instances, so parallel recursive workers and
-/// concurrent batch workers share login state and persist it on exit
-/// (review bug#4 — previously every worker loaded its own copy, cookies
-/// received by one worker were invisible to the others, and worker
-/// cookies were never saved).
-#[derive(Clone)]
-pub struct SessionContext {
-    /// Shared cookie jar handle.
-    pub cookie_jar: std::sync::Arc<std::sync::Mutex<CookieJar>>,
-    /// Shared .netrc database handle.
-    pub netrc: std::sync::Arc<std::sync::Mutex<NetrcDb>>,
-    /// Shared HSTS store handle.
-    #[cfg(feature = "hsts")]
-    pub hsts: std::sync::Arc<std::sync::Mutex<HstsStore>>,
-}
-
 /// Main file retriever for downloading URLs.
 ///
 /// The `Retriever` handles all aspects of downloading files including:
@@ -136,15 +117,16 @@ pub struct Retriever {
     warc: Option<WarcWriterImpl>,
     /// Connection pool for reusing TCP and TLS connections.
     connection_pool: TlsConnectionPool,
-    /// Buffered leftover bytes and body reader from the last HTTP response head read.
-    pending_body_reader: Option<(Vec<u8>, BodySource)>,
-    /// Return info for the current pending body reader, used to return the
-    /// connection to the TLS pool after the body is consumed (Keep-Alive).
-    pending_return_info: Option<ReturnInfo>,
-    /// Whether the current pending response allows keep-alive connection reuse.
-    pending_keep_alive: bool,
-    /// 架构 #12：当前传输的续传起点，finish 时并入 bar 计数。
-    pending_resume_for_bar: Option<u64>,
+    /// 审查 §3.1：响应头已读、正文未消费的 wire 状态（leftover+body
+    /// 源、连接归还信息、keep-alive、请求方法）。send 侧整体构造、消费
+    /// 侧整体 take()——替代此前 4 个独立 pending_* 字段的隐式状态通道
+    /// （early-return 漏消费会让上一次响应的 leftover 污染下一次请求）。
+    /// 见 `retriever/body.rs::InFlightResponse`。
+    inflight: Option<InFlightResponse>,
+    /// 架构 #12：当前传输的续传起点，finish 时并入 bar 计数。生命周期
+    /// 与单次传输绑定（传输开始时设置、finalize 时取走），不属于
+    /// InFlightResponse 的 wire 状态。
+    transfer_resume_for_bar: Option<u64>,
     /// IP of the server the most recent connection reached (for
     /// WARC-IP-Address, report 8.1-2). Captured in create_tcp_stream
     /// (&self method → Cell).
@@ -164,9 +146,6 @@ pub struct Retriever {
     /// 架构 #3（功能实测）：重定向链首个 URL 派生的输出路径——
     /// 后续跳沿用，保证最终文件名与原版 wget 一致。
     chain_output_path: Option<std::path::PathBuf>,
-    /// The HTTP method of the current request, used to skip body reading
-    /// for HEAD responses (RFC 7230 §3.3: a HEAD response has no body).
-    pending_method: ut_core::types::HttpMethod,
     /// Hosts (host:port) that completed a successful Basic 401 exchange.
     /// Later requests to these hosts send Basic credentials preemptively,
     /// mirroring wget's basic_authed_hosts (http.c:421-460, 2500).
@@ -339,11 +318,8 @@ impl Retriever {
             #[cfg(feature = "warc")]
             warc: None,
             connection_pool: pool,
-            pending_body_reader: None,
-            pending_return_info: None,
-            pending_keep_alive: false,
-            pending_resume_for_bar: None,
-            pending_method: ut_core::types::HttpMethod::Get,
+            inflight: None,
+            transfer_resume_for_bar: None,
             basic_authed_hosts: std::collections::HashSet::new(),
             redirect_get_method_urls: std::collections::HashSet::new(),
             redirect_method_suspended: false,
@@ -466,61 +442,6 @@ impl Retriever {
         url: &str,
     ) -> Result<RetrieveOutcome, RetrieveError> {
         self.retry_loop(url, true)
-    }
-
-    /// Shared retry loop for `retrieve_with_retry` /
-    /// `retrieve_new_chain_with_retry`.
-    fn retry_loop(
-        &mut self,
-        url: &str,
-        reset_chain: bool,
-    ) -> Result<RetrieveOutcome, RetrieveError> {
-        if reset_chain {
-            self.chain_redirect_count = 0;
-            self.chain_output_path = None;
-            // A fresh chain also starts with an unsuspended method (wget
-            // retr.c SUSPEND_METHOD scope is one retrieve_url chain).
-            self.redirect_method_suspended = false;
-        }
-        let parsed = ParsedUrl::parse(url).map_err(RetrieveError::Protocol)?;
-        // wget 语义：--tries=0 表示无限重试（retr.c 中 opt.tries==0 时
-        // count >= opt.tries 永不成立；帮助文本 "0 for unlimited"）。
-        // 此前 0..0 会一次都不尝试。
-        let max_tries = if self.config.tries == 0 {
-            u32::MAX
-        } else {
-            self.config.tries
-        };
-
-        let mut last_error = None;
-
-        for attempt in 0..max_tries {
-            // Reset state for each retry attempt (redirect_count etc. should not persist)
-            let mut state = ProtocolState {
-                retry_count: attempt,
-                ..Default::default()
-            };
-
-            match self.retrieve_inner(&parsed, &mut state, None) {
-                Ok(outcome) => return Ok(outcome),
-                Err(e) => {
-                    let retryable = is_retryable(&e, &self.config);
-                    if retryable && attempt + 1 < max_tries {
-                        let wait = self.calculate_backoff(attempt);
-                        info!("retry {} after {:?}: {}", attempt + 1, wait, e);
-                        std::thread::sleep(wait);
-                        last_error = Some(e);
-                        continue;
-                    }
-                    last_error = Some(e);
-                    break;
-                }
-            }
-        }
-
-        Err(last_error.unwrap_or(RetrieveError::Protocol(
-            WgetError::Other("unknown error".into()),
-        )))
     }
 
     /// Retrieve a URL that has already been parsed, with an optional referer.
@@ -666,7 +587,6 @@ impl Retriever {
         state.resume_position = resume_pos;
 
         let mut opts = self.build_request_options(&effective_url, referer, Some(resume_pos));
-        self.pending_method = opts.method;
 
         match effective_url.scheme {
             Scheme::Http | Scheme::Https => {
@@ -1061,7 +981,7 @@ impl Retriever {
         };
 
         self.progress.reset();
-        self.pending_resume_for_bar = Some(effective_resume_pos);
+        self.transfer_resume_for_bar = Some(effective_resume_pos);
         self.progress.begin_with_output_path(&url.display(), &output_path.to_string_lossy(), total_size, Some(effective_resume_pos));
 
         // --save-headers: prepend the raw response head to the OUTPUT file
@@ -1081,30 +1001,21 @@ impl Retriever {
         }
 
         let mut body_bytes_read = 0u64;
-        if let Some((leftover, mut source)) = self.pending_body_reader.take() {
+        // 审查 §3.1：整体 take() InFlightResponse——move 语义保证本阶段
+        // 之后不会残留半消费的 wire 状态。
+        if let Some(mut inflight) = self.inflight.take() {
+            let Some((leftover, mut source)) = inflight.body.take() else {
+                return self.finalize_success(url, &response, &resp_meta, &output_path, body_bytes_read, start.elapsed(), state);
+            };
             // HEAD responses have no body (RFC 7230 §3.3). Skip body
             // reading entirely to avoid hanging on a non-existent body
             // when the server sends Content-Length but no data.
-            if self.pending_method == ut_core::types::HttpMethod::Head {
+            if inflight.method == ut_core::types::HttpMethod::Head {
                 debug!("HEAD response: skipping body read");
                 // Drain any leftover bytes (should be empty for HEAD).
                 body_bytes_read = 0;
                 // Connection is reusable (no body to drain).
-                if self.pending_keep_alive {
-                    if let Some((host, port)) = self.pending_return_info.take() {
-                        match source {
-                            BodySource::Tls(mut t) => {
-                                if let Some(conn) = t.take_inner() {
-                                    self.connection_pool.put_tls(&host, port, conn);
-                                }
-                            }
-                            BodySource::Tcp(tcp) => {
-                                self.connection_pool.put_tcp(&host, port, tcp);
-                            }
-                            _ => {}
-                        }
-                    }
-                }
+                inflight.return_connection(&mut self.connection_pool);
             } else {
             // Determine if the response body is compressed (Content-Encoding).
             // If so, wrap the writer in a flate2 decompressor so that compressed
@@ -1146,8 +1057,7 @@ impl Retriever {
             // report a "successful" download with a truncated file.
             if let Err(e) = writer.flush() {
                 log::warn!("flush error after body write: {}", e);
-                self.pending_return_info = None;
-                self.pending_keep_alive = false;
+                // 取走的 inflight 直接丢弃：连接不回池（状态不可信）。
                 return Err(RetrieveError::Io(e));
             }
             // On success, try to return the connection to the pool for Keep-Alive.
@@ -1159,37 +1069,22 @@ impl Retriever {
                     // (Content-Length complete or chunked terminator). EOF-delimited
                     // or truncated bodies mean the server closed the connection;
                     // attempting to reuse it would yield stale bytes or immediate EOF.
-                    if self.pending_keep_alive && result.connection_reusable {
-                        if let Some((host, port)) = self.pending_return_info.take() {
-                            match source {
-                                BodySource::Tls(mut t) => {
-                                    if let Some(conn) = t.take_inner() {
-                                        debug!("returning TLS connection to pool for {}:{}", host, port);
-                                        self.connection_pool.put_tls(&host, port, conn);
-                                    }
-                                }
-                                BodySource::Tcp(tcp) => {
-                                    debug!("returning TCP connection to pool for {}:{}", host, port);
-                                    self.connection_pool.put_tcp(&host, port, tcp);
-                                }
-                                _ => {}
-                            }
-                        }
+                    if result.connection_reusable {
+                        inflight.return_connection(&mut self.connection_pool);
                     }
                 }
                 Err(err) => {
                     // Body read failed: connection may be in an inconsistent state.
-                    // Discard it (do not return to pool) and propagate the error.
-                    self.pending_return_info = None;
-                    self.pending_keep_alive = false;
+                    // Discard it (do not return to pool — the taken inflight
+                    // simply drops) and propagate the error.
                     return Err(err);
                 }
             }
             } // end else (non-HEAD)
         }
         // Note: file (wrapped in BufWriter, possibly in a decompressor) was
-        // flushed and dropped inside the if-let above. If pending_body_reader
-        // was None, file is dropped at end of function with no data to write.
+        // flushed and dropped inside the if-let above. If inflight was None,
+        // file is dropped at end of function with no data to write.
 
         let elapsed = start.elapsed();
         self.finalize_success(url, &response, &resp_meta, &output_path, body_bytes_read, elapsed, state)
@@ -1299,7 +1194,7 @@ impl Retriever {
         // 架构 #12：finish 的 downloaded 含续传起点（wget 显示
         // [102400/102400] 全量计数）。
         self.progress.finish(ut_progress::FinishStatus::Success {
-            downloaded: body_bytes_read + self.pending_resume_for_bar.take().unwrap_or(0),
+            downloaded: body_bytes_read + self.transfer_resume_for_bar.take().unwrap_or(0),
             elapsed,
         });
 
@@ -1541,8 +1436,8 @@ impl Retriever {
 
     /// 发送请求：优先 HTTP/2（feature 门控，连接失败回退 HTTP/1.1；
     /// 请求已发出后的错误是终态——静默重试会双重执行非幂等方法）。
-    /// 副作用：设置 pending_body_reader / pending_keep_alive /
-    /// pending_return_info，供正文读取阶段消费。
+    /// 副作用：整体构造 inflight（InFlightResponse），供正文读取
+    /// 阶段 take() 消费（审查 §3.1）。
     fn send_request(&mut self, url: &ParsedUrl, req: &HttpRequest) -> Result<HttpResponse, RetrieveError> {
         #[cfg(feature = "http2")]
         {
@@ -1575,17 +1470,12 @@ impl Retriever {
             match h2_response {
                 Some((r, reader)) => {
                     // The body streams from the h2 RecvStream — no buffering.
-                    self.pending_body_reader =
-                        Some((Vec::new(), BodySource::Plain(Box::new(reader))));
-                    self.pending_return_info = None;
-                    self.pending_keep_alive = false;
+                    self.inflight = Some(InFlightResponse::h2_streaming(reader, req.method));
                     Ok(r)
                 }
                 None => {
                     let (r, leftover, source, return_info) = self.do_http_request(req, url)?;
-                    self.pending_keep_alive = r.keep_alive() && return_info.is_some();
-                    self.pending_return_info = return_info;
-                    self.pending_body_reader = Some((leftover, source));
+                    self.inflight = Some(InFlightResponse::from_head(&r, leftover, source, return_info, req.method));
                     Ok(r)
                 }
             }
@@ -1593,9 +1483,7 @@ impl Retriever {
         #[cfg(not(feature = "http2"))]
         {
             let (r, leftover, source, return_info) = self.do_http_request(req, url)?;
-            self.pending_keep_alive = r.keep_alive() && return_info.is_some();
-            self.pending_return_info = return_info;
-            self.pending_body_reader = Some((leftover, source));
+            self.inflight = Some(InFlightResponse::from_head(&r, leftover, source, return_info, req.method));
             Ok(r)
         }
     }
@@ -1716,7 +1604,7 @@ impl Retriever {
             auth_round += 1;
             // Drain the 401 response body so the connection can go back to
             // the pool for the authenticated retry, instead of being
-            // discarded by the pending_body_reader overwrite below (GNU
+            // discarded by the inflight overwrite below (GNU
             // wget skip_short_body, http.c). Only bodies with a known,
             // bounded Content-Length are drained; anything else (chunked,
             // EOF-delimited, huge) drops the connection as before.
@@ -1769,9 +1657,9 @@ impl Retriever {
                         );
                         response = {
                             let (r, leftover, source, return_info) = self.do_http_request(&retry_req, url)?;
-                            self.pending_keep_alive = r.keep_alive() && return_info.is_some();
-                            self.pending_return_info = return_info;
-                            self.pending_body_reader = Some((leftover, source));
+                            self.inflight = Some(InFlightResponse::from_head(
+                                &r, leftover, source, return_info, opts.method,
+                            ));
                             r
                         };
                         state.auth_finished = true;
@@ -2094,7 +1982,13 @@ impl Retriever {
 }
 // 2026-09-09: HTTP 响应解析函数（stream_response_body / read_response_head 等）
 // 已抽取到 response.rs 模块。
+use body::InFlightResponse;
+
+mod body;
 mod connect;
+mod retry;
+mod session;
+mod warc_sink;
 
 use self::connect::{BodySource, OwnedTransportRead, ReturnInfo, TransportRead};
 use crate::response::{
@@ -2554,105 +2448,6 @@ impl Retriever {
         }
     }
 
-    /// Write a WARC record for the downloaded response.
-    ///
-    /// Only active when the `warc` feature is enabled and a WARC writer
-    /// has been initialized.
-    ///
-    /// # Arguments
-    ///
-    /// * `url` - The URL string.
-    /// * `response` - The HTTP response.
-    /// * `meta` - The response metadata.
-    ///
-    /// Write a WARC Request record for the outgoing HTTP/1.1 exchange
-    /// (see module docs and the review's feature-completeness item).
-    #[cfg(feature = "warc")]
-    fn write_warc_request_record(&mut self, request: &HttpRequest, url: &ParsedUrl) {
-        if self.warc.is_none() {
-            return;
-        }
-        let wire = match request.serialize() {
-            Ok(w) => w,
-            Err(e) => {
-                warn!("WARC: failed to serialize request: {}", e);
-                return;
-            }
-        };
-        let (header_bytes, body) = split_request_wire(&wire);
-        if let Some(ref mut warc) = self.warc {
-            if let Err(e) = warc.write_request(
-                &url.display(),
-                &request.method.to_string(),
-                header_bytes,
-                body,
-                Utc::now(),
-            ) {
-                warn!("WARC request write failed: {}", e);
-            }
-        }
-    }
-
-    #[cfg(feature = "warc")]
-    fn write_warc_record(
-        &mut self,
-        url: &str,
-        response: &HttpResponse,
-        meta: &ResponseMeta,
-        output_path: &std::path::Path,
-    ) {
-        if let Some(ref mut warc) = self.warc {
-            let date = Utc::now();
-            let header_bytes = serialize_headers(&response.headers);
-            // Read the response body from the downloaded file so the WARC
-            // record contains the full response (GNU wget writes the full
-            // response body to WARC).  If the file is not available or too
-            // large, record an empty payload with the headers preserved.
-            let body_bytes = if output_path.exists() {
-                match std::fs::read(output_path) {
-                    Ok(data) => data,
-                    Err(e) => {
-                        warn!("WARC: failed to read body from {}: {}", output_path.display(), e);
-                        Vec::new()
-                    }
-                }
-            } else {
-                Vec::new()
-            };
-            let ct = meta.content_type.as_deref().unwrap_or("application/octet-stream");
-            let server_ip = self.last_server_ip.replace(None);
-            let http_version = meta.http_version.as_deref().unwrap_or("HTTP/1.1");
-            if let Err(e) = warc.write_response(url, http_version, response.status_code, &header_bytes, &body_bytes, ct, date, server_ip.as_deref()) {
-                warn!("WARC write failed: {}", e);
-            }
-        }
-    }
-
-    /// Returns a locked handle to the download registry.
-    ///
-    /// The registry lives behind `Arc<Mutex<>>` so it can be shared across
-    /// parallel recursive workers (H-6); single-threaded callers use it
-    /// exactly as before through this guard.
-    pub(crate) fn registry(&self) -> std::sync::MutexGuard<'_, DownloadRegistry> {
-        self.download_registry
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// Get a locked handle to the download registry.
-    pub fn download_registry(&self) -> std::sync::MutexGuard<'_, DownloadRegistry> {
-        self.registry()
-    }
-
-    /// Share this Retriever's registry with another Retriever.
-    ///
-    /// Used by parallel recursive workers: all workers observe each other's
-    /// downloads, so a resource already fetched by one worker is skipped by
-    /// the rest (`is_visited` is a cross-worker check, not per-worker).
-    pub fn share_registry_with(&mut self, other: &Self) {
-        self.download_registry = other.download_registry.clone();
-    }
-
     /// Returns a clone of the shared registry `Arc`.
     ///
     /// Used by parallel recursive workers to install the same registry into
@@ -2725,29 +2520,6 @@ impl Retriever {
         self.cookie_jar.clone()
     }
 
-    /// Snapshot the session state handles (cookies, netrc, HSTS) for
-    /// sharing with other Retrievers.
-    pub fn session_context(&self) -> SessionContext {
-        SessionContext {
-            cookie_jar: self.cookie_jar.clone(),
-            netrc: self.netrc.clone(),
-            #[cfg(feature = "hsts")]
-            hsts: self.hsts.clone(),
-        }
-    }
-
-    /// Adopt a shared session context: from this point the retriever reads
-    /// and writes the SAME cookie jar / netrc / HSTS instances as the
-    /// retriever the context was snapshotted from (review bug#4).
-    pub fn adopt_session_context(&mut self, ctx: SessionContext) {
-        self.cookie_jar = ctx.cookie_jar;
-        self.netrc = ctx.netrc;
-        #[cfg(feature = "hsts")]
-        {
-            self.hsts = ctx.hsts;
-        }
-    }
-
     /// Get a reference to the URL filter.
     pub fn url_filter(&self) -> &CompositeFilter {
         &self.url_filter
@@ -2773,14 +2545,17 @@ impl Retriever {
     /// EOF-delimited, or oversized bodies drop the connection (previous
     /// behavior). Mirrors GNU wget's skip_short_body (http.c).
     fn discard_pending_body(&mut self, response: &HttpResponse, max: u64) {
-        let Some((leftover, mut source)) = self.pending_body_reader.take() else {
+        let Some(mut inflight) = self.inflight.take() else {
+            return;
+        };
+        let Some((leftover, mut source)) = inflight.body.take() else {
             return;
         };
         let content_length = response.headers.content_length();
         let is_chunked = response.is_chunked();
 
         // 连接可复用的判定与归还。
-        let mut reusable = self.pending_keep_alive;
+        let mut reusable = inflight.keep_alive;
 
         // 协议审查 H2：204/205/304 按定义无 body（RFC 9110）——即使
         // 服务器在 304 中回显 Content-Length 也不排空，否则 keep-alive
@@ -2847,22 +2622,9 @@ impl Retriever {
         }
 
         if reusable {
-            if let Some((host, port)) = self.pending_return_info.take() {
-                match source {
-                    BodySource::Tls(mut t) => {
-                        if let Some(conn) = t.take_inner() {
-                            self.connection_pool.put_tls(&host, port, conn);
-                        }
-                    }
-                    BodySource::Tcp(tcp) => {
-                        self.connection_pool.put_tcp(&host, port, tcp);
-                    }
-                    _ => {}
-                }
-            }
+            // 归还后 inflight 丢弃（return_info 已被取走，不会二次归还）。
+            inflight.return_connection(&mut self.connection_pool);
         }
-        self.pending_keep_alive = false;
-        self.pending_return_info = None;
     }
 
     /// Get a reference to the application configuration.
@@ -2980,52 +2742,6 @@ impl Retriever {
         }
     }
 
-    /// Calculate the backoff duration for retry attempts.
-    ///
-    /// Uses exponential backoff with an optional random jitter
-    /// (when `--random-wait` is enabled), capped at 60 seconds.
-    ///
-    /// # Arguments
-    ///
-    /// * `attempt` - The zero-based retry attempt number.
-    ///
-    /// # Returns
-    ///
-    /// The duration to wait before the next retry.
-    /// Sleep between retry attempts, mirroring GNU wget's
-    /// sleep_between_retrievals (retr.c:1333-1375):
-    ///
-    /// - `--waitretry` with retry N (1-based): linear backoff — sleep
-    ///   N-1 seconds, capped at --waitretry. The previous exponential
-    ///   ×2^attempt schedule diverged from wget's documented linear
-    ///   behavior.
-    /// - otherwise `--wait`: fixed interval; with `--random-wait` a
-    ///   random duration in [0.5×wait, 1.5×wait] (the previous jitter of
-    ///   0..500 ms bore no relation to the configured wait).
-    fn calculate_backoff(&self, attempt: u32) -> Duration {
-        // `attempt` is 0-based here; wget's `count` is the 1-based retry
-        // number, so count = attempt + 2 for a retry sleep.
-        let count = attempt + 2;
-        if let Some(waitretry) = self.config.wait_retry {
-            let capped_secs = waitretry.as_secs();
-            let secs = if count as u64 <= capped_secs {
-                count as u64 - 1
-            } else {
-                capped_secs
-            };
-            return Duration::from_secs(secs.max(1));
-        }
-        if let Some(wait) = self.config.wait {
-            if !self.config.random_wait {
-                return wait;
-            }
-            // random_float() in wget yields [0, 1): 0.5 + r ∈ [0.5, 1.5).
-            let r: f64 = rand::thread_rng().gen_range(0.0..1.0);
-            let secs = (0.5 + r) * wait.as_secs_f64();
-            return Duration::from_secs_f64(secs);
-        }
-        Duration::ZERO
-    }
 }
 
 /// Key for the basic-auth host memory (P2-2): lowercase "host:port".
