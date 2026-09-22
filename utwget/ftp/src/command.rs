@@ -37,15 +37,39 @@ pub trait Transport {
         None
     }
 
-    /// Provide a mutable reference as `Option<&mut dyn Any>` for downcasting.
-    /// This allows `read_line_from` to detect and use `BufferedTransport`
-    /// for line-aware reads that preserve leftover bytes.
+    /// Read a complete line (up to and including `\n`), returning the raw
+    /// bytes including the terminator.
     ///
-    /// 默认返回 `None`，downcast 失败时 `read_line_from` 回退到普通 read。
-    /// 之前是 `unimplemented!()` 会在非 `BufferedTransport` 的 Transport 上
-    /// 调用 `read_line_from` 时 panic。
-    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
-        None
+    /// 审查 §3.4-A2：provided method 取代 `as_any_mut` + downcast——
+    /// 行读取成为 Transport 的能力而非类型反射。`BufferedTransport`
+    /// 覆写以保留行尾之后的缓冲字节；默认实现逐字节读取（遗留路径，
+    /// 多行应答中 `\n` 之后的字节会随 read 缓冲丢失——仅供测试的
+    /// 非缓冲 Transport 使用）。
+    fn read_line(&mut self) -> Result<Vec<u8>, FtpCommandError> {
+        const MAX_FTP_LINE_LEN: usize = 8 * 1024; // 8 KB per line (DoS guard)
+        let mut line_bytes = Vec::new();
+        let mut buf = [0u8; 256];
+        loop {
+            let n = self.read(&mut buf).map_err(FtpCommandError::Io)?;
+            if n == 0 {
+                if line_bytes.is_empty() {
+                    return Err(FtpCommandError::Io(io::Error::new(io::ErrorKind::UnexpectedEof, "connection closed")));
+                }
+                break; // EOF mid-line: return what we have
+            }
+            // Append read bytes, check for newline
+            if let Some(pos) = buf[..n].iter().position(|&b| b == b'\n') {
+                line_bytes.extend_from_slice(&buf[..=pos]);
+                break;
+            }
+            line_bytes.extend_from_slice(&buf[..n]);
+            if line_bytes.len() > MAX_FTP_LINE_LEN {
+                return Err(FtpCommandError::MalformedResponse(
+                    format!("FTP response line too long (exceeds {} bytes)", MAX_FTP_LINE_LEN)
+                ));
+            }
+        }
+        Ok(line_bytes)
     }
 }
 
@@ -133,8 +157,8 @@ impl Transport for BufferedTransport {
         self.inner.local_addr()
     }
 
-    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
-        Some(self)
+    fn read_line(&mut self) -> Result<Vec<u8>, FtpCommandError> {
+        self.read_line_buffered()
     }
 }
 
@@ -264,45 +288,14 @@ impl FtpResponse {
     ///
     /// Returns `FtpCommandError::Io` on read failure or unexpected EOF.
     pub fn read_line_from(transport: &mut dyn Transport) -> Result<String, FtpCommandError> {
-        // If the transport is a BufferedTransport, use its line-aware read
-        // which preserves leftover bytes. Otherwise, fall back to the
-        // direct read (which may lose bytes after \n on multi-line responses).
-        if let Some(any) = transport.as_any_mut() {
-            if let Some(buf) = any.downcast_mut::<BufferedTransport>() {
-                let line_bytes = buf.read_line_buffered()?;
-                return String::from_utf8(line_bytes)
-                    .map_err(|e| FtpCommandError::Io(io::Error::new(io::ErrorKind::InvalidData, e.to_string())));
-            }
-        }
-
-        // Legacy path for non-buffered transports (e.g. in tests).
-        const MAX_FTP_LINE_LEN: usize = 8 * 1024; // 8 KB per line (DoS guard)
-        let mut line_bytes = Vec::new();
-        let mut buf = [0u8; 256];
-        loop {
-            let n = transport.read(&mut buf).map_err(FtpCommandError::Io)?;
-            if n == 0 {
-                if line_bytes.is_empty() {
-                    return Err(FtpCommandError::Io(io::Error::new(io::ErrorKind::UnexpectedEof, "connection closed")));
-                }
-                break; // EOF mid-line: return what we have
-            }
-            // Append read bytes, check for newline
-            let read = &buf[..n];
-            if let Some(pos) = read.iter().position(|&b| b == b'\n') {
-                line_bytes.extend_from_slice(&read[..=pos]);
-                break;
-            }
-            line_bytes.extend_from_slice(read);
-            // DoS guard: reject lines longer than MAX_FTP_LINE_LEN
-            if line_bytes.len() > MAX_FTP_LINE_LEN {
-                return Err(FtpCommandError::MalformedResponse(
-                    format!("FTP response line too long (exceeds {} bytes)", MAX_FTP_LINE_LEN)
-                ));
-            }
-        }
-        String::from_utf8(line_bytes).map_err(|e| FtpCommandError::Io(io::Error::new(io::ErrorKind::InvalidData, e.to_string())))
+        // 审查 §3.4-A2：行读取经由 Transport::read_line 的动态分派——
+        // BufferedTransport 覆写保留 leftover 字节，默认实现为遗留的
+        // 逐字节读取（非缓冲 Transport，仅测试路径）。
+        let line_bytes = transport.read_line()?;
+        String::from_utf8(line_bytes)
+            .map_err(|e| FtpCommandError::Io(io::Error::new(io::ErrorKind::InvalidData, e.to_string())))
     }
+
 
     /// Read a complete FTP response from the transport.
     ///
