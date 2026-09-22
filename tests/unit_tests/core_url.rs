@@ -615,3 +615,38 @@ fn test_child_authority_re_encodes_decoded_credentials() {
     let url = ParsedUrl::parse("ftp://u:p%40ss@ftp.example.com:2121/pub/").unwrap();
     assert_eq!(url.password.as_deref().map(String::as_str), Some("p@ss"));
 }
+
+// ============================================================================
+// IDN through the full parse() pipeline (审查高危#5)
+// ============================================================================
+
+#[test]
+fn parse_converts_unicode_host_to_punycode() {
+    // 回归：parse() 旧实现先对整个 URL 做 encode_iri，非 ASCII host
+    // 变成 "m%C3%BCnchen.de"，encode_idn_host 见"已是 ASCII"跳过
+    // punycode——IDN 域名整体失效（idna 依赖沦为死代码）。修复后
+    // host 以原始形式进入 IDN 转换，DNS 可解析。
+    let url = ParsedUrl::parse("https://münchen.de/pfad").unwrap();
+    assert_eq!(url.host, "xn--mnchen-3ya.de");
+    // path 的非 ASCII 仍按 IRI 规则 percent-encode。
+    assert_eq!(url.path, "/pfad");
+}
+
+#[test]
+fn parse_idn_path_percent_encoded_but_host_punycoded() {
+    let url = ParsedUrl::parse("http://中国.icom.museum/文档.html").unwrap();
+    assert_eq!(url.host, "xn--fiqs8s.icom.museum");
+    assert!(url.path.starts_with('/'));
+    assert!(url.path.contains("%E6%96%87"), "path must be percent-encoded, got {}", url.path);
+}
+
+#[test]
+fn parse_ascii_url_unchanged_by_iri_reorder() {
+    // 既有行为守护：纯 ASCII URL 的解析结果不受重构影响
+    // （encode_iri 仅编码非 ASCII，空格等 ASCII 字符原样保留）。
+    let url = ParsedUrl::parse("http://example.com/a b?q=1#frag").unwrap();
+    assert_eq!(url.host, "example.com");
+    assert_eq!(url.path, "/a b");
+    assert_eq!(url.query.as_deref(), Some("q=1"));
+    assert_eq!(url.fragment.as_deref(), Some("frag"));
+}

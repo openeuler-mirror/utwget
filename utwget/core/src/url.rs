@@ -88,9 +88,15 @@ impl ParsedUrl {
     pub fn parse(input: &str) -> Result<Self> {
         let input = input.trim();
 
-        // Encode IRI (non-ASCII characters) to percent-encoded form
-        let input = encode_iri(input);
-
+        // Review bug#5: percent-encode ONLY the path/query/fragment part.
+        // The previous encode_iri() ran over the WHOLE URL before IDN
+        // conversion, so a non-ASCII host like "münchen.de" reached
+        // encode_idn_host already percent-encoded ("m%C3%BCnchen.de"),
+        // looked "already ASCII" and skipped punycode — DNS then queried
+        // the literal %C3%BC form and IDN resolution failed wholesale.
+        // The authority is therefore split off FIRST; the host goes to
+        // encode_idn_host in its raw (non-ASCII) form, matching GNU
+        // wget's idn_encode() (url.c:957-966).
         let (scheme_str, rest) = input
             .split_once("://")
             .ok_or_else(|| WgetError::UrlParse(format!("missing scheme in URL: {}", input)))?;
@@ -115,7 +121,12 @@ impl ParsedUrl {
         // conversion for IP addresses (which aren't domain names).
         let host = encode_idn_host(&host);
 
-        let (path, query, fragment) = parse_path_query_fragment(after_slash);
+        // Non-ASCII characters in path/query/fragment are percent-encoded
+        // as UTF-8 bytes (IRI → URI, RFC 3986 §2.1). Userinfo non-ASCII is
+        // handled by parse_authority's percent-decoding instead.
+        let after_slash = encode_iri(after_slash);
+
+        let (path, query, fragment) = parse_path_query_fragment(&after_slash);
         // 协议审查 U3：';params' 组件仅 FTP/FTPS 支持（wget url.c 的
         // scm_has_params，http/https 不含该标志）。此前对所有 scheme 在
         // 首个 ';' 截断——HTTP 路径 "/a;b/c" 被劈成 path="/a"、
