@@ -408,6 +408,17 @@ impl App {
         let queue: Arc<std::sync::Mutex<std::collections::VecDeque<String>>> =
             Arc::new(std::sync::Mutex::new(urls.into_iter().collect()));
 
+        // Review bug#4: snapshot the App retriever's session state (cookie
+        // jar / netrc / HSTS) so every worker ADOPTS the same instances.
+        // Previously each worker — worse, each URL — built a fresh
+        // Retriever that reloaded its own session from disk: cookies
+        // received while downloading one URL were invisible to the next,
+        // breaking login-state crawls, and worker cookies were never saved
+        // (only the App retriever's save_state ran at exit). The App
+        // retriever shares the same Arcs, so its save_state at exit now
+        // persists every worker's session updates.
+        let session_ctx = self.retriever.session_context();
+
         let worker_count = concurrency.max(1).min(urls_len);
         let mut handles = Vec::new();
         for worker_id in 0..worker_count {
@@ -417,27 +428,14 @@ impl App {
             let urls_downloaded = urls_downloaded.clone();
             let urls_attempted = urls_attempted.clone();
             let queue = queue.clone();
+            let session_ctx = session_ctx.clone();
 
             let handle = std::thread::Builder::new()
                 .name(format!("dl-worker-{}", worker_id))
-                .spawn(move || loop {
-                    // SIGHUP/SIGUSR1 → reopen the `-o` log file.
-                    crate::entry::reopen_log_on_sighup();
-                    // Pull the next URL; the lock is never held during the
-                    // download itself, so a panicking worker cannot poison
-                    // the queue for its peers.
-                    let url = {
-                        let mut q = queue
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
-                        q.pop_front()
-                    };
-                    let url = match url {
-                        Some(u) => u,
-                        None => break,
-                    };
-                    urls_attempted.fetch_add(1, Ordering::Relaxed);
-
+                .spawn(move || {
+                    // One Retriever per WORKER, reused across its URLs
+                    // (review bug#4) — mirrors the serial path, which
+                    // already reuses a single retriever for the whole loop.
                     let style = if std::env::var("UTWGET_CONCURRENT_SILENT").is_ok() {
                         ut_core::ProgressStyle::Silent
                     } else {
@@ -445,40 +443,61 @@ impl App {
                     };
                     let progress = ut_progress::create_progress_display(style, true);
                     let mut retriever = ut_retriever::Retriever::with_connection_pool(
-                        config.clone(),
+                        config,
                         progress,
-                        pool.clone(),
+                        pool,
                     );
-                    // Fresh retriever per URL → chain counter starts at 0;
-                    // use the chain-start entry point for consistency.
-                    let result = retriever.retrieve_new_chain_with_retry(&url);
+                    retriever.adopt_session_context(session_ctx);
 
-                    match result {
-                        Ok(RetrieveOutcome::Success(_)) | Ok(_) => {
-                            urls_downloaded.fetch_add(1, Ordering::Relaxed);
-                        }
-                        Err(e) => {
-                            let wg_err: WgetError = e.into();
-                            let status = ExitStatus::from_error(&wg_err);
-                            let status_u8 = status as u8;
-                            loop {
-                                let current = worst_status.load(Ordering::Relaxed);
-                                // GNU wget aggregation (exits.c:74-84):
-                                // first non-zero wins, lower non-zero
-                                // replaces higher.
-                                let should_update =
-                                    status_u8 != 0 && (current == 0 || status_u8 < current);
-                                if !should_update {
-                                    break;
-                                }
-                                match worst_status.compare_exchange_weak(
-                                    current,
-                                    status_u8,
-                                    Ordering::Relaxed,
-                                    Ordering::Relaxed,
-                                ) {
-                                    Ok(_) => break,
-                                    Err(_) => continue,
+                    loop {
+                        // SIGHUP/SIGUSR1 → reopen the `-o` log file.
+                        crate::entry::reopen_log_on_sighup();
+                        // Pull the next URL; the lock is never held during the
+                        // download itself, so a panicking worker cannot poison
+                        // the queue for its peers.
+                        let url = {
+                            let mut q = queue
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner());
+                            q.pop_front()
+                        };
+                        let url = match url {
+                            Some(u) => u,
+                            None => break,
+                        };
+                        urls_attempted.fetch_add(1, Ordering::Relaxed);
+
+                        // Chain-start entry: resets per-URL chain state
+                        // (chain_redirect_count etc.) between URLs.
+                        let result = retriever.retrieve_new_chain_with_retry(&url);
+
+                        match result {
+                            Ok(RetrieveOutcome::Success(_)) | Ok(_) => {
+                                urls_downloaded.fetch_add(1, Ordering::Relaxed);
+                            }
+                            Err(e) => {
+                                let wg_err: WgetError = e.into();
+                                let status = ExitStatus::from_error(&wg_err);
+                                let status_u8 = status as u8;
+                                loop {
+                                    let current = worst_status.load(Ordering::Relaxed);
+                                    // GNU wget aggregation (exits.c:74-84):
+                                    // first non-zero wins, lower non-zero
+                                    // replaces higher.
+                                    let should_update =
+                                        status_u8 != 0 && (current == 0 || status_u8 < current);
+                                    if !should_update {
+                                        break;
+                                    }
+                                    match worst_status.compare_exchange_weak(
+                                        current,
+                                        status_u8,
+                                        Ordering::Relaxed,
+                                        Ordering::Relaxed,
+                                    ) {
+                                        Ok(_) => break,
+                                        Err(_) => continue,
+                                    }
                                 }
                             }
                         }
