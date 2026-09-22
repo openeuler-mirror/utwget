@@ -85,6 +85,32 @@ pub fn validate_regex_type(config: &ut_core::Config) -> Result<(), WgetError> {
     }
 }
 
+/// Parse a `--restrict-file-names` value (comma-separated list) into
+/// `config.filename_restrictions` — the SINGLE truth for this setting.
+///
+/// 审查 §3.4-A6/M4：此前 CLI 路径解析进结构体、wgetrc 路径只存原始
+/// 字符串（`config.restrict_file_names`），retriever 以字符串
+/// `is_some()` 判定激活却使用默认值结构体——wgetrc 的
+/// `restrict_file_names = windows` 实际按默认（Unix）模式过滤。
+/// 双份真相源已移除（字段删除，两路共用本函数）。
+pub fn parse_restrict_file_names(value: &str, config: &mut ut_core::Config) -> Result<(), String> {
+    for part in value.split(',') {
+        let part = part.trim();
+        match part.to_ascii_lowercase().as_str() {
+            "unix" => config.filename_restrictions.restrict_os = ut_core::types::RestrictOs::Unix,
+            "windows" => config.filename_restrictions.restrict_os = ut_core::types::RestrictOs::Windows,
+            "lowercase" => config.filename_restrictions.case_restriction = ut_core::types::CaseRestriction::Lowercase,
+            "uppercase" => config.filename_restrictions.case_restriction = ut_core::types::CaseRestriction::Uppercase,
+            "nocontrol" => config.filename_restrictions.restrict_ctrl_chars = false,
+            "ascii" => config.filename_restrictions.restrict_nonascii = true,
+            _ => {
+                return Err(format!("invalid restrict-file-names value '{}'", part));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn apply_args(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
     // 主题化子步骤（审查架构3：apply_args 原为 702 行单函数）。
     // 各子函数按切片顺序调用，切片间为语句边界，语义与拆分前逐行等价。
@@ -175,10 +201,28 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     }
 
     if let Some(s) = &args.quota {
-        config.quota = ut_core::utils::parse_size_string(s);
+        // 审查 §3.4-A6/M7：非法值此前静默当"无限制"——wget 对非法
+        // quota 报错退出（exit 2）。"inf"/0 显式表示无限制。
+        if s.eq_ignore_ascii_case("inf") {
+            config.quota = None;
+        } else {
+            config.quota = Some(
+                ut_core::utils::parse_size_string(s)
+                    .filter(|&q| q > 0)
+                    .ok_or_else(|| format!("invalid quota value '{}'", s))?,
+            );
+        }
     }
     if let Some(s) = &args.limit_rate {
-        config.limit_rate = ut_core::utils::parse_size_string(s);
+        if s.eq_ignore_ascii_case("inf") {
+            config.limit_rate = None;
+        } else {
+            config.limit_rate = Some(
+                ut_core::utils::parse_size_string(s)
+                    .filter(|&r| r > 0)
+                    .ok_or_else(|| format!("invalid limit-rate value '{}'", s))?,
+            );
+        }
     }
 
     if let Some(d) = args.wait {
@@ -751,20 +795,7 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
 
     // Apply --restrict-file-names (comma-separated list of restrictions)
     if let Some(ref rfn) = args.restrict_file_names {
-        for part in rfn.split(',') {
-            let part = part.trim();
-            match part.to_ascii_lowercase().as_str() {
-                "unix" => config.filename_restrictions.restrict_os = ut_core::types::RestrictOs::Unix,
-                "windows" => config.filename_restrictions.restrict_os = ut_core::types::RestrictOs::Windows,
-                "lowercase" => config.filename_restrictions.case_restriction = ut_core::types::CaseRestriction::Lowercase,
-                "uppercase" => config.filename_restrictions.case_restriction = ut_core::types::CaseRestriction::Uppercase,
-                "nocontrol" => config.filename_restrictions.restrict_ctrl_chars = false,
-                "ascii" => config.filename_restrictions.restrict_nonascii = true,
-                _ => {
-                    return Err(format!("invalid restrict-file-names value '{}'", part));
-                }
-            }
-        }
+        parse_restrict_file_names(rfn, config)?;
     }
 
     // Apply --report-speed

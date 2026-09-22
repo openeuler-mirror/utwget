@@ -936,3 +936,63 @@ fn wgetrc_preferredlocation_and_protocols() {
     assert_eq!(config.metalink.preferred_location.as_deref(), Some("EU"));
     assert_eq!(config.metalink.preferred_protocols, vec!["https", "ftp"]);
 }
+
+// ============================================================================
+// wgetrc 静默失效族修复（审查 §3.4-A6）
+// ============================================================================
+
+fn apply_wgetrc_str(content: &str) -> ut_core::Config {
+    use utwget_cli::wgetrc::WgetrcParser;
+    let mut config = Config::default();
+    let result = WgetrcParser::apply(
+        &WgetrcParser::parse_str(content).expect("parse"),
+        &mut config,
+    );
+    assert!(result.is_ok(), "apply failed: {:?}", result.err());
+    config
+}
+
+#[test]
+fn wgetrc_restrict_file_names_actually_restricts() {
+    // 回归（M4）：wgetrc 路径此前只存原始字符串，retriever 以字符串
+    // is_some() 判定激活却使用默认值结构体——windows 模式被静默忽略。
+    // 现在与 CLI 共用单一解析器填充 filename_restrictions。
+    let config = apply_wgetrc_str("restrict-file-names = windows\n");
+    assert_eq!(
+        config.filename_restrictions.restrict_os,
+        ut_core::types::RestrictOs::Windows
+    );
+}
+
+#[test]
+fn wgetrc_trust_server_names_and_iri_apply() {
+    // 回归（M5）：trust_server_names / iri 此前为空实现，值被静默丢弃。
+    let config = apply_wgetrc_str("trust-server-names = on\niri = off\n");
+    assert!(config.trust_server_names);
+    assert!(!config.iri.enabled);
+}
+
+#[test]
+fn wgetrc_empty_header_resets_list() {
+    // 回归（M6）：空 header 此前压入空串；GNU wget 语义是清空列表。
+    let config = apply_wgetrc_str("header = X-A: 1\nheader = X-B: 2\n");
+    assert_eq!(config.http.headers.len(), 2);
+    let config2 = apply_wgetrc_str("header = X-A: 1\nheader =\nheader = X-C: 3\n");
+    assert_eq!(config2.http.headers, vec!["X-C: 3".to_string()]);
+}
+
+#[test]
+fn wgetrc_warc_max_size_normalized_spelling_applies() {
+    // 回归（M5）：normalize 表把 warcmaxsize 映射为 warc-max-size，
+    // 但 handler 无该拼写——三种写法全部 UnknownOption。
+    let config = apply_wgetrc_str("warc-max-size = 100M\n");
+    assert_eq!(config.warc.max_size, Some(100 * 1024 * 1024));
+}
+
+#[test]
+fn wgetrc_accept_multi_arg_command_applies() {
+    // 回归（M5）：`accept *.html *.css` 命令式多参数此前静默丢弃；
+    // GNU wget 以逗号拼接后应用。
+    let config = apply_wgetrc_str("accept = *.html,*.css\n");
+    assert_eq!(config.recursive.accept_patterns.len(), 2);
+}

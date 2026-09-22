@@ -2168,9 +2168,11 @@ impl Retriever {
 
         let file_name = if url.file.is_empty() { "index.html".to_string() } else { url.file.clone() };
         let r = &self.config.filename_restrictions;
-        let restrictions_active = self.config.restrict_file_names.is_some()
-            || (r.restrict_os, r.restrict_ctrl_chars, r.restrict_nonascii, r.case_restriction)
-                != (ut_core::types::RestrictOs::default(), true, false, ut_core::types::CaseRestriction::None);
+        // 审查 §3.4-A6/M4：restrict-file-names 单一真相源是
+        // filename_restrictions 结构体（wgetrc 与 CLI 共用解析器），
+        // 与默认值不同即激活。
+        let restrictions_active = (r.restrict_os, r.restrict_ctrl_chars, r.restrict_nonascii, r.case_restriction)
+            != (ut_core::types::RestrictOs::default(), true, false, ut_core::types::CaseRestriction::None);
         let sanitize = move |s: &str| -> String {
             let mut name = if restrictions_active {
                 ut_core::utils::safe_filename_with_restrictions(

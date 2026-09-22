@@ -141,8 +141,6 @@ pub struct Config {
     pub compression: CompressionMode,
     /// Base URL for resolving relative URLs in input files (--base)
     pub base_url: Option<String>,
-    /// Filename restriction string (--restrict-file-names)
-    pub restrict_file_names: Option<String>,
 
     /// Preferred address family for DNS resolution (--prefer-family)
     pub prefer_family: AddressFamily,
@@ -263,7 +261,6 @@ impl Default for Config {
             // wget which sends `Accept-Encoding: identity` by default.
             compression: CompressionMode::None,
             base_url: None,
-            restrict_file_names: None,
 
             prefer_family: AddressFamily::Unspecified,
             force_ipv4: false,

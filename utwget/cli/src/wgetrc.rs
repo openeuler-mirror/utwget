@@ -108,6 +108,22 @@ impl WgetrcParser {
     /// let commands = WgetrcParser::parse(Path::new("/etc/wgetrc"))?;
     /// # Ok::<(), ut_core::error::WgetError>(())
     /// ```
+    /// Parse wgetrc content from a string (test/helper convenience;
+    /// file loading goes through [`Self::parse`]).
+    pub fn parse_str(content: &str) -> Result<Vec<WgetrcCommand>, WgetError> {
+        let mut commands = Vec::new();
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            if let Some(cmd) = Self::parse_line(trimmed, Path::new("<str>")) {
+                commands.push(cmd);
+            }
+        }
+        Ok(commands)
+    }
+
     pub fn parse(path: &Path) -> Result<Vec<WgetrcCommand>, WgetError> {
         // Size cap (arch L3): a multi-gigabyte config is corrupt or hostile.
         const MAX_WGETRC_SIZE: u64 = 16 * 1024 * 1024;
@@ -533,7 +549,7 @@ impl WgetrcParser {
             "warc_file" | "warc-file" => {
                 config.warc.filename = Some(value.to_string());
             }
-            "warc_maxsize" | "warc-maxsize" | "warcmaxsize" => {
+            "warc_maxsize" | "warc-maxsize" | "warcmaxsize" | "warc_max_size" | "warc-max-size" => {
                 config.warc.max_size = parse_warc_maxsize(value);
             }
             "warc_tempdir" | "warc-tempdir" | "warctempdir" => {
@@ -544,14 +560,20 @@ impl WgetrcParser {
             }
             "header" => {
                 // wget init.c cmd_spec_header：wgetrc 路径同样校验，
-                // 非法头部按命令错误拒绝（不 exit）
-                if !value.is_empty() && !check_user_specified_header(value) {
-                    return Err(ConfigError::InvalidValue {
-                        option: "header".to_string(),
-                        reason: format!("invalid header: {}", value),
-                    });
+                // 非法头部按命令错误拒绝（不 exit）。空值 = 清空头部
+                // 列表（审查 §3.4-A6/M6：此前压入空串而非清空，与 CLI
+                // 路径的清空语义不一致）。
+                if value.is_empty() {
+                    config.http.headers.clear();
+                } else {
+                    if !check_user_specified_header(value) {
+                        return Err(ConfigError::InvalidValue {
+                            option: "header".to_string(),
+                            reason: format!("invalid header: {}", value),
+                        });
+                    }
+                    config.http.headers.push(value.to_string());
                 }
-                config.http.headers.push(value.to_string());
             }
             "post_data" | "post-data" => {
                 config.http.post_data = Some(value.as_bytes().to_vec());
@@ -628,7 +650,13 @@ impl WgetrcParser {
                 config.iri.remote_encoding = Some(value.to_string());
             }
             "restrict_file_names" | "restrict-file-names" => {
-                config.restrict_file_names = Some(value.to_string());
+                // 审查 §3.4-A6/M4：与 CLI 共用单一解析器填充
+                // filename_restrictions（双份真相源已删除）。
+                crate::config_mapping::parse_restrict_file_names(value, config)
+                    .map_err(|reason| ConfigError::InvalidValue {
+                        option: "restrict-file-names".to_string(),
+                        reason,
+                    })?;
             }
             _ => {
                 // GNU wget exits with code 2 on unknown wgetrc options.
@@ -840,8 +868,22 @@ impl WgetrcParser {
             "xattr" => {
                 config.xattr = flag;
             }
+            "metalink_over_http" | "metalink-over-http" => {
+                // 审查 §3.4-A6/M5：normalize 表映射 metalinkoverhttp →
+                // metalink-over-http 但无 handler，静默 UnknownOption。
+                config.metalink.over_http = flag;
+            }
+            "show_progress" | "show-progress" => {
+                // 审查 §3.4-A6/M5：showprogress → show-progress 同上。
+                // on/off 仅控制是否显示进度条（off → 强制非滚动），
+                // 样式仍由 progress 决定，与 CLI 的 force_noscroll 逻辑
+                // 一致。
+                config.progress.force_noscroll = !flag;
+            }
             "iri" => {
-                // --iri / --no-iri toggle (default is on)
+                // --iri / --no-iri toggle (default is on)。
+                // 审查 §3.4-A6/M5：空实现修复，wgetrc 值真正生效。
+                config.iri.enabled = flag;
             }
             "cache" => {
                 config.http.no_cache = !flag;
@@ -877,7 +919,9 @@ impl WgetrcParser {
                 config.recursive.use_robots = flag;
             }
             "trust_server_names" | "trust-server-names" => {
-                // handled at app level
+                // 审查 §3.4-A6/M5：空实现修复——此前注释称 "handled at
+                // app level" 但 app 层只读 CLI，wgetrc 值被静默丢弃。
+                config.trust_server_names = flag;
             }
             _ => {
                 return Err(ConfigError::UnknownOption(key.to_string()));
@@ -908,10 +952,16 @@ impl WgetrcParser {
         let key = key.to_ascii_lowercase();
         match key.as_str() {
             "accept" | "reject" | "include_directories" | "exclude_directories" => {
-                if args.len() == 1 {
-                    Self::apply_set(&key, args[0].as_str(), config)?;
-                    return Ok(());
+                if args.is_empty() {
+                    return Err(ConfigError::InvalidValue {
+                        option: key.to_string(),
+                        reason: "missing value".to_string(),
+                    });
                 }
+                // 审查 §3.4-A6/M5：多参数命令式写法（`accept *.html *.css`）
+                // 此前静默丢弃——GNU wget 以逗号拼接（init.c commands）。
+                Self::apply_set(&key, &args.join(","), config)?;
+                return Ok(());
             }
             _ => {}
         }
