@@ -6,7 +6,10 @@ description = "Download retrieval engine for utwget: HTTP/FTP protocols, recursi
 license = "GPL-3.0-or-later"
 
 [features]
-default = ["warc", "metalink", "compression", "http2", "hsts"]
+# http2 不在 default（审查高危#12）：default 含 http2 会经 feature
+# 统一强制 ut-http/http2 + tokio/rustls 进入一切默认构建。需要 H2 时
+# 由 cli（及根包）的 http2 feature 显式传播。
+default = ["warc", "metalink", "compression", "hsts"]
 warc = ["dep:ut-warc"]
 metalink = ["dep:ut-metalink"]
 compression = ["dep:flate2"]

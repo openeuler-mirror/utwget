@@ -21,7 +21,7 @@ rust-version = "1.82.0"
 
 [workspace.dependencies]
 ut-core = { path = "utwget/core" }
-ut-http = { path = "utwget/http", features = ["compression", "auth-digest", "auth-ntlm", "http2"] }
+ut-http = { path = "utwget/http", features = ["compression", "auth-digest", "auth-ntlm"] }
 ut-ftp = { path = "utwget/ftp" }
 ut-html = { path = "utwget/html" }
 ut-retriever = { path = "utwget/retriever" }

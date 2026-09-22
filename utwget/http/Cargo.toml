@@ -5,7 +5,11 @@ edition = "2021"
 description = "HTTP/1.1 protocol stack for utwget: request/response, auth, chunked encoding, compression"
 
 [features]
-default = ["compression", "auth-digest", "auth-ntlm", "http2"]
+# http2 不在 default（审查高危#12）：根 Cargo.toml 声明「无 ALPN 协商
+# 前的 force-flag-only H2 不应默认编译」，但 default 含 http2 使
+# feature 统一后协议栈本体（h2/tokio/rustls）在一切默认构建中被编译，
+# 门控形同虚设。需要 H2 时由 retriever/cli 的 http2 feature 显式开启。
+default = ["compression", "auth-digest", "auth-ntlm"]
 compression = ["dep:flate2"]
 auth-digest = []
 auth-ntlm = ["dep:des"]

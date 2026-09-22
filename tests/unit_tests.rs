@@ -19,6 +19,9 @@
 #[path = "unit_tests/ftp_opie.rs"] mod ftp_opie;
 #[path = "unit_tests/html_extractor.rs"] mod html_extractor;
 #[path = "unit_tests/html_converter.rs"] mod html_converter;
+// h2_integration 测试依赖 retriever 的 h2_integration 模块（feature 门控），
+// 需 `cargo test --features http2` 运行（审查高危#12：默认构建不再编译 h2）。
+#[cfg(feature = "http2")]
 #[path = "unit_tests/h2_integration.rs"] mod h2_integration;
 #[path = "unit_tests/http2.rs"] mod http2;
 #[path = "unit_tests/http_auth.rs"] mod http_auth;

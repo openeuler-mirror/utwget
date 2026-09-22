@@ -21,6 +21,7 @@ use ut_core::{
 #[cfg(feature = "hsts")]
 use ut_core::HstsStore;
 use ut_http::auth::{AuthChallenge, AuthDispatcher, AuthScheme};
+#[cfg(feature = "http2")]
 use ut_http::h2::H2BodyStream;
 use ut_http::request::{build_request, HttpRequest};
 use ut_http::response::{HeaderMap, HttpResponse};

@@ -50,6 +50,17 @@ use rustls::ClientConfig;
 /// spawn a fresh thread pool each time.
 static H2_RUNTIME: OnceLock<Runtime> = OnceLock::new();
 
+/// Whether the current thread is executing inside a tokio runtime context.
+///
+/// All `H2Client` / `H2BodyStream` APIs are a synchronous facade over the
+/// shared process-wide runtime: calling them from WITHIN an async context
+/// would make `block_on` panic ("Cannot start a runtime from within a
+/// runtime"). Entry points check this helper and return an error /
+/// degraded result instead of panicking (review bug#12).
+pub fn is_inside_async_runtime() -> bool {
+    tokio::runtime::Handle::try_current().is_ok()
+}
+
 /// 获取共享 H2 tokio runtime，或在不存在时创建。
 ///
 /// 代码审查 S5：原 3 处 .expect("failed to create H2 runtime") 在系统资源
@@ -62,7 +73,7 @@ fn h2_runtime_or_err() -> Result<&'static Runtime, Box<dyn std::error::Error>> {
         .worker_threads(2)
         .enable_all()
         .build()?;
-    let _ = H2_RUNTIME.set(rt); // 竞争时 set 失败正常，后续 get() 获取已有的
+    let _ = H2_RUNTIME.set(rt); // 竞争时 set 失败方持有的 Runtime 随 `let _` 正常 drop，无泄漏
     Ok(H2_RUNTIME.get().expect("runtime was just set"))
 }
 
@@ -144,6 +155,13 @@ impl H2Client {
         connect_timeout: Option<std::time::Duration>,
         read_timeout: Option<std::time::Duration>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        if is_inside_async_runtime() {
+            // block_on from inside a runtime panics; fail cleanly instead
+            // (review bug#12).
+            return Err("H2Client::connect is a blocking facade; it must not be \
+                        called from within an async runtime context"
+                .into());
+        }
         let runtime: &'static Runtime = h2_runtime_or_err()?;
 
         let tls_connector = TlsConnector::from(Arc::new(tls_config));
@@ -226,7 +244,9 @@ impl H2Client {
         // Spawn the connection driver
         runtime.spawn(async move {
             if let Err(e) = conn.await {
-                eprintln!("HTTP/2 connection error: {}", e);
+                // 库代码走 log 体系（bug#12）；此前 eprintln! 绕过日志
+                // 且无类别归属。
+                log::error!("HTTP/2 connection error: {}", e);
             }
         });
 
@@ -265,6 +285,11 @@ impl H2Client {
         request: Request<()>,
         end_of_stream: bool,
     ) -> Result<(Response<RecvStream>, SendStream<Bytes>), Box<dyn std::error::Error>> {
+        if is_inside_async_runtime() {
+            return Err("H2Client::send_request_with_end must not be called from \
+                        within an async runtime context (block_on would panic)"
+                .into());
+        }
         let read_timeout = self.read_timeout;
         let fut = async {
             let (response_future, send_stream) = self.sender.send_request(request, end_of_stream)?;
@@ -309,6 +334,12 @@ impl H2Client {
     pub fn is_healthy(&mut self) -> bool {
         use std::future::poll_fn;
         use std::time::Duration;
+        if is_inside_async_runtime() {
+            // Degraded-but-safe: report unhealthy so the pool evicts this
+            // connection instead of panicking on block_on (review bug#12).
+            log::warn!("H2Client::is_healthy called from an async runtime context");
+            return false;
+        }
         self.runtime.block_on(async {
             matches!(
                 tokio::time::timeout(
@@ -336,6 +367,11 @@ impl H2Client {
         send_stream: &mut SendStream<Bytes>,
         body: Bytes,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if is_inside_async_runtime() {
+            return Err("H2Client::send_body must not be called from within an \
+                        async runtime context (block_on would panic)"
+                .into());
+        }
         self.runtime.block_on(async {
             send_stream.send_data(body, true)?;
             Ok(())
@@ -411,6 +447,15 @@ impl std::io::Read for H2BodyStream {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         if buf.is_empty() {
             return Ok(0);
+        }
+        if is_inside_async_runtime() {
+            // block_on from inside a runtime panics; surface a clean I/O
+            // error instead (review bug#12).
+            return Err(std::io::Error::other(
+                "H2BodyStream::read must not be called from within an async \
+                 runtime context (block_on would panic); drive H2 work from a \
+                 plain thread",
+            ));
         }
         // Serve the unconsumed tail of the previous frame first.
         if let Some(chunk) = self.pending.as_mut() {
