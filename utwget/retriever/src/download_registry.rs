@@ -36,6 +36,15 @@ pub struct DownloadRegistry {
     downloads: HashMap<String, PathBuf>,
     /// Redirections: normalized source URL → normalized target URL.
     redirections: HashMap<String, String>,
+    /// Reverse index of the redirections map: normalized target URL →
+    /// sources redirecting (directly) into it. Lets `register_download`
+    /// backfill `url_to_local` for redirect sources whose target is
+    /// downloaded AFTER the redirect was registered (review bug#3 —
+    /// `register_redirection` runs at redirect-follow time, when the
+    /// target cannot have been downloaded yet, so its backfill branch
+    /// never fired and `--convert-links` never rewrote links pointing
+    /// at redirect sources).
+    redirect_sources: HashMap<String, Vec<String>>,
     /// Combined mapping: normalized URL → local file path (including redirected URLs).
     url_to_local: HashMap<String, PathBuf>,
     /// Local paths of files whose Content-Type was text/html — the
@@ -58,6 +67,7 @@ impl DownloadRegistry {
         DownloadRegistry {
             downloads: HashMap::new(),
             redirections: HashMap::new(),
+            redirect_sources: HashMap::new(),
             url_to_local: HashMap::new(),
             html_files: std::collections::HashSet::new(),
             css_files: std::collections::HashSet::new(),
@@ -76,7 +86,35 @@ impl DownloadRegistry {
     pub fn register_download(&mut self, url: &str, local_file: &Path) {
         let normalized = normalize_url(url);
         self.downloads.insert(normalized.clone(), local_file.to_path_buf());
-        self.url_to_local.insert(normalized, local_file.to_path_buf());
+        self.url_to_local.insert(normalized.clone(), local_file.to_path_buf());
+        // Review bug#3: backfill url_to_local for every redirect source
+        // whose chain terminates at this (newly) downloaded URL. wget
+        // registers redirections after the target download completes
+        // (retr.c:1131-1136), so its conversion map is always complete;
+        // we register at redirect-follow time — before the target exists —
+        // so the mapping must be completed here instead.
+        self.backfill_redirections(&normalized, local_file);
+    }
+
+    /// Map every redirect source whose chain ends at `target` to
+    /// `local_file`, propagating through multi-hop chains (a→b→c: when c
+    /// downloads, both b and a map to c's local file).
+    fn backfill_redirections(&mut self, target: &str, local_file: &Path) {
+        let mut stack = vec![target.to_string()];
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        seen.insert(target.to_string());
+        while let Some(current) = stack.pop() {
+            let Some(sources) = self.redirect_sources.get(&current) else {
+                continue;
+            };
+            for src in sources.clone() {
+                self.url_to_local.insert(src.clone(), local_file.to_path_buf());
+                if seen.insert(src.clone()) {
+                    // Other sources redirect into this source: propagate.
+                    stack.push(src);
+                }
+            }
+        }
     }
 
     /// Removes a download registration.
@@ -124,7 +162,11 @@ impl DownloadRegistry {
         if let Some(local) = self.downloads.get(&normalized_to).cloned() {
             self.url_to_local.insert(normalized_from.clone(), local);
         }
-        self.redirections.insert(normalized_from, normalized_to);
+        self.redirections.insert(normalized_from.clone(), normalized_to.clone());
+        self.redirect_sources
+            .entry(normalized_to)
+            .or_default()
+            .push(normalized_from);
     }
 
     /// Get the local file path for a URL, if it has been downloaded.
@@ -249,4 +291,72 @@ impl DownloadRegistry {
 /// (everything from `#` onwards) stripped.
 fn normalize_url(url: &str) -> String {
     ut_core::url::strip_fragment(url.trim()).to_string()
+}
+
+#[cfg(test)]
+mod redirect_backfill_tests {
+    use super::DownloadRegistry;
+    use std::path::PathBuf;
+
+    /// 回归（审查高危#3）：register_redirection 在重定向跟随时刻调用，
+    /// 此时目标必然尚未下载，其回填分支永不命中；目标随后下载时必须
+    /// 反向补全 url_to_local，否则 --convert-links 无法改写指向重定向
+    /// 源的链接（wget 在 retr.c:1131-1136 于目标下载完成后才注册重定向，
+    /// 依赖注册时序；此处在下载注册时补齐）。
+    #[test]
+    fn download_after_redirect_maps_source_to_local() {
+        let mut reg = DownloadRegistry::new();
+        // 重定向先注册：此刻 target 尚未下载，旧代码 source 拿不到映射。
+        reg.register_redirection("http://a/old", "http://a/new");
+        assert!(reg.get_local("http://a/old").is_none());
+
+        // 目标下载：source 必须立即获得同一本地文件。
+        reg.register_download("http://a/new", &PathBuf::from("new.html"));
+        assert_eq!(
+            reg.get_local("http://a/old"),
+            Some(&PathBuf::from("new.html"))
+        );
+        // 目标自身映射不受影响。
+        assert_eq!(
+            reg.get_local("http://a/new"),
+            Some(&PathBuf::from("new.html"))
+        );
+    }
+
+    #[test]
+    fn multi_hop_chain_backfills_all_sources() {
+        let mut reg = DownloadRegistry::new();
+        reg.register_redirection("http://a/one", "http://a/two");
+        reg.register_redirection("http://a/two", "http://a/three");
+        reg.register_download("http://a/three", &PathBuf::from("three.html"));
+        // 链条逐级传播：one → two → three 都应映射到 three.html。
+        assert_eq!(
+            reg.get_local("http://a/two"),
+            Some(&PathBuf::from("three.html"))
+        );
+        assert_eq!(
+            reg.get_local("http://a/one"),
+            Some(&PathBuf::from("three.html"))
+        );
+    }
+
+    #[test]
+    fn redirect_to_already_downloaded_target_still_maps() {
+        let mut reg = DownloadRegistry::new();
+        reg.register_download("http://a/new", &PathBuf::from("new.html"));
+        // 目标已下载后的重定向注册：原有回填分支（保留验证）。
+        reg.register_redirection("http://a/old", "http://a/new");
+        assert_eq!(
+            reg.get_local("http://a/old"),
+            Some(&PathBuf::from("new.html"))
+        );
+    }
+
+    #[test]
+    fn redirect_target_never_downloaded_yields_no_local_mapping() {
+        let mut reg = DownloadRegistry::new();
+        reg.register_redirection("http://a/old", "http://a/gone");
+        assert!(reg.get_local("http://a/old").is_none());
+        assert!(reg.is_visited("http://a/old"));
+    }
 }
