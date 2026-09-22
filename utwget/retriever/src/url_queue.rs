@@ -38,6 +38,13 @@ pub struct QueueEntry {
     /// queue allows these entries to overstep `max_depth` by exactly one
     /// level. Defaults to false.
     pub inline_requisite: bool,
+    /// Whether this entry is a REDIRECT TARGET re-queued after a 3xx
+    /// (审查 §3.2-M7). GNU wget follows redirects INSIDE retrieve_url
+    /// (retr.c) and never re-applies the robots/acc-rej filters to the
+    /// target; our queue-based model re-pop the target, so this flag
+    /// exempts it from the pop-time robots/acc-rej checks (only
+    /// is_visited and max-redirect still apply). Defaults to false.
+    pub redirect_follow: bool,
 }
 
 impl QueueEntry {
@@ -51,6 +58,7 @@ impl QueueEntry {
             expect_css: false,
             redirect_count: 0,
             inline_requisite: false,
+            redirect_follow: false,
         }
     }
 }

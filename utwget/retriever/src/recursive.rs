@@ -9,7 +9,7 @@
 //! - Page requisites (images, stylesheets, etc.)
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::io::Write;
 
@@ -58,19 +58,25 @@ pub enum RecursiveExitStatus {
 /// observe "queue empty && active_count == 0" and exit for good, losing
 /// every URL the popped entry would have pushed (lost subtrees, review
 /// bug#1).
-struct ActiveGuard<'a>(&'a AtomicUsize);
+///
+/// 审查 §3.2：drop 时附带 `notify_all` ——活跃 worker 减员同样是等待方
+/// 需要感知的事件（队列空但 active>0 的 worker 在等减员或 push）。
+struct ActiveGuard<'a>(&'a AtomicUsize, Option<&'a Condvar>);
 
 impl<'a> ActiveGuard<'a> {
     /// Wrap a counter whose increment ALREADY happened (atomically with the
     /// queue pop, under the queue lock). The guard only decrements on drop.
-    fn adopted(counter: &'a AtomicUsize) -> ActiveGuard<'a> {
-        ActiveGuard(counter)
+    fn adopted(counter: &'a AtomicUsize, cv: Option<&'a Condvar>) -> ActiveGuard<'a> {
+        ActiveGuard(counter, cv)
     }
 }
 
 impl Drop for ActiveGuard<'_> {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
+        if let Some(cv) = self.1 {
+            cv.notify_all();
+        }
     }
 }
 
@@ -81,7 +87,7 @@ impl Drop for ActiveGuard<'_> {
 #[doc(hidden)]
 pub fn test_guard(counter: &AtomicUsize) -> impl Drop + '_ {
     counter.fetch_add(1, Ordering::Relaxed);
-    ActiveGuard::adopted(counter)
+    ActiveGuard::adopted(counter, None)
 }
 
 /// Recursive downloader for retrieving entire website trees.
@@ -162,18 +168,6 @@ impl RecursiveRetriever {
     ///
     /// * `url` - The URL that was rejected.
     /// * `reason` - The reason for rejection.
-    fn log_rejected_url(&self, url: &str, reason: &str) {
-        if let Some(ref reject_log_path) = self.retriever.config().reject_log {
-            if let Ok(mut file) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(reject_log_path)
-            {
-                let _ = writeln!(file, "{}: {}", url, reason);
-            }
-        }
-    }
-
     /// Retrieve an entire URL tree starting from the given URL.
     ///
     /// This is the main entry point for recursive downloads. It downloads
@@ -221,6 +215,7 @@ impl RecursiveRetriever {
             expect_css: false,
             redirect_count: 0,
             inline_requisite: false,
+            redirect_follow: false,
         });
 
         let start_host = parsed.host.clone();
@@ -235,6 +230,9 @@ impl RecursiveRetriever {
             if let Some(quota) = self.retriever.config().quota {
                 if self.retriever.session_downloaded() >= quota {
                     warn!("quota exceeded, stopping");
+                    // 审查 §3.2-L28：quota 触发是异常中止（wget QUOTEXC
+                    // → exit 1），不能再以 Success 收尾。
+                    exit_status = RecursiveExitStatus::Error;
                     break;
                 }
             }
@@ -248,16 +246,24 @@ impl RecursiveRetriever {
             // 架构 R2：robots.txt 检查不施加于起始 URL（depth 0）——
             // wget 只在 download_child（子链接）里检查 robots
             //（recur.c:761-772），与 acc/rej 的 depth>0 豁免同理。
-            if entry.depth > 0 && !self.is_url_allowed(&url_str, &start_host, &mut robot_parser) {
+            // 审查 §3.2-M7：重定向 target（redirect_follow）不再经过
+            // robots/acc-rej 重过滤——wget 在 retrieve_url 内部跟随
+            // 重定向（retr.c），target 不走 download_child。
+            if entry.depth > 0
+                && !entry.redirect_follow
+                && !self.is_url_allowed(&url_str, &start_host, &mut robot_parser)
+            {
                 debug!("URL not allowed by filter/robots: {}", url_str);
-                self.log_rejected_url(&url_str, "not allowed by filter/robots");
+                log_rejected_url_static(self.retriever.config(), &url_str, "not allowed by filter/robots");
                 continue;
             }
 
             // The start URL (depth 0, including its redirect chain) is
             // never subject to acc/rej rules: wget filters only children
-            // through download_child (recur.c).
+            // through download_child (recur.c). Redirect targets are
+            // exempt as well (see above, §3.2-M7).
             if entry.depth > 0
+                && !entry.redirect_follow
                 && !passes_acc_rej_rules(
                     self.retriever.url_filter(),
                     &url_str,
@@ -266,12 +272,11 @@ impl RecursiveRetriever {
                 )
             {
                 debug!("URL filtered out: {}", url_str);
-                self.log_rejected_url(&url_str, "filtered by accept/reject patterns");
+                log_rejected_url_static(self.retriever.config(), &url_str, "filtered by accept/reject patterns");
                 continue;
             }
 
             let spider_mode = self.retriever.config().recursive.spider;
-            let page_requisites = self.retriever.config().page_requisites;
 
             if spider_mode {
                 match self.retriever.retrieve_new_chain_with_retry(&url_str) {
@@ -293,6 +298,7 @@ impl RecursiveRetriever {
                                     expect_css: entry.expect_css,
                                     redirect_count: next_hops,
                                     inline_requisite: false,
+                                    redirect_follow: true,
                                 });
                             }
                         } else {
@@ -316,76 +322,21 @@ impl RecursiveRetriever {
                         // 架构 #7：累加下载统计
                         self.stats_bytes.fetch_add(body_result.bytes_read, std::sync::atomic::Ordering::Relaxed);
                         self.stats_files.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let local = body_result.local_file.as_deref();
-
-                        // Determine whether to descend into children.
-                        // GNU wget (recur.c:390-408) allows -p to exceed the
-                        // maximum depth by up to 2 pseudo-levels for inline
-                        // links (dash_p_leaf_HTML).
-                        let depth_limit = max_depth.unwrap_or(u32::MAX);
-                        let at_or_beyond_limit = entry.depth >= depth_limit;
-                        let dash_p_leaf = page_requisites && at_or_beyond_limit
-                            && (entry.depth == depth_limit || entry.depth == depth_limit.saturating_add(1));
-
-                        // Descend if we haven't hit the depth limit, or if -p
-                        // allows inline links at the leaf level.
-                        let descend = entry.depth < depth_limit || dash_p_leaf;
-
-                        if descend {
-                            if let Some(lpath) = local {
-                                let links_opt = self.extract_links(lpath, &url_str, &entry);
-                                if let Some(links) = links_opt {
-                                    // <base href> overrides the merge base for
-                                    // relative links on this page (first one
-                                    // wins, like browsers and wget).
-                                    let doc_base =
-                                        effective_base_url(&links, &url_str);
-                                    for link in &links {
-                                        if link.meta_disallow_follow {
-                                            continue;
-                                        }
-                                        // At dash_p_leaf level, only follow
-                                        // inline links (GNU wget recur.c:470).
-                                        if dash_p_leaf && !link.inline {
-                                            continue;
-                                        }
-                                        self.enqueue_child(
-                                            link, &url_str, entry.depth, &mut queue,
-                                            doc_base.as_deref(),
-                                        );
-                                    }
-                                }
-                            }
+                        if let Some(lpath) = body_result.local_file.as_deref() {
+                            self.descend_and_enqueue(
+                                lpath, &url_str, &entry, &mut queue,
+                            );
                         }
                     }
                     Ok(RetrieveOutcome::NotModified) => {
-                        // Same descend logic as Success branch above.
-                        let depth_limit = max_depth.unwrap_or(u32::MAX);
-                        let at_or_beyond_limit = entry.depth >= depth_limit;
-                        let dash_p_leaf = page_requisites && at_or_beyond_limit
-                            && (entry.depth == depth_limit || entry.depth == depth_limit.saturating_add(1));
-                        let descend = entry.depth < depth_limit || dash_p_leaf;
-
-                        if descend {
-                            let local_path = self.retriever.download_registry().get_local(&url_str).cloned();
-                            if let Some(lpath) = local_path {
-                                if let Some(links) = self.extract_links(&lpath, &url_str, &entry) {
-                                    // <base href> override, same as the Success branch.
-                                    let doc_base = effective_base_url(&links, &url_str);
-                                    for link in &links {
-                                        if link.meta_disallow_follow {
-                                            continue;
-                                        }
-                                        if dash_p_leaf && !link.inline {
-                                            continue;
-                                        }
-                                        self.enqueue_child(
-                                            link, &url_str, entry.depth, &mut queue,
-                                            doc_base.as_deref(),
-                                        );
-                                    }
-                                }
-                            }
+                        // 审查 §3.2-L27：304 表示"文件已在本地且为最新"，
+                        // 与 wget `-N --mirror` 全 304 → exit 0 的语义一致，
+                        // 与并行路径统一（NoUrlsFound 会被 CLI 映射为
+                        // Error，误伤常规 -N 场景）。同样从本地副本下钻。
+                        any_downloaded = true;
+                        let local_path = self.retriever.download_registry().get_local(&url_str).cloned();
+                        if let Some(lpath) = local_path {
+                            self.descend_and_enqueue(&lpath, &url_str, &entry, &mut queue);
                         }
                     }
                     Ok(RetrieveOutcome::Redirected(target)) => {
@@ -402,6 +353,7 @@ impl RecursiveRetriever {
                                     expect_css: entry.expect_css,
                                     redirect_count: next_hops,
                                     inline_requisite: false,
+                                    redirect_follow: true,
                                 });
                             }
                         } else {
@@ -479,6 +431,7 @@ impl RecursiveRetriever {
                 expect_css: false,
                 redirect_count: 0,
                 inline_requisite: false,
+                redirect_follow: false,
             });
         }
 
@@ -530,6 +483,10 @@ impl RecursiveRetriever {
         // only exits when the queue is empty AND active_count == 0, preventing
         // the race where a worker exits while another is about to push new URLs.
         let active_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        // 审查 §3.2：Condvar 替换 10ms 忙轮询——队列空且仍有活跃 worker
+        // 的 worker 在条件变量上等待 push/减员通知；250ms 超时兜底防漏
+        // 通知。push 点与 ActiveGuard::drop 均会 notify_all。
+        let queue_cv = Arc::new(Condvar::new());
         // Spawn workers, DEGRADING gracefully when the thread limit is hit
         // (arch 4.2): the previous .expect() aborted the entire crawl on
         // ResourceUnavailable (ulimit), even though one successful worker
@@ -543,6 +500,7 @@ impl RecursiveRetriever {
                 let tls_pool = tls_pool.clone();
                 let start_url_parsed = start_url_parsed.clone();
                 let active_count = active_count.clone();
+                let queue_cv = queue_cv.clone();
                 let shared_registry = shared_registry.clone();
                 let shared_bytes = shared_bytes.clone();
                 let session_ctx = session_ctx.clone();
@@ -595,29 +553,40 @@ impl RecursiveRetriever {
                             // release/acquire edge orders the increment
                             // before any other worker's empty-queue
                             // observation.
+                            // 审查 §3.2：pop 与等待在同一个锁上——队列为空
+                            // 且仍有活跃 worker 时在 Condvar 上等待 push/
+                            // 减员通知（250ms 超时兜底），替代旧 10ms 忙
+                            // 轮询。谓词在锁内复查，保持 bug#1 的不变量。
                             let entry = {
                                 let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
-                                match q.pop() {
-                                    Some(e) => {
-                                        active_count.fetch_add(1, Ordering::Relaxed);
-                                        Some(e)
+                                loop {
+                                    match q.pop() {
+                                        Some(e) => {
+                                            active_count.fetch_add(1, Ordering::Relaxed);
+                                            break Some(e);
+                                        }
+                                        None => {
+                                            if active_count.load(Ordering::Relaxed) == 0 {
+                                                // No workers are processing;
+                                                // queue is truly done.
+                                                break None;
+                                            }
+                                            let (guard, _) = queue_cv
+                                                .wait_timeout(
+                                                    q,
+                                                    std::time::Duration::from_millis(250),
+                                                )
+                                                .unwrap_or_else(|poisoned| {
+                                                    poisoned.into_inner()
+                                                });
+                                            q = guard;
+                                        }
                                     }
-                                    None => None,
                                 }
                             };
 
                             let Some(entry) = entry else {
-                                // Queue empty. Only exit if no other worker is
-                                // currently processing (they might push more URLs).
-                                // Use a short sleep to avoid busy-waiting, but
-                                // check active_count to prevent premature exit.
-                                if active_count.load(Ordering::Relaxed) == 0 {
-                                    // No workers are processing; queue is truly done.
-                                    break;
-                                }
-                                // Some worker is still processing; wait briefly.
-                                std::thread::sleep(std::time::Duration::from_millis(10));
-                                continue;
+                                break;
                             };
 
                             // RAII guard: decrement on EVERY exit path of the
@@ -628,8 +597,8 @@ impl RecursiveRetriever {
                             // inflating active_count and hanging all workers
                             // in the queue-empty wait loop above. The matching
                             // increment already happened atomically with the
-                            // pop.
-                            let _active = ActiveGuard::adopted(&active_count);
+                            // pop; drop notifies waiters.
+                            let _active = ActiveGuard::adopted(&active_count, Some(&queue_cv));
 
                             let url_str = entry.url.clone();
 
@@ -637,6 +606,9 @@ impl RecursiveRetriever {
                             if let Some(quota) = config.quota {
                                 if retriever.session_downloaded() >= quota {
                                     warn!("quota exceeded, stopping");
+                                    // 审查 §3.2-L28：quota 触发置 Error，
+                                    // 与串行路径统一（wget QUOTEXC → exit 1）。
+                                    error_flag.store(true, Ordering::Relaxed);
                                     break;
                                 }
                             }
@@ -648,14 +620,27 @@ impl RecursiveRetriever {
 
                             // Check robots (shared store + parser across
                             // workers; fetch on first encounter per host:port)
-                            if !check_robots_parallel(
-                                &url_str,
-                                &config,
-                                &robots_store,
-                                &robots_parser,
-                                &mut retriever,
-                            ) {
+                            // 审查 §3.2-M6：与串行路径统一——start URL
+                            //（depth 0）豁免 robots（wget 只在
+                            // download_child 里查 robots）；重定向 target
+                            // 豁免重过滤（§3.2-M7）。此前并行路径对种子
+                            // URL 也查 robots，被禁时整个爬取静默空转。
+                            if entry.depth > 0
+                                && !entry.redirect_follow
+                                && !check_robots_parallel(
+                                    &url_str,
+                                    &config,
+                                    &robots_store,
+                                    &robots_parser,
+                                    &mut retriever,
+                                )
+                            {
                                 debug!("URL not allowed by filter/robots: {}", url_str);
+                                log_rejected_url_static(
+                                    &config,
+                                    &url_str,
+                                    "not allowed by filter/robots",
+                                );
                                 continue;
                             }
 
@@ -666,8 +651,10 @@ impl RecursiveRetriever {
                             // explicitly excluded. The sequential path applies
                             // the same check; both mirror wget's
                             // download_child filtering (recur.c:695-720).
-                            // The start URL (depth 0) is exempt, like wget.
+                            // The start URL (depth 0) and redirect targets
+                            // (§3.2-M7) are exempt, like wget.
                             if entry.depth > 0
+                                && !entry.redirect_follow
                                 && !passes_acc_rej_rules(
                                     retriever.url_filter(),
                                     &url_str,
@@ -691,86 +678,35 @@ impl RecursiveRetriever {
                                     // 架构 #7：累加下载统计（闭包内用局部 clone）
                                     stats_bytes_local.fetch_add(body_result.bytes_read, std::sync::atomic::Ordering::Relaxed);
                                     stats_files_local.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                                    let local = body_result.local_file.as_deref();
-
-                                    // Descend? Mirrors the sequential path:
-                                    // at the leaf level, -p still follows
-                                    // inline requisites (GNU wget
-                                    // recur.c:390-408 dash_p_leaf_HTML).
-                                    let depth_limit = max_depth.unwrap_or(u32::MAX);
-                                    let at_or_beyond_limit = entry.depth >= depth_limit;
-                                    let dash_p_leaf = config.page_requisites
-                                        && at_or_beyond_limit
-                                        && (entry.depth == depth_limit
-                                            || entry.depth == depth_limit.saturating_add(1));
-                                    let descend =
-                                        entry.depth < depth_limit || dash_p_leaf;
-
-                                    if descend {
-                                        if let Some(lpath) = local {
-                                            if let Some(links) = extract_links_static(
-                                                lpath, &url_str, &entry,
-                                                &html_extractor, &css_extractor, &config,
-                                            ) {
-                                                // <base href> override for this
-                                                // page (first one wins).
-                                                let doc_base =
-                                                    effective_base_url(&links, &url_str);
-                                                let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
-                                                for link in &links {
-                                                    if link.meta_disallow_follow { continue; }
-                                                    // At dash_p_leaf level, only
-                                                    // follow inline links (GNU
-                                                    // wget recur.c:470).
-                                                    if dash_p_leaf && !link.inline { continue; }
-                                                    enqueue_child_static(
-                                                        link, &url_str, entry.depth, &mut q,
-                                                        &start_url_parsed, &config,
-                                                        doc_base.as_deref(),
-                                                    );
-                                                }
-                                            }
-                                        }
+                                    if let Some(lpath) = body_result.local_file.as_deref() {
+                                        let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+                                        descend_and_enqueue_into(
+                                            lpath, &url_str, &entry, &mut q,
+                                            max_depth, &config, &start_url_parsed,
+                                            &html_extractor, &css_extractor,
+                                        );
+                                        // 审查 §3.2：唤醒等队列的 worker。
+                                        queue_cv.notify_all();
                                     }
                                 }
                                 Ok(RetrieveOutcome::NotModified) => {
+                                    // 审查 §3.2-L27/R5：与串行路径统一——304
+                                    // 计入 any_downloaded（wget `-N --mirror`
+                                    // 全 304 → exit 0），并从本地副本提取
+                                    // 链接下钻。
                                     any_downloaded.store(true, Ordering::Relaxed);
-                                    // 架构 R5：与串行路径一致——304 时从
-                                    // 本地副本提取链接并下钻（本地文件
-                                    // 未变，链接结构有效）；此前并行路径
-                                    // 直接跳过，与串行行为不一致。
-                                    let depth_limit = max_depth.unwrap_or(u32::MAX);
-                                    let at_or_beyond_limit = entry.depth >= depth_limit;
-                                    let dash_p_leaf = config.page_requisites
-                                        && at_or_beyond_limit
-                                        && (entry.depth == depth_limit
-                                            || entry.depth == depth_limit.saturating_add(1));
-                                    let descend = entry.depth < depth_limit || dash_p_leaf;
-                                    if descend {
-                                        let local = retriever
-                                            .download_registry()
-                                            .get_local(&url_str)
-                                            .cloned();
-                                        if let Some(lpath) = local {
-                                            if let Some(links) = extract_links_static(
-                                                &lpath, &url_str, &entry,
-                                                &html_extractor, &css_extractor, &config,
-                                            ) {
-                                                let doc_base =
-                                                    effective_base_url(&links, &url_str);
-                                                let mut q =
-                                                    queue.lock().unwrap_or_else(|e| e.into_inner());
-                                                for link in &links {
-                                                    if link.meta_disallow_follow { continue; }
-                                                    if dash_p_leaf && !link.inline { continue; }
-                                                    enqueue_child_static(
-                                                        link, &url_str, entry.depth, &mut q,
-                                                        &start_url_parsed, &config,
-                                                        doc_base.as_deref(),
-                                                    );
-                                                }
-                                            }
-                                        }
+                                    let local = retriever
+                                        .download_registry()
+                                        .get_local(&url_str)
+                                        .cloned();
+                                    if let Some(lpath) = local {
+                                        let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+                                        descend_and_enqueue_into(
+                                            &lpath, &url_str, &entry, &mut q,
+                                            max_depth, &config, &start_url_parsed,
+                                            &html_extractor, &css_extractor,
+                                        );
+                                        queue_cv.notify_all();
                                     }
                                 }
                                 Ok(RetrieveOutcome::Redirected(target)) => {
@@ -792,8 +728,11 @@ impl RecursiveRetriever {
                                                 expect_html: entry.expect_html,
                                                 expect_css: entry.expect_css,
                                                 redirect_count: next_hops,
-                                    inline_requisite: false,
+                                                inline_requisite: false,
+                                                redirect_follow: true,
                                             });
+                                            // 审查 §3.2：唤醒等队列的 worker。
+                                            queue_cv.notify_all();
                                         }
                                     } else {
                                         warn!(
@@ -861,189 +800,33 @@ impl RecursiveRetriever {
         }
     }
 
-    /// Extract links from a downloaded file.
-    ///
-    /// Reads the local file and extracts URLs based on its content type:
-    /// - HTML files: extracts links from `<a>`, `<img>`, `<link>`, etc.
-    /// - CSS files: extracts `url()` references.
-    ///
-    /// # Arguments
-    ///
-    /// * `local_path` - Path to the downloaded file.
-    /// * `base_url` - The URL from which the file was downloaded (for resolving relative URLs).
-    /// * `entry` - Queue entry containing context about the expected content type.
-    ///
-    /// # Returns
-    ///
-    /// `Some(Vec<UrlPosition>)` containing extracted URLs with metadata,
-    /// or `None` if the file cannot be read or parsed.
-    fn extract_links(
-        &mut self,
-        local_path: &std::path::Path,
-        base_url: &str,
-        entry: &QueueEntry,
-    ) -> Option<Vec<UrlPosition>> {
-        if !local_path.exists() {
-            return None;
-        }
-
-        let mut file = std::fs::File::open(local_path).ok()?;
-        let parsed_url = ParsedUrl::parse(base_url).ok()?;
-
-        let base = parsed_url.display();
-        let opts = ExtractOptions {
-            follow_tags: self.retriever.config().recursive.follow_tags.clone(),
-            ignore_tags: self.retriever.config().recursive.ignore_tags.clone(),
-            strict_comments: self.retriever.config().recursive.strict_comments,
-            ..Default::default()
-        };
-
-        let content_type = detect_content_type(local_path);
-        let results = if content_type_is_html(Some(&content_type)) || entry.expect_html {
-            self.html_extractor.extract_urls(&mut file, &base, &opts).ok()?
-        } else if content_type_is_css(Some(&content_type)) || entry.expect_css {
-            self.css_extractor.extract_urls(&mut file, &base, &opts).ok()?
-        } else {
-            return None;
-        };
-
-        Some(results)
-    }
-
-    /// Enqueue a child URL for recursive download.
-    ///
-    /// Applies various filters and checks before adding the URL to the queue:
-    /// - Host spanning: rejects cross-host URLs unless `--span-hosts` is set.
-    /// - Relative-only: rejects absolute URLs if `--relative` is set.
-    /// - No-parent: rejects URLs above the parent directory if `--no-parent` is set.
-    /// - HTTPS-only: rejects HTTP URLs if `--https-only` is set.
-    /// - FTP following: rejects FTP URLs unless `--follow-ftp` is set.
-    ///
-    /// # Arguments
-    ///
-    /// * `link` - The extracted URL with metadata.
-    /// * `parent_url` - The URL of the page containing the link.
-    /// * `parent_depth` - The recursion depth of the parent page.
-    /// * `queue` - The URL queue to add the child to.
-    fn enqueue_child(
+    /// 审查 §3.2：Success/NotModified 之后的"下钻"单一实现——串行/并行
+    /// 两路此前各有两份复制的 dash_p_leaf 判定 + 提取 + 入队逻辑（共
+    /// 4 份），全部收敛到 [`descend_and_enqueue_into`]。
+    fn descend_and_enqueue(
         &self,
-        link: &UrlPosition,
-        parent_url: &str,
-        parent_depth: u32,
+        local_path: &std::path::Path,
+        url_str: &str,
+        entry: &QueueEntry,
         queue: &mut UrlQueue,
-        base_url: Option<&str>,
     ) {
-        let parent_parsed = match ParsedUrl::parse(parent_url) {
-            Ok(p) => p,
-            Err(_) => return,
-        };
-
-        let absolute_url = match link.link_type {
-            LinkType::BaseHref => {
-                // <base href> is document metadata, not a resource to
-                // download (GNU wget html-url.c tag_handle_base). The
-                // caller resolves subsequent relative links against it.
-                return;
-            }
-            LinkType::Relative | LinkType::CssImport | LinkType::RefreshRedirect => {
-                // Resolve against <base href> when the document declares
-                // one, else against the document URL itself (wget resolves
-                // every extracted URL against the document base).
-                let merged = if let Some(base) = base_url {
-                    ParsedUrl::parse(base).ok().and_then(|b| b.merge(&link.url).ok())
-                } else {
-                    parent_parsed.merge(&link.url).ok()
-                };
-                match merged {
-                    Some(u) => u.display(),
-                    None => return,
-                }
-            }
-            _ => link.url.clone(),
-        };
-
-        if queue.is_visited(&absolute_url) {
-            return;
-        }
-
-        let child_parsed = match ParsedUrl::parse(&absolute_url) {
-            Ok(p) => p,
-            Err(_) => {
-                return;
-            }
-        };
-
-        // 架构 R4：wget download_child rule 7（recur.c:724-732）——
-        // span-hosts 检查仅在 child 与 parent 的 scheme "相似"（相同或
-        // http/https 对）时比较 host；不同 scheme（如页面里的 ftp://
-        // 链接）不受 -H 门控，由各自的 follow_ftp 规则处理。此前对
-        // 所有 scheme 生效，无 -H 时误拒跨 scheme 链接。
-        if schemes_are_similar(child_parsed.scheme, parent_parsed.scheme)
-            && !self.retriever.config().recursive.span_hosts
-            && child_parsed.host.to_ascii_lowercase()
-                != parent_parsed.host.to_ascii_lowercase()
-        {
-            return;
-        }
-
-        if self.retriever.config().recursive.relative_only && link.link_type != LinkType::Relative && link.link_type != LinkType::CssImport {
-            return;
-        }
-
-        if self.retriever.config().recursive.no_parent {
-            // --no-parent: reject links that ascend above the *start* URL's
-            // directory (GNU wget compares against start_url_parsed->dir, not
-            // the immediate parent). The check only applies when the child is
-            // on the same logical site as the start URL: schemes are "similar"
-            // (equal, or an http/https pair), the host matches, and -- when the
-            // schemes are identical -- the port matches too. Page requisites
-            // (inline resources) are exempt in -p mode. A child is allowed iff
-            // its directory lies within the start directory's subtree.
-            if let Some(ref start) = self.start_url {
-                let schemes_similar = schemes_are_similar(child_parsed.scheme, start.scheme);
-                let host_match = child_parsed.host.eq_ignore_ascii_case(&start.host);
-                // GNU wget skips the port test when the schemes differ (e.g.
-                // http vs https), because their default ports legitimately differ.
-                let port_ok = child_parsed.scheme != start.scheme
-                    || child_parsed.port == start.port;
-                let page_reqs_inline = self.retriever.config().page_requisites && link.inline;
-                if schemes_similar && host_match && port_ok && !page_reqs_inline && !is_subdir(&start.dir, &child_parsed.dir, self.retriever.config().ignore_case) {
-                    debug!("--no-parent: {} escapes start dir {}", child_parsed.display(), start.dir);
-                    return;
-                }
-            }
-        }
-
-        if self.retriever.config().http.https_only && !child_parsed.scheme.is_secure() {
-            return;
-        }
-
-        // wget rule 1 (recur.c:627-636): FTPS is gated by --follow-ftp
-        // exactly like FTP.
-        if (child_parsed.scheme == Scheme::Ftp || child_parsed.scheme == Scheme::Ftps)
-            && !self.retriever.config().ftp.follow_ftp
-        {
-            return;
-        }
-
-        // 架构 H-tag2：convert_only 链接（form[action]）只转换不下载
-        // （wget html-url.c tag_handle_form 置 ignore_when_downloading=1）。
-        if link.convert_only {
-            return;
-        }
-
-        queue.push(QueueEntry {
-            url: absolute_url,
-            referer: Some(parent_url.to_string()),
-            depth: parent_depth + 1,
-            expect_html: link.expect_html,
-            expect_css: link.expect_css,
-            redirect_count: 0,
-            // Inline requisites may overstep the depth limit by one level
-            // when -p is on (GNU wget dash_p_leaf_HTML, recur.c) — the
-            // queue's depth check honors this flag.
-            inline_requisite: self.retriever.config().page_requisites && link.inline,
+        let config = self.retriever.config();
+        let start_ref = self.start_url.clone().unwrap_or_else(|| {
+            ParsedUrl::parse(url_str).unwrap_or_else(|_| {
+                ParsedUrl::parse("http://invalid.invalid/").expect("static url")
+            })
         });
+        descend_and_enqueue_into(
+            local_path,
+            url_str,
+            entry,
+            queue,
+            config.recursive.max_level,
+            config,
+            &start_ref,
+            &self.html_extractor,
+            &self.css_extractor,
+        );
     }
 
     /// Check if a URL is allowed by robots.txt.
@@ -1331,7 +1114,12 @@ fn passes_acc_rej_rules(
     }
     let non_leaf_html = has_html_suffix_p(&file)
         && (config.recursive.max_level.is_none()
-            || entry_depth.saturating_add(1) < config.recursive.max_level.unwrap()
+            // 审查 §3.2-M8：wget（recur.c:703-713）的 non-leaf 豁免按
+            // 子深度为 child_depth ≤ reclevel-1，即 entry_depth <
+            // max_level。旧实现写成 entry_depth+1 < max_level（等价
+            // entry_depth ≤ max_level-2），在 depth==reclevel-1 这一层
+            // 错误地施加了 -A/-R 过滤。
+            || entry_depth < config.recursive.max_level.unwrap()
             || config.page_requisites);
     filter.is_accepted_html_exempt(url, &file, non_leaf_html)
 }
@@ -1415,8 +1203,10 @@ fn check_robots_parallel(
 /// Append a rejected URL to `--reject-log` (parallel worker version of
 /// `log_rejected_url`).
 
-/// Extract links from a downloaded file (parallel worker version).
-fn extract_links_static(
+/// Extract links from a downloaded file — the SINGLE implementation used
+/// by both the sequential and the parallel recursive paths (审查 §3.2:
+/// the previous method/free-fn pair had drifted).
+fn extract_links_from_file(
     local_path: &std::path::Path,
     base_url: &str,
     entry: &QueueEntry,
@@ -1464,8 +1254,66 @@ fn effective_base_url(links: &[UrlPosition], document_url: &str) -> Option<Strin
     doc.merge(&base_link.url).ok().map(|u| u.display())
 }
 
-/// Enqueue a child URL into the shared queue (parallel worker version).
-fn enqueue_child_static(
+/// 审查 §3.2：Success/NotModified 之后的"下钻"单一实现。串行/并行两路
+/// 此前各有两份复制的 dash_p_leaf 判定 + 提取 + 入队逻辑（共 4 份），
+/// 全部收敛到这里。
+///
+/// GNU wget (recur.c:390-408) allows -p to exceed the maximum depth by up
+/// to 2 pseudo-levels for inline links (dash_p_leaf_HTML); at the leaf
+/// level only inline links are followed (recur.c:470).
+///
+/// The caller holds the queue lock (parallel) or owns the queue (serial);
+/// `queue` is the locked/unwrapped view.
+fn descend_and_enqueue_into(
+    local_path: &std::path::Path,
+    url_str: &str,
+    entry: &QueueEntry,
+    queue: &mut UrlQueue,
+    max_depth: Option<u32>,
+    config: &Config,
+    start_url: &ParsedUrl,
+    html_extractor: &HtmlExtractor,
+    css_extractor: &CssExtractor,
+) {
+    let depth_limit = max_depth.unwrap_or(u32::MAX);
+    let at_or_beyond_limit = entry.depth >= depth_limit;
+    let dash_p_leaf = config.page_requisites
+        && at_or_beyond_limit
+        && (entry.depth == depth_limit || entry.depth == depth_limit.saturating_add(1));
+    let descend = entry.depth < depth_limit || dash_p_leaf;
+    if !descend {
+        return;
+    }
+    let Some(links) = extract_links_from_file(
+        local_path,
+        url_str,
+        entry,
+        html_extractor,
+        css_extractor,
+        config,
+    ) else {
+        return;
+    };
+    // <base href> overrides the merge base for relative links on this page
+    // (first one wins, like browsers and wget).
+    let doc_base = effective_base_url(&links, url_str);
+    for link in &links {
+        if link.meta_disallow_follow {
+            continue;
+        }
+        if dash_p_leaf && !link.inline {
+            continue;
+        }
+        enqueue_child(link, url_str, entry.depth, queue, start_url, config, doc_base.as_deref());
+    }
+}
+
+/// Enqueue a child URL for recursive download — the SINGLE implementation
+/// used by both the sequential and the parallel recursive paths (审查
+/// §3.2: the previous method/free-fn pair had drifted). Applies wget's
+/// download_child gates: span-hosts (rule 7), --relative, --no-parent,
+/// --https-only, --follow-ftp, convert_only.
+fn enqueue_child(
     link: &UrlPosition,
     parent_url: &str,
     parent_depth: u32,
@@ -1500,6 +1348,10 @@ fn enqueue_child_static(
         }
         _ => link.url.clone(),
     };
+
+    if queue.is_visited(&absolute_url) {
+        return;
+    }
 
     let child_parsed = match ParsedUrl::parse(&absolute_url) {
         Ok(p) => p,
@@ -1576,6 +1428,7 @@ fn enqueue_child_static(
         // Inline requisites may overstep the depth limit by one level
         // when -p is on (GNU wget dash_p_leaf_HTML, recur.c).
         inline_requisite: config.page_requisites && link.inline,
+        redirect_follow: false,
     });
 }
 
