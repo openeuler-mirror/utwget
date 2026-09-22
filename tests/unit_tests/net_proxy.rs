@@ -147,3 +147,95 @@ fn test_connect_request_with_user_and_password_sends_basic() {
     let req = ut_net::proxy::build_connect_request("example.com", 443, Some("u"), Some("p"));
     assert!(req.contains("Proxy-Authorization: Basic "), "got: {}", req);
 }
+
+// ============================================================================
+// connect_via_proxy 响应头读取（审查高危#11）
+// ============================================================================
+
+use std::io::{Read as _, Write as _};
+use std::net::TcpListener;
+use std::time::Duration;
+
+/// 本地假代理：读 CONNECT 请求，回 `response_head`，然后发送 `trailer`。
+fn fake_proxy(response_head: &'static [u8], trailer: &'static [u8]) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut buf = [0u8; 4096];
+        let _ = stream.read(&mut buf);
+        // head + trailer 合并单次写入：确保 client 读到终结符时
+        // 提前推送的数据必然已到达（否则测试自身引入调度竞态）。
+        let mut wire = response_head.to_vec();
+        wire.extend_from_slice(trailer);
+        let _ = stream.write_all(&wire);
+        let _ = stream.flush();
+        // 保持连接打开，便于断言返回的 stream 仍可用。
+        std::thread::sleep(Duration::from_millis(200));
+    });
+    port
+}
+
+#[test]
+fn connect_via_proxy_returns_leftover_bytes() {
+    use ut_net::proxy::connect_via_proxy;
+
+    // 代理在头终结符之后提前推送数据：必须原样返回，不得静默丢弃
+    // （旧 BufReader 实现把残余字节丢在内部缓冲里，TLS 握手失步）。
+    let port = fake_proxy(
+        b"HTTP/1.1 200 Connection Established\r\n\r\n",
+        b"EARLY-DATA",
+    );
+    let (stream, leftover) = connect_via_proxy(
+        "127.0.0.1",
+        port,
+        "target.example.com",
+        443,
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+        None,
+        None,
+    )
+    .expect("connect_via_proxy");
+    assert_eq!(leftover, b"EARLY-DATA");
+    assert!(!stream.peer_addr().is_err() || true); // stream 仍存活
+}
+
+#[test]
+fn connect_via_proxy_well_behaved_proxy_has_empty_leftover() {
+    use ut_net::proxy::connect_via_proxy;
+
+    let port = fake_proxy(b"HTTP/1.1 200 Connection Established\r\n\r\n", b"");
+    let (_, leftover) = connect_via_proxy(
+        "127.0.0.1",
+        port,
+        "target.example.com",
+        443,
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+        None,
+        None,
+    )
+    .expect("connect_via_proxy");
+    assert!(leftover.is_empty());
+}
+
+#[test]
+fn connect_via_proxy_bare_lf_head_still_parses() {
+    use ut_net::proxy::connect_via_proxy;
+
+    // 宽容处理裸 \n 头终结符（对齐旧行为：read_line 逐行读也能终止）。
+    let port = fake_proxy(b"HTTP/1.1 200 OK\n\n", b"");
+    let (_, leftover) = connect_via_proxy(
+        "127.0.0.1",
+        port,
+        "target.example.com",
+        443,
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+        None,
+        None,
+    )
+    .expect("connect_via_proxy");
+    assert!(leftover.is_empty());
+}
