@@ -182,3 +182,112 @@ fn convert_file_only_grafts_basename_onto_original_url() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ============================================================================
+// 共享 URL_ATTR_MAP：全部 (tag, attr) 组合参与转换（审查 §3.4-A1）
+// ============================================================================
+
+#[test]
+fn convert_rewrites_all_attributes_from_shared_map() {
+    // 回归：转换器旧属性表是提取器的缩水副本且每 tag 只取第一个属性——
+    // video[src]、audio[src]、img[lowsrc]、table[background] 等被下载
+    // 却不被 -k 转换，离线浏览损坏。现在转换器与提取器共享
+    // types::URL_ATTR_MAP，且遍历该 tag 的全部属性。
+    let dir = std::env::temp_dir().join(format!("conv_map_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let html = b"<html><body>\
+        <video src=\"http://x.com/v.mp4\"></video>\
+        <audio src=\"http://x.com/a.mp3\"></audio>\
+        <img src=\"http://x.com/i.png\" lowsrc=\"http://x.com/lo.png\">\
+        <table background=\"http://x.com/t.png\"><td background=\"http://x.com/c.png\"></td></table>\
+        <applet codebase=\"http://x.com/app/\"></applet>\
+        </body></html>";
+    std::fs::write(dir.join("v.mp4"), b"v").unwrap();
+    std::fs::write(dir.join("a.mp3"), b"a").unwrap();
+    std::fs::write(dir.join("i.png"), b"i").unwrap();
+    std::fs::write(dir.join("lo.png"), b"l").unwrap();
+    std::fs::write(dir.join("t.png"), b"t").unwrap();
+    std::fs::write(dir.join("c.png"), b"c").unwrap();
+    let in_path = dir.join("page.html");
+    std::fs::write(&in_path, html).unwrap();
+
+    let mut url_to_local = std::collections::HashMap::new();
+    for (u, l) in [
+        ("http://x.com/v.mp4", "v.mp4"),
+        ("http://x.com/a.mp3", "a.mp3"),
+        ("http://x.com/i.png", "i.png"),
+        ("http://x.com/lo.png", "lo.png"),
+        ("http://x.com/t.png", "t.png"),
+        ("http://x.com/c.png", "c.png"),
+    ] {
+        url_to_local.insert(u.to_string(), l.to_string());
+    }
+
+    let converter = ut_html::LinkConverter::new();
+    let opts = ut_html::ConvertOptions {
+        convert_to_relative: true,
+        convert_file_only: false,
+        nullify_base: false,
+        backup_converted: false,
+    };
+    converter.convert_links_with_base(
+        in_path.to_str().unwrap(),
+        &url_to_local,
+        &opts,
+        Some("http://x.com/page.html"),
+    ).unwrap();
+
+    let converted = std::fs::read_to_string(&in_path).unwrap();
+    for remote in [
+        "http://x.com/v.mp4", "http://x.com/a.mp3", "http://x.com/i.png",
+        "http://x.com/lo.png", "http://x.com/t.png", "http://x.com/c.png",
+    ] {
+        assert!(
+            !converted.contains(remote),
+            "{} must be rewritten to a local path, got: {}",
+            remote,
+            converted
+        );
+    }
+    assert!(converted.contains("v.mp4") && converted.contains("lo.png"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn convert_does_not_touch_meta_or_base_href() {
+    // meta[content] 与 base[href] 在选择器中仅为命中后跳过/移除：
+    // meta content 是条件 URL（提取侧判定 http-equiv refresh），
+    // 盲改会损坏 meta 标签。
+    let dir = std::env::temp_dir().join(format!("conv_mb_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let html = b"<html><head>\
+        <base href=\"http://x.com/dir/\">\
+        <meta http-equiv=\"refresh\" content=\"5; url=http://x.com/next.html\">\
+        </head><body>ok</body></html>";
+    let in_path = dir.join("page.html");
+    std::fs::write(&in_path, html).unwrap();
+
+    let mut url_to_local = std::collections::HashMap::new();
+    url_to_local.insert("http://x.com/next.html".to_string(), "next.html".to_string());
+
+    let converter = ut_html::LinkConverter::new();
+    let opts = ut_html::ConvertOptions {
+        convert_to_relative: true,
+        convert_file_only: false,
+        nullify_base: false,
+        backup_converted: false,
+    };
+    converter.convert_links_with_base(
+        in_path.to_str().unwrap(),
+        &url_to_local,
+        &opts,
+        Some("http://x.com/page.html"),
+    ).unwrap();
+
+    let converted = std::fs::read_to_string(&in_path).unwrap();
+    assert!(converted.contains("<base href=\"http://x.com/dir/\">"), "base href must survive: {}", converted);
+    assert!(converted.contains("content=\"5; url=http://x.com/next.html\""), "meta content must survive: {}", converted);
+    let _ = std::fs::remove_dir_all(&dir);
+}

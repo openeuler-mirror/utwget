@@ -69,3 +69,49 @@ pub trait ContentExtractor: Send {
     /// `false` if incremental processing is supported.
     fn requires_full_load(&self) -> bool;
 }
+
+/// Mapping of HTML element names to their URL-containing attributes —
+/// the SINGLE source of truth shared by the link extractor (download
+/// side) and the link converter (`-k`, rewrite side). Previously the
+/// converter kept a private, shrunken copy that had already drifted:
+/// `video[src]`, `audio[src/poster]`, `img[lowsrc/href]`,
+/// `table/td/th[background]`, `applet[code]` 等被提取并下载却不被
+/// 转换——-k 后这些资源仍指向远程 URL，离线浏览损坏（审查 §3.4-A1）。
+///
+/// wget 对照：tag_url_attributes 表（html-url.c:141-169），一个 tag
+/// 可对应多个属性。`meta[content]` 与 `base[href]` 在提取侧有专门
+/// 的条件逻辑；转换侧对它们跳过改写（见 converter 的 handler）。
+pub const URL_ATTR_MAP: &[(&str, &str)] = &[
+    ("a", "href"),
+    ("applet", "code"),
+    ("applet", "codebase"),
+    ("area", "href"),
+    ("audio", "src"),
+    ("audio", "poster"),
+    ("bgsound", "src"),
+    ("body", "background"),
+    ("embed", "href"),
+    ("embed", "src"),
+    ("fig", "src"),
+    ("form", "action"),
+    ("frame", "src"),
+    ("iframe", "src"),
+    ("img", "src"),
+    ("img", "href"),
+    ("img", "lowsrc"),
+    ("input", "src"),
+    ("layer", "src"),
+    ("link", "href"),
+    ("object", "data"),
+    ("overlay", "src"),
+    ("script", "src"),
+    ("source", "src"),
+    ("table", "background"),
+    ("td", "background"),
+    ("th", "background"),
+    ("track", "src"),
+    ("video", "src"),
+    ("video", "poster"),
+    ("meta", "content"),
+    ("base", "href"),
+];
