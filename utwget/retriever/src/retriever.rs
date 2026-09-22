@@ -5,7 +5,6 @@
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
-use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
@@ -50,7 +49,7 @@ use ut_warc::WarcWriterImpl;
 // 2026-09-09: DNS cache + is_private_ip 已抽取到 dns.rs 模块。
 // 原进程级 DNS_CACHE / DNS_CACHE_TTL / dns_cache() / is_private_ip() 已迁移。
 
-use crate::dns::{is_private_ip, dns_cache, DNS_CACHE_TTL};
+use crate::dns::is_private_ip;
 
 /// Main file retriever for downloading URLs.
 ///

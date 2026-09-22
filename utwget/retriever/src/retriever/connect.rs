@@ -57,79 +57,31 @@ impl Retriever {
         // A process-wide DNS cache (TTL 60s) avoids repeated lookups for the
         // same host. Disabled when --no-dns-cache is set.
         let addresses: Vec<std::net::SocketAddr> = {
-            // Check DNS cache first (unless disabled)
-            if !self.config.no_dns_cache {
-                if let Ok(cache) = dns_cache().lock() {
-                    if let Some((cached_addrs, cached_at)) = cache.get(&(host.to_string(), port)) {
-                        if cached_at.elapsed() < DNS_CACHE_TTL {
-                            debug!("DNS cache hit for {}:{}", host, port);
-                            cached_addrs.clone()
-                        } else {
-                            // Stale; fall through to resolve and refresh below.
-                            Vec::new()
-                        }
-                    } else {
-                        Vec::new()
-                    }
-                } else {
-                    Vec::new()
-                }
+            // 审查 §3.4-A8：缓存查找与超时解析此前在此整段复制 dns.rs 的
+            // 实现（DRY 违例，改一处漏一处）——改调 dns::cache_lookup /
+            // dns::resolve_with_timeout 单点实现（后者含 resolver 线程
+            // 并发上限）。
+            let cached = if !self.config.no_dns_cache {
+                crate::dns::cache_lookup(host, port)
             } else {
-                Vec::new()
-            }
-        };
-        let addresses: Vec<std::net::SocketAddr> = if !addresses.is_empty() {
-            addresses
-        } else {
-            let addrs = if let Some(dns_timeout) = self.config.dns_timeout.or(self.config.timeout) {
-                // DNS resolution with timeout using a single background thread + channel.
-                // 代码审查 P2 #3.4：简化原三线程拼装（resolver + watchdog + 主线程）
-                // 为单 resolver 线程。timeout 时直接 detach resolver 线程
-                // （to_socket_addrs 最终会返回，channel send 失败被静默丢弃），
-                // 不再维护 DETACHED_DNS_COUNT 计数器 + watchdog 线程。
-                let host_owned = host.to_string();
-                let (tx, rx) = std::sync::mpsc::channel();
-
-                let _handle = std::thread::Builder::new()
-                    .name(format!("dns-resolve-{}", host))
-                    .spawn(move || {
-                        let result = (host_owned.as_str(), port).to_socket_addrs();
-                        let _ = tx.send(result); // receiver 可能已超时 drop，send 失败被静默忽略
-                    })
-                    .map_err(|e| RetrieveError::Protocol(WgetError::DnsResolution(
-                        format!("failed to spawn DNS thread: {}", e)
-                    )))?;
-
-                // 等待结果或超时。timeout 时 _handle 被 drop（线程 detach），
-                // resolver 线程会在 to_socket_addrs 返回后自然退出，无内存泄漏。
-                match rx.recv_timeout(dns_timeout) {
-                    Ok(Ok(addrs)) => addrs,
-                    Ok(Err(e)) => {
-                        return Err(RetrieveError::Protocol(WgetError::DnsResolution(
-                            format!("{}", e)
-                        )));
-                    }
-                    Err(_) => {
-                        log::debug!("DNS resolution timeout for {}, detaching resolver thread", host);
-                        return Err(RetrieveError::Protocol(WgetError::DnsTimeout));
-                    }
-                }
-            } else {
-                (host, port).to_socket_addrs()
-                    .map_err(|e| RetrieveError::Protocol(WgetError::DnsResolution(
-                        format!("{}", e)
-                    )))?
+                None
             };
-            let collected: Vec<std::net::SocketAddr> = addrs.collect();
-
-            // Store in cache (unless disabled)
-            if !self.config.no_dns_cache && !collected.is_empty() {
-                if let Ok(mut cache) = dns_cache().lock() {
-                    cache.insert((host.to_string(), port), (collected.clone(), Instant::now()));
+            match cached {
+                Some(addrs) => {
+                    debug!("DNS cache hit for {}:{}", host, port);
+                    addrs
+                }
+                None => {
+                    let timeout = self.config.dns_timeout.or(self.config.timeout);
+                    let collected = crate::dns::resolve_with_timeout(host, port, timeout)
+                        .map_err(RetrieveError::Protocol)?;
+                    // Store in cache (unless disabled)
+                    if !self.config.no_dns_cache && !collected.is_empty() {
+                        crate::dns::cache_insert(host, port, collected.clone());
+                    }
+                    collected
                 }
             }
-
-            collected
         };
 
         if addresses.is_empty() {
