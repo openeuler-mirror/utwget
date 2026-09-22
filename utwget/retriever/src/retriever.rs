@@ -99,6 +99,13 @@ pub struct Retriever {
     auth_dispatcher: AuthDispatcher,
     /// Total bytes downloaded across all requests in this session.
     pub(crate) total_downloaded: u64,
+    /// Optional cross-worker bytes counter (review bug#2): parallel
+    /// recursive workers share one `Arc<AtomicU64>` so quota enforcement
+    /// sees the SESSION total instead of each worker's private count
+    /// (previously N workers could collectively download N×--quota).
+    /// Local `total_downloaded` still tracks per-retriever bytes for
+    /// reporting; `session_downloaded()` is the quota-facing total.
+    shared_downloaded: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     /// Optional WARC writer for archiving downloaded content.
     #[cfg(feature = "warc")]
     warc: Option<WarcWriterImpl>,
@@ -303,6 +310,7 @@ impl Retriever {
             download_registry: std::sync::Arc::new(std::sync::Mutex::new(DownloadRegistry::new())),
             auth_dispatcher: AuthDispatcher::new(),
             total_downloaded: 0,
+            shared_downloaded: None,
             #[cfg(feature = "warc")]
             warc: None,
             connection_pool: pool,
@@ -1266,11 +1274,11 @@ impl Retriever {
             elapsed,
         });
 
-        self.total_downloaded += body_bytes_read;
-        if self.total_downloaded > self.config.quota.unwrap_or(u64::MAX) {
+        self.add_downloaded(body_bytes_read);
+        if self.session_downloaded() > self.config.quota.unwrap_or(u64::MAX) {
             // 架构 F7：配额超限中止（wget QUOTEXC），此前仅 warn。
             return Err(RetrieveError::Protocol(WgetError::QuotaExceeded {
-                downloaded: self.total_downloaded,
+                downloaded: self.session_downloaded(),
                 quota: self.config.quota.unwrap_or(0),
             }));
         }
@@ -2389,7 +2397,7 @@ impl Retriever {
     /// downloaded bytes meets or exceeds the quota.
     fn check_quota(&self) -> Result<(), RetrieveError> {
         if let Some(quota) = self.config.quota {
-            if self.total_downloaded >= quota {
+            if self.session_downloaded() >= quota {
                 return Err(RetrieveError::Quota);
             }
         }
@@ -2630,9 +2638,44 @@ impl Retriever {
         self.registry().clone()
     }
 
-    /// Get the total number of bytes downloaded so far.
+    /// Get the total number of bytes downloaded so far (this retriever only).
     pub fn total_downloaded(&self) -> u64 {
         self.total_downloaded
+    }
+
+    /// Share a bytes counter across workers (parallel recursion): after this
+    /// call every `add_downloaded` also accumulates into `counter`, and all
+    /// quota checks (`session_downloaded`, `check_quota`) account for the
+    /// session-wide total (review bug#2). Bytes downloaded before the sharing
+    /// was set up are carried into the counter so the session total stays
+    /// monotonic. Local `total_downloaded` still tracks per-retriever bytes
+    /// for reporting only.
+    pub fn set_shared_downloaded(&mut self, counter: std::sync::Arc<std::sync::atomic::AtomicU64>) {
+        // Carry over bytes downloaded before the sharing was set up so the
+        // session total stays monotonic.
+        let prior = self.total_downloaded;
+        counter.fetch_add(prior, std::sync::atomic::Ordering::Relaxed);
+        self.shared_downloaded = Some(counter);
+    }
+
+    /// Quota-facing total: the shared cross-worker counter when sharing is
+    /// enabled (it already includes this retriever's pre-setup bytes via the
+    /// carry-over), otherwise the local count. Reading only the shared
+    /// counter avoids double-counting, since `add_downloaded` feeds both.
+    pub fn session_downloaded(&self) -> u64 {
+        match &self.shared_downloaded {
+            Some(shared) => shared.load(std::sync::atomic::Ordering::Relaxed),
+            None => self.total_downloaded,
+        }
+    }
+
+    /// Record `bytes` downloaded: into the local counter (reporting) and,
+    /// when sharing is enabled, into the shared session counter (quota).
+    pub(crate) fn add_downloaded(&mut self, bytes: u64) {
+        self.total_downloaded += bytes;
+        if let Some(shared) = &self.shared_downloaded {
+            shared.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     /// Get a reference to the cookie jar.
@@ -2935,4 +2978,59 @@ fn split_request_wire(wire: &[u8]) -> (&[u8], &[u8]) {
     let line_end = find(wire, b"\r\n").unwrap_or(0);
     let head_end = find(wire, b"\r\n\r\n").unwrap_or(wire.len());
     (&wire[line_end + 2..head_end + 2], &wire[(head_end + 4).min(wire.len())..])
+}
+
+#[cfg(test)]
+mod shared_downloaded_tests {
+    use super::Retriever;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    fn silent_retriever() -> Retriever {
+        let progress =
+            ut_progress::create_progress_display(ut_core::ProgressStyle::Silent, true);
+        Retriever::new(Arc::new(ut_core::Config::default()), progress)
+    }
+
+    /// 回归（审查高危#2）：并行 worker 必须共享会话级字节计数，
+    /// 否则 N 个 worker 各自对比 --quota，总量可达 N×quota。
+    #[test]
+    fn session_downloaded_aggregates_shared_counter() {
+        let shared = Arc::new(AtomicU64::new(0));
+        let mut r1 = silent_retriever();
+        let mut r2 = silent_retriever();
+        r1.set_shared_downloaded(shared.clone());
+        r2.set_shared_downloaded(shared.clone());
+
+        // 两个 worker 各下载 700/300 字节：会话总量必须反映两者之和。
+        r1.add_downloaded(700);
+        r2.add_downloaded(300);
+
+        assert_eq!(r1.session_downloaded(), 1000);
+        assert_eq!(r2.session_downloaded(), 1000);
+        // 本地计数仍按 worker 分开（供统计上报）。
+        assert_eq!(r1.total_downloaded(), 700);
+        assert_eq!(r2.total_downloaded(), 300);
+        assert_eq!(shared.load(Ordering::Relaxed), 1000);
+    }
+
+    #[test]
+    fn set_shared_downloaded_carries_over_prior_local_bytes() {
+        let shared = Arc::new(AtomicU64::new(0));
+        let mut r = silent_retriever();
+        r.add_downloaded(50);
+        // 共享计数建立时，先前已下载的字节并入会话总量，保持单调。
+        r.set_shared_downloaded(shared.clone());
+        assert_eq!(r.session_downloaded(), 50);
+        r.add_downloaded(10);
+        assert_eq!(r.session_downloaded(), 60);
+        assert_eq!(shared.load(Ordering::Relaxed), 60);
+    }
+
+    #[test]
+    fn without_sharing_session_equals_local() {
+        let mut r = silent_retriever();
+        r.add_downloaded(42);
+        assert_eq!(r.session_downloaded(), r.total_downloaded());
+    }
 }

@@ -233,7 +233,7 @@ impl RecursiveRetriever {
 
         while let Some(entry) = queue.pop() {
             if let Some(quota) = self.retriever.config().quota {
-                if self.retriever.total_downloaded() >= quota {
+                if self.retriever.session_downloaded() >= quota {
                     warn!("quota exceeded, stopping");
                     break;
                 }
@@ -512,6 +512,12 @@ impl RecursiveRetriever {
         // Build start_url for each worker to use as --no-parent reference
         let start_url_parsed = Arc::new(parsed);
 
+        // Review bug#2: one shared bytes counter so --quota is enforced
+        // against the SESSION total. Previously each worker compared its
+        // own `total_downloaded` against the quota, so N workers could
+        // collectively download N×quota.
+        let shared_bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
+
         // Use std::thread::scope for scoped threads (no 'static needed)
         // active_count tracks workers currently processing a URL. A worker
         // only exits when the queue is empty AND active_count == 0, preventing
@@ -531,6 +537,7 @@ impl RecursiveRetriever {
                 let start_url_parsed = start_url_parsed.clone();
                 let active_count = active_count.clone();
                 let shared_registry = shared_registry.clone();
+                let shared_bytes = shared_bytes.clone();
                 let robots_store = robots_store.clone();
                 let robots_parser = robots_parser.clone();
                 let stats_bytes_local = self.stats_bytes.clone();
@@ -557,6 +564,9 @@ impl RecursiveRetriever {
                         // every worker's downloads into the single registry
                         // used later for link conversion.
                         retriever.set_shared_registry(shared_registry.clone());
+                        // Review bug#2: enforce --quota against the
+                        // session-wide byte total, not this worker's count.
+                        retriever.set_shared_downloaded(shared_bytes.clone());
                         let html_extractor = HtmlExtractor;
                         let css_extractor = CssExtractor;
 
@@ -611,9 +621,9 @@ impl RecursiveRetriever {
 
                             let url_str = entry.url.clone();
 
-                            // Check quota
+                            // Check quota (session-wide total, review bug#2)
                             if let Some(quota) = config.quota {
-                                if retriever.total_downloaded() >= quota {
+                                if retriever.session_downloaded() >= quota {
                                     warn!("quota exceeded, stopping");
                                     break;
                                 }
