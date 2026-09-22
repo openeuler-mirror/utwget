@@ -1599,15 +1599,15 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) {
         .clone()
         .or(args.password.clone())
         .or_else(|| config.http.password.take().map(|p| p.as_str().to_string()))
-        .map(zeroize::Zeroizing::new);
+        .map(ut_core::types::Secret::new);
     config.http.password = http_password;
 
     // Handle --ask-password: prompt for password interactively
     if args.ask_password && config.http.password.is_none() {
         if let Some(ref user) = config.http.user {
-            config.http.password = prompt_password(&format!("Password for {}: ", user)).map(zeroize::Zeroizing::new);
+            config.http.password = prompt_password(&format!("Password for {}: ", user)).map(ut_core::types::Secret::new);
         } else {
-            config.http.password = prompt_password("Password: ").map(zeroize::Zeroizing::new);
+            config.http.password = prompt_password("Password: ").map(ut_core::types::Secret::new);
         }
     }
 
@@ -1622,7 +1622,7 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) {
                 Some(ref user) => format!("Password for {}: ", user),
                 None => "Password: ".to_string(),
             };
-            config.http.password = run_askpass(&program, &prompt).map(zeroize::Zeroizing::new);
+            config.http.password = run_askpass(&program, &prompt).map(ut_core::types::Secret::new);
         }
     }
 
@@ -1763,7 +1763,7 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) {
         .clone()
         .or(args.password.clone())
         .or_else(|| config.ftp.password.take().map(|p| p.as_str().to_string()))
-        .map(zeroize::Zeroizing::new);
+        .map(ut_core::types::Secret::new);
     config.ftp.password = ftp_password;
 
     if args.no_passive_ftp {
@@ -2021,7 +2021,7 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) {
         config.proxy.proxy_user = args.proxy_user.clone();
     }
     if args.proxy_password.is_some() {
-        config.proxy.proxy_password = args.proxy_password.clone().map(zeroize::Zeroizing::new);
+        config.proxy.proxy_password = args.proxy_password.clone().map(ut_core::types::Secret::new);
     }
 
     // Read the no_proxy environment variable (comma-separated list of hosts

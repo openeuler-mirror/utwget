@@ -1981,7 +1981,7 @@ impl Retriever {
                 .config
                 .proxy
                 .proxy_password
-                .as_deref()
+                .as_ref()
                 .map(|p| p.as_str())
                 .or(proxy.password.as_ref().map(|s| s.as_str()));
             debug!("connecting via proxy {}:{}", proxy_host, proxy_port);

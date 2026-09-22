@@ -267,6 +267,41 @@ pub struct Credentials {
     pub password: zeroize::Zeroizing<String>,
 }
 
+/// A password string with a REDACTED `Debug` (review bug#9).
+///
+/// `zeroize::Zeroizing<String>` wipes its buffer on drop but derives a
+/// *transparent* `Debug`, so `format!("{config:?}")` printed plaintext
+/// `--http-password` / `--ftp-password` / `--proxy-password` values. `Secret`
+/// keeps the zeroize-on-drop behaviour and the `as_str()` accessor while
+/// masking `Debug`. Serde stays transparent for config deserialization, and
+/// the config password fields are additionally `#[serde(skip_serializing)]`
+/// so plaintext never leaves the process through serialization either.
+#[derive(Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct Secret(zeroize::Zeroizing<String>);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("\"<redacted>\"")
+    }
+}
+
+impl Secret {
+    /// Wrap a plaintext password.
+    pub fn new(password: impl Into<String>) -> Self {
+        Secret(zeroize::Zeroizing::new(password.into()))
+    }
+
+    /// View the password as `&str` (for building auth headers).
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+
+    /// Whether the password is empty.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 impl std::fmt::Debug for Credentials {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Credentials")

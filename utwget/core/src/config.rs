@@ -309,8 +309,10 @@ pub struct HttpConfig {
     /// HTTP authentication username (--http-user)
     pub user: Option<String>,
     /// HTTP authentication password (--http-password). Zeroized on drop
-    /// (arch L1) — the config struct is cloned freely.
-    pub password: Option<zeroize::Zeroizing<String>>,
+    /// (arch L1) — the config struct is cloned freely. Debug is redacted
+    /// and serialization skipped (review bug#9).
+    #[serde(skip_serializing)]
+    pub password: Option<crate::types::Secret>,
     /// Additional HTTP headers to send (--header)
     pub headers: Vec<String>,
     /// Use persistent HTTP connections (--keep-alive)
@@ -383,8 +385,10 @@ pub struct FtpConfig {
     /// FTP authentication username (--ftp-user)
     pub user: Option<String>,
     /// FTP authentication password (--ftp-password). Zeroized on drop
-    /// (arch L1).
-    pub password: Option<zeroize::Zeroizing<String>>,
+    /// (arch L1). Debug is redacted and serialization skipped (review
+    /// bug#9).
+    #[serde(skip_serializing)]
+    pub password: Option<crate::types::Secret>,
     /// Use passive FTP mode (--passive-ftp)
     pub passive: bool,
     /// Enable globbing for FTP URLs (--glob)
@@ -703,8 +707,10 @@ pub struct ProxyConfig {
     pub no_proxy: Vec<String>,
     /// Proxy authentication username (--proxy-user)
     pub proxy_user: Option<String>,
-    /// Proxy authentication password (--proxy-password)
-    pub proxy_password: Option<zeroize::Zeroizing<String>>,
+    /// Proxy authentication password (--proxy-password). Debug is redacted
+    /// and serialization skipped (review bug#9).
+    #[serde(skip_serializing)]
+    pub proxy_password: Option<crate::types::Secret>,
 }
 
 impl Default for ProxyConfig {
