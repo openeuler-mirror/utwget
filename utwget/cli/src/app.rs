@@ -1077,109 +1077,6 @@ impl App {
         Ok(ExitStatus::Success)
     }
 
-    /// Build the CLI option list a Metalink mirror-download subprocess
-/// inherits from the parent invocation.
-///
-/// GNU wget downloads Metalink mirrors in-process with the active options
-/// (metalink.c); utwget spawns itself, so the security-relevant /
-/// transport-relevant settings must be forwarded explicitly or they
-/// silently do not apply to mirror fetches.
-#[cfg(feature = "metalink")]
-fn inherit_metalink_options(config: &ut_core::Config) -> Vec<String> {
-    let mut args: Vec<String> = Vec::new();
-    macro_rules! push {
-        ($flag:expr, $value:expr) => {
-            args.push(format!("{}={}", $flag, $value));
-        };
-    }
-
-    // TLS policy (mirror URLs are typically HTTPS).
-    if config.tls.check_certificate == ut_core::types::CheckCertMode::Off {
-        args.push("--no-check-certificate".into());
-    }
-    if let Some(ref p) = config.tls.ca_cert {
-        push!("--ca-certificate", &p.display().to_string());
-    }
-    if let Some(ref p) = config.tls.ca_directory {
-        push!("--ca-directory", &p.display().to_string());
-    }
-    if let Some(ref p) = config.tls.cert_file {
-        push!("--certificate", &p.display().to_string());
-    }
-    if let Some(ref p) = config.tls.private_key {
-        push!("--private-key", &p.display().to_string());
-    }
-    if let Some(ref p) = config.tls.crl_file {
-        push!("--crl-file", &p.display().to_string());
-    }
-    if let Some(ref p) = config.tls.pinned_pubkey {
-        push!("--pinnedpubkey", p);
-    }
-
-    // Credentials & auth.
-    if let Some(ref u) = config.http.user {
-        push!("--http-user", u);
-    }
-    if let Some(ref p) = config.http.password {
-        push!("--http-password", p.as_str());
-    }
-    if let Some(ref u) = config.ftp.user {
-        push!("--ftp-user", u);
-    }
-    if let Some(ref p) = config.ftp.password {
-        push!("--ftp-password", p.as_str());
-    }
-    if config.auth_without_challenge {
-        args.push("--auth-no-challenge".into());
-    }
-
-    // Timeouts / rate / retries / redirects.
-    if let Some(t) = config.timeout {
-        push!("--timeout", &format!("{}", t.as_secs().max(1)));
-    }
-    if let Some(t) = config.connect_timeout {
-        push!("--connect-timeout", &format!("{}", t.as_secs().max(1)));
-    }
-    if let Some(t) = config.read_timeout {
-        push!("--read-timeout", &format!("{}", t.as_secs().max(1)));
-    }
-    if let Some(t) = config.dns_timeout {
-        push!("--dns-timeout", &format!("{}", t.as_secs().max(1)));
-    }
-    if let Some(rate) = config.limit_rate {
-        push!("--limit-rate", &format!("{}", rate));
-    }
-    args.push("--tries".into());
-    args.push(format!("{}", config.tries.max(1)));
-    push!("--max-redirect", &format!("{}", config.max_redirect));
-
-    // User agent + custom headers.
-    if let Some(ref ua) = config.http.user_agent {
-        push!("--user-agent", ua);
-    }
-    for h in &config.http.headers {
-        push!("--header", h);
-    }
-
-    // Proxy configuration (env is inherited, but wgetrc-loaded values
-    // live only in the config).
-    if !config.proxy.use_proxy {
-        args.push("--no-proxy".into());
-    } else {
-        if let Some(ref p) = config.proxy.http_proxy {
-            push!("--http-proxy", p);
-        }
-        if let Some(ref p) = config.proxy.https_proxy {
-            push!("--https-proxy", p);
-        }
-        if let Some(ref p) = config.proxy.ftp_proxy {
-            push!("--ftp-proxy", p);
-        }
-    }
-
-    args
-}
-
 /// Parse and process a local Metalink file.
     ///
     /// Opens the file at `metalink_path`, parses its Metalink XML content,
@@ -1208,8 +1105,6 @@ fn inherit_metalink_options(config: &ut_core::Config) -> Vec<String> {
 
         // Snapshot the config for the download closure (which is `move`
         // and needs an owned copy).
-        let parent_config = self.config.clone();
-
         let file = fs::File::open(metalink_path)
             .map_err(|e| WgetError::MetalinkParse(format!("cannot open metalink file: {}", e)))?;
         let reader = std::io::BufReader::new(file);
@@ -1221,45 +1116,48 @@ fn inherit_metalink_options(config: &ut_core::Config) -> Vec<String> {
             eprintln!("Found {} file(s) in Metalink", metalink_files.len());
         }
 
-        // Create a download function that downloads via utwget's own retriever.
-        // We spawn a subprocess of ourselves with -O to download each mirror URL.
+        // Review bug#10: IN-PROCESS mirror downloads (GNU wget metalink.c
+        // downloads mirrors in-process). The previous closure spawned
+        // `utwget -O <path> <url>` as a SUBPROCESS:
+        //   - options had to be re-serialized to CLI flags
+        //     (inherit_metalink_options — a table that already drifted and
+        //     never forwarded WARC/cookies);
+        //   - the cookie jar / HSTS store / DNS cache were lost across the
+        //     process boundary;
+        //   - stderr was swallowed by .output() (progress invisible);
+        //   - every spawn re-parsed CLI + wgetrc.
+        // We now build a Retriever per mirror from the FULL parent config
+        // (output_document overridden to the mirror's target path, exactly
+        // like `-O`) and adopt the parent's session context, so cookies
+        // received from one mirror are visible to the rest and persisted
+        // by App::save_state() at exit.
+        let parent_config = self.config.clone();
+        let session = self.retriever.session_context();
+
         let download_fn = move |url: &str, path: &std::path::Path| -> Result<(), MetalinkError> {
             eprintln!("{}", crate::i18n::translate_with_args("utwget.downloading_to", &[
                 ("url", url.to_string()),
                 ("path", path.display().to_string()),
             ]));
 
-            // Use a subprocess of ourselves to download: utwget -O <path> <url>
-            // This avoids complex Retriever state management in a closure.
-            let self_exe = std::env::current_exe()
-                .map_err(|e| MetalinkError::Download(format!("cannot find self executable: {}", e)))?;
+            let mut cfg = (*parent_config).clone();
+            // Force the output path (mirror downloads go to a caller-managed
+            // temp file before checksum verification + atomic rename).
+            cfg.output_document = Some(path.to_path_buf());
 
-            // Mirror downloads inherit the security/auth/transport options
-            // of the parent invocation (GNU wget downloads mirrors
-            // in-process with the active options; metalink.c). Without
-            // this, --no-check-certificate, credentials, proxies and
-            // timeouts silently did not apply to mirror fetches.
-            let mut args: Vec<String> = vec!["-O".into(), path.display().to_string(), "--no-verbose".into()];
-            args.extend(Self::inherit_metalink_options(&parent_config));
-            // End-of-options separator: the URL is server-controlled (it
-            // comes from a metalink document), so a URL starting with `-`
-            // (e.g. `--use-askpass=/tmp/evil`) must be parsed as a positional
-            // URL, never as an option of the child process.
-            args.push("--".into());
+            let progress = ut_progress::create_progress_display(ut_core::ProgressStyle::Silent, true);
+            let mut retriever = ut_retriever::Retriever::new(std::sync::Arc::new(cfg), progress);
+            retriever.adopt_session_context(session.clone());
 
-            let output = std::process::Command::new(&self_exe)
-                .args(&args)
-                .arg(url)
-                .output()
-                .map_err(|e| MetalinkError::Download(format!("failed to spawn download subprocess: {}", e)))?;
-
-            if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                return Err(MetalinkError::Download(format!(
-                    "download of {} failed: {}", url, stderr.trim()
-                )));
+            match retriever.retrieve_with_retry(url) {
+                Ok(ut_retriever::RetrieveOutcome::Success(_)) => Ok(()),
+                Ok(other) => Err(MetalinkError::Download(format!(
+                    "download of {} did not produce a file: {:?}", url, other
+                ))),
+                Err(e) => Err(MetalinkError::Download(format!(
+                    "download of {} failed: {}", url, e
+                ))),
             }
-            Ok(())
         };
 
         let mut downloader = MetalinkDownloader::new(download_fn);
