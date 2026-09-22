@@ -399,8 +399,13 @@ pub fn cli_main() -> ExitCode {
         }
     }
 
-    // Then apply command-line arguments (they override wgetrc)
-    crate::app::apply_args(&mut config, &args);
+    // Then apply command-line arguments (they override wgetrc).
+    // 审查 §3.3：非法取值由 apply_args 返回 Err，在此统一打印并
+    // exit(2)——库层不再散布 std::process::exit（跳过 Drop、不可测试）。
+    if let Err(e) = crate::app::apply_args(&mut config, &args) {
+        safe_eprintln!("utwget: {}", e);
+        return ExitCode::from(2); // PARSE_ERROR
+    }
     if let Err(e) = crate::app::validate_regex_type(&config) {
         safe_eprintln!("{}", e);
         return ExitCode::from(2); // PARSE_ERROR
