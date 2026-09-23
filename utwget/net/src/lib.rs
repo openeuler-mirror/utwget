@@ -13,6 +13,9 @@ pub mod tcp;
 pub mod tls;
 pub mod transport;
 
+/// 共享 socket 存活探测（MSG_PEEK|MSG_DONTWAIT）。
+pub use transport::probe_socket_alive as transport_probe;
+
 pub use tls::{TlsConfig, TlsConnector};
 pub use transport::{Interest, Transport, TcpTransport};
 

@@ -853,37 +853,12 @@ impl Transport for TlsTransport {
         if !self.alive || self.conn.is_none() || self.stream.is_none() {
             return false;
         }
-        // Probe the underlying TCP socket: a non-blocking MSG_PEEK recv
-        // returns 0 if the remote closed (EOF) or an error (ECONNRESET)
-        // if the connection was reset. Either way the connection is dead.
-        // If there is pending data (n > 0), the connection is alive.
-        // EAGAIN/EWOULDBLOCK means no data but connection is still open.
+        // Probe the underlying TCP socket via the shared helper
+        // （审查 §4.2：三处 MSG_PEEK 探测收敛于 probe_socket_alive）。
         use std::os::unix::io::AsRawFd;
-        // Safe: we checked stream.is_none() above and returned false,
-        // so stream is guaranteed to be Some here.
-        let stream = match self.stream.as_ref() {
-            Some(s) => s,
-            None => return false,
-        };
-        let fd = stream.as_raw_fd();
-        unsafe {
-            let mut buf = [0u8; 1];
-            let n = libc::recv(fd, buf.as_mut_ptr() as *mut libc::c_void, 1, libc::MSG_PEEK | libc::MSG_DONTWAIT);
-            if n == 0 {
-                // Remote closed
-                return false;
-            }
-            if n < 0 {
-                let errno = *libc::__errno_location();
-                // EAGAIN or EWOULDBLOCK: connection still open, no data
-                if errno == libc::EAGAIN || errno == libc::EWOULDBLOCK {
-                    return true;
-                }
-                // Any other error: connection is dead
-                return false;
-            }
-            // n > 0: there's pending data, connection is alive
-            true
+        match self.stream.as_ref() {
+            Some(s) => crate::transport::probe_socket_alive(s.as_raw_fd()),
+            None => false,
         }
     }
 }

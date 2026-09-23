@@ -32,19 +32,21 @@ impl PooledConnection {
             // 闭返回 0、连接被重置返回错，都判死；EAGAIN/EWOULDBLOCK
             // 表示无数据但连接存活。
             PooledConnection::Tcp(stream) => {
-                // peek 是 TcpStream 的固有方法，无需 trait 导入
-                let mut probe = [0u8; 1];
-                match stream.peek(&mut probe) {
-                    Ok(0) => false,                          // 对端关闭（EOF）
-                    Ok(_) => true,                           // 有待读数据，连接存活
-                    Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => false,
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => true, // 无数据但存活
-                    Err(_) => false,                         // 其他 I/O 错误视为死亡
-                }
+                // 审查 §4.2：三处 MSG_PEEK 探测收敛于 net 层
+                // probe_socket_alive（MSG_DONTWAIT 无副作用）。此前
+                // stream.peek() 在阻塞 socket 上会真阻塞——空闲存活
+                // 连接让池探测挂死（WouldBlock 分支永不触发）。
+                use std::os::unix::io::AsRawFd;
+                tls_pool_probe(stream.as_raw_fd())
             }
             PooledConnection::Tls(transport) => transport.is_alive(),
         }
     }
+}
+
+/// 桥接到 net 层的共享存活探测（保持池内私有类型封装）。
+fn tls_pool_probe(fd: std::os::unix::io::RawFd) -> bool {
+    ut_net::transport_probe(fd)
 }
 
 /// A connection entry with metadata.
