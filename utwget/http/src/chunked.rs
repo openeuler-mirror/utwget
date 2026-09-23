@@ -74,6 +74,9 @@ enum ChunkState {
 /// let mut output = Vec::new();
 /// reader.read_to_end(&mut output).unwrap();
 /// ```
+/// trailer 行数上限（时间型 DoS 防护，审查 §4.3）。
+const MAX_TRAILER_LINES: u32 = 64;
+
 pub struct ChunkedReader<'a, T> {
     /// The underlying transport reader.
     transport: &'a mut T,
@@ -81,6 +84,8 @@ pub struct ChunkedReader<'a, T> {
     buffer: Vec<u8>,
     /// Current state of the chunk parser.
     state: ChunkState,
+    /// 已消费的 trailer 行数（DoS 上限，审查 §4.3）。
+    trailer_count: u32,
 }
 
 impl<'a, T: Read> ChunkedReader<'a, T> {
@@ -98,6 +103,7 @@ impl<'a, T: Read> ChunkedReader<'a, T> {
             transport,
             buffer: Vec::new(),
             state: ChunkState::ReadSize,
+            trailer_count: 0,
         }
     }
 
@@ -317,6 +323,16 @@ impl<'a, T: Read> ChunkedReader<'a, T> {
                     if line.is_empty() {
                         self.state = ChunkState::Done;
                         return Ok(None);
+                    }
+                    // 审查 §4.3 低危：trailer 行数此前无上限（单行有
+                    // 8KB 上限、条数无限）——恶意服务器可无限滴灌
+                    // trailer 行形成时间型 DoS。
+                    self.trailer_count += 1;
+                    if self.trailer_count > MAX_TRAILER_LINES {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "too many trailer lines",
+                        ));
                     }
                 }
                 ChunkState::Done => {

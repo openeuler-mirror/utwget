@@ -136,7 +136,20 @@ pub const STRICT_TRANSPORT_SECURITY: &str = "Strict-Transport-Security";
 pub fn parse_header_line(line: &str) -> Option<(String, String)> {
     let line = line.trim_end_matches(['\r', '\n']);
     let colon_idx = line.find(':')?;
-    let key = line[..colon_idx].trim().to_string();
+    let key_raw = &line[..colon_idx];
+    // RFC 9112 §5.1：field-name 是 token（无分隔符、无空格）。
+    // 审查 §4.3 低危：此前不校验——"Foo Bar: v"（冒号前空格）与
+    // 含分隔符的 name 被接受，走私混淆面 + 静默丢数据。
+    if key_raw.is_empty()
+        || key_raw.ends_with(' ')
+        || key_raw.ends_with('\t')
+        || !key_raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+    {
+        return None;
+    }
+    let key = key_raw.to_string();
     let value = line[colon_idx + 1..].trim().to_string();
     Some((key, value))
 }
