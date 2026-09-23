@@ -469,6 +469,12 @@ impl App {
                     loop {
                         // SIGHUP/SIGUSR1 → reopen the `-o` log file.
                         crate::entry::reopen_log_on_sighup();
+                        // 审查 §4.9-M1：SIGINT/SIGTERM 优雅停机此前只覆盖
+                        // 单发循环——并发 worker 收到 Ctrl-C 后继续跑完
+                        // 整个队列。每次取 URL 前检查停机标志。
+                        if crate::signal::should_stop() {
+                            break;
+                        }
                         // Pull the next URL; the lock is never held during the
                         // download itself, so a panicking worker cannot poison
                         // the queue for its peers.
@@ -603,6 +609,14 @@ impl App {
         let mut overall_status = ExitStatus::Success;
 
         for start_url in urls {
+            // 审查 §4.9-M1：递归路径同样响应 SIGINT/SIGTERM——每个起始
+            // URL 之间检查停机标志。
+            if crate::signal::should_stop() {
+                if self.config.verbose >= 1 {
+                    eprintln!("{}", crate::i18n::translate("utwget.signal_interrupted"));
+                }
+                break;
+            }
             let parsed = match ParsedUrl::parse(start_url) {
                 Ok(p) => p,
                 Err(e) => {
@@ -641,12 +655,8 @@ impl App {
             }
         }
 
-        // 架构 #7：汇总递归下载统计
-        let (rb, rf) = recursive_retriever.stats();
-        self.recursive_bytes += rb;
-        self.recursive_files += rf;
-
-        // 架构 #7：汇总递归下载统计
+        // 架构 #7：汇总递归下载统计（审查 §4.9：此处曾有重复块——
+        // stats 被累加两次，summary 字节/文件数双倍上报）
         let (rb, rf) = recursive_retriever.stats();
         self.recursive_bytes += rb;
         self.recursive_files += rf;

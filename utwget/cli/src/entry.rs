@@ -336,6 +336,9 @@ pub fn cli_main() -> ExitCode {
         display_filter,
     };
     let _ = log::set_boxed_logger(Box::new(logger));
+    // 审查 §4.9-L6：log crate 封顶 Info 且 --debug 不接线——log::debug!
+    // 永久不可见。参数解析后按 --debug 提级（此处先保守 Info，parse
+    // 完成后更新）。
     log::set_max_level(log::LevelFilter::Info);
 
     let args = match Args::try_parse_from(&rearranged) {
@@ -345,6 +348,12 @@ pub fn cli_main() -> ExitCode {
             return ExitCode::from(2); // PARSE_ERROR
         }
     };
+
+    // --debug 接线（审查 §4.9-L6）：打开 log::debug! 通道，
+    // 诊断输出体系（eprintln/log/WARC tee）至少在 log 侧贯通。
+    if args.debug {
+        log::set_max_level(log::LevelFilter::Debug);
+    }
 
     if args.version {
         // 架构 #9（功能实测）：--version 布局对齐 GNU wget——
@@ -434,11 +443,21 @@ pub fn cli_main() -> ExitCode {
     // Redirect diagnostic output to -o/-a log file as early as possible so
     // every subsequent message (including those from apply_args/askpass) goes
     // to the log. CLI flags override wgetrc values, matching GNU wget.
+    // 审查 §4.6-M3：append 与否由**最终选定**的来源判定——此前
+    // `args.append_output || config.append_output` 任一存在即追加，
+    // `-o new.log` + wgetrc append_output 会把 new.log 以 O_APPEND 打开
+    // 而非 O_TRUNC，违反 -o 截断语义。
     let log_target = args.output_file.clone()
         .or(args.append_output.clone())
         .or(config.output_file.clone())
         .or(config.append_output.clone());
-    let log_append = args.append_output.is_some() || config.append_output.is_some();
+    let log_append = if args.output_file.is_some() || config.output_file.is_some() {
+        // 显式 -o（或 wgetrc output_file）命中 → 截断
+        false
+    } else {
+        // 仅 -a / append_output → 追加
+        args.append_output.is_some() || config.append_output.is_some()
+    };
     if let Some(ref target) = log_target {
         if let Err(e) = redirect_log_output(target, log_append) {
             safe_eprintln!("utwget: {}", e);
@@ -461,6 +480,10 @@ pub fn cli_main() -> ExitCode {
         if args.urls.is_empty()
             && config.input_filename.is_none()
             && args.input_file.is_none()
+            // 审查 §4.9-M17：--input-metalink 单独运行此前误报「缺少
+            // URL」——app 层明确允许 metalink-only 运行（GNU wget
+            // main.c 同样在 input_metalink 设置时跳过 URL 检查）。
+            && config.metalink.input_file.is_none()
         {
             safe_eprintln!("utwget: 缺少 URL");
             return ExitCode::from(1);
