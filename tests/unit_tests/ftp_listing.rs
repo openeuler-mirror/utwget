@@ -635,3 +635,23 @@ fn vms_parser_rejects_non_entry_lines() {
     );
     assert!(entries.is_empty(), "banner lines must not become entries");
 }
+
+// ============================================================================
+// 特殊权限位（setuid/setgid/sticky，审查 §4.4 低危）
+// ============================================================================
+
+#[test]
+fn permission_string_preserves_special_bits() {
+    use ut_ftp::listing::parse_permission_string;
+    // -rwsr-Sr-t：setuid(4000，小写 s=位+exec) + setgid(2000，大写 S=
+    // 位在但 exec 缺失) + sticky(1000)。大写 S/T 语义是「位在、exec 无」，
+    // 位本身仍置位。
+    let mode = parse_permission_string("-rwsr-Sr-t").expect("parse");
+    assert!(mode & 0o4000 != 0, "setuid bit lost");
+    assert!(mode & 0o2000 != 0, "capital S still means the setgid bit is set");
+    assert!(mode & 0o1000 != 0, "sticky bit lost");
+    assert_eq!(mode & 0o111 & 0o040 >> 3, 0, "group exec must be ABSENT for capital S");
+    // -rwsrwsrwt：全开
+    let all = parse_permission_string("-rwsrwsrwt").expect("parse");
+    assert_eq!(all & 0o7777, 0o7777 & 0o777 | 0o4000 | 0o2000 | 0o1000);
+}
