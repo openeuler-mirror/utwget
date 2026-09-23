@@ -131,6 +131,9 @@ pub struct RecursiveRetriever {
     /// The parsed start URL, used as the --no-parent reference point.
     /// `None` before `retrieve_tree` is first called.
     start_url: Option<ParsedUrl>,
+    /// Spider 结果回调（审查 §4.6-M14）。由 [`Spider::spider`] 安装，
+    /// worker 循环每次检索后回报 outcome。
+    spider_callback: Option<SpiderOutcomeCallback>,
 }
 
 impl RecursiveRetriever {
@@ -153,7 +156,13 @@ impl RecursiveRetriever {
             stats_bytes: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             stats_files: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             start_url: None,
+            spider_callback: None,
         }
+    }
+
+    /// Install/clear the spider outcome callback（审查 §4.6-M14）。
+    pub fn set_spider_callback(&mut self, cb: Option<SpiderOutcomeCallback>) {
+        self.spider_callback = cb;
     }
 
     /// Recursive download of an entire URL tree — the SERIAL entry point.
@@ -304,6 +313,7 @@ impl RecursiveRetriever {
                 &shared,
                 self.stats_bytes.clone(),
                 self.stats_files.clone(),
+                None,
             );
         } else {
             // Review bug#4: all workers adopt the parent retriever's session
@@ -372,6 +382,7 @@ impl RecursiveRetriever {
                                 &shared,
                                 stats_bytes_local,
                                 stats_files_local,
+                                None,
                             );
                         })
                         .map_err(|e| {
@@ -925,6 +936,27 @@ fn enqueue_child(
 // ─────────────────────────────────────────────────────────────────
 
 /// Worker 循环的全部共享状态（串行内联与并行线程共用同一结构）。
+/// Spider 结果回调（审查 §4.6-M14）：Spider::spider() 此前只跑
+/// retrieve_tree 后克隆空统计——record_* 全工程无调用点，
+/// broken-link 报告名存实亡。现在 worker 循环把 outcome 回报给回调。
+pub type SpiderOutcomeCallback = Box<dyn FnMut(&str, &OutcomeSnapshot) + Send + 'static>;
+
+/// 单次检索结果的快照（给 spider 回调，不引入完整类型依赖）。
+#[derive(Debug, Clone)]
+pub struct OutcomeSnapshot {
+    pub url: String,
+    pub outcome: OutcomeKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum OutcomeKind {
+    Success,
+    NotModified,
+    Redirected(String),
+    SpiderOnly,
+    Error(String),
+}
+
 struct WorkerShared {
     /// 共享 URL 队列（blacklist 去重 + 深度限制）。
     queue: Arc<Mutex<UrlQueue>>,
@@ -963,6 +995,7 @@ fn run_worker_loop(
     shared: &WorkerShared,
     stats_bytes: Arc<AtomicU64>,
     stats_files: Arc<AtomicU64>,
+    mut spider_cb: Option<&mut SpiderOutcomeCallback>,
 ) {
     loop {
         // Pop next URL from shared queue. The
@@ -1099,9 +1132,18 @@ fn run_worker_loop(
         // 完全合一：此 match 是串行/并行唯一的 outcome 处理（spider
         // 模式不下钻 = 原串行语义；304 计入 any_downloaded = 两路
         // 统一后的 wget 语义）。
+        let report = |cb: &mut Option<&mut SpiderOutcomeCallback>, snap: OutcomeSnapshot| {
+            if let Some(cb) = cb.as_deref_mut() {
+                cb(&snap.url, &snap);
+            }
+        };
         match retriever.retrieve_new_chain_with_retry(&url_str) {
             Ok(RetrieveOutcome::Success(body_result)) => {
                 shared.any_downloaded.store(true, Ordering::Relaxed);
+                report(
+                    &mut spider_cb,
+                    OutcomeSnapshot { url: url_str.clone(), outcome: OutcomeKind::Success },
+                );
                 // 架构 #7：累加下载统计
                 stats_bytes.fetch_add(body_result.bytes_read, std::sync::atomic::Ordering::Relaxed);
                 stats_files.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1123,6 +1165,10 @@ fn run_worker_loop(
                 // §3.2-L27/R5：304 计入 any_downloaded（wget
                 // `-N --mirror` 全 304 → exit 0），并从本地副本下钻。
                 shared.any_downloaded.store(true, Ordering::Relaxed);
+                report(
+                    &mut spider_cb,
+                    OutcomeSnapshot { url: url_str.clone(), outcome: OutcomeKind::NotModified },
+                );
                 let local = retriever
                     .download_registry()
                     .get_local(&url_str)
@@ -1168,10 +1214,22 @@ fn run_worker_loop(
                     shared.error_flag.store(true, Ordering::Relaxed);
                 }
             }
-            Ok(RetrieveOutcome::SpiderOnly) => {}
+            Ok(RetrieveOutcome::SpiderOnly) => {
+                report(
+                    &mut spider_cb,
+                    OutcomeSnapshot { url: url_str.clone(), outcome: OutcomeKind::SpiderOnly },
+                );
+            }
             Err(e) => {
                 warn!("error retrieving {}: {}", url_str, e);
                 shared.error_flag.store(true, Ordering::Relaxed);
+                report(
+                    &mut spider_cb,
+                    OutcomeSnapshot {
+                        url: url_str.clone(),
+                        outcome: OutcomeKind::Error(e.to_string()),
+                    },
+                );
             }
         }
 
