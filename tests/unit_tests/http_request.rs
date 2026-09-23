@@ -59,7 +59,7 @@ fn test_http_request_new_get() {
     );
 
     assert_eq!(req.method, HttpMethod::Get);
-    assert_eq!(req.path, "/path");;
+    assert_eq!(req.path, "/path");
     assert_eq!(req.version, HttpVersion::Http11);
     assert!(req.headers.is_empty());
     assert!(req.body.is_none());
@@ -73,7 +73,7 @@ fn test_http_request_new_post() {
     );
 
     assert_eq!(req.method, HttpMethod::Post);
-    assert_eq!(req.path, "/api/users");;
+    assert_eq!(req.path, "/api/users");
 }
 
 #[test]
@@ -98,10 +98,11 @@ fn test_http_request_new_with_query() {
 
 #[test]
 fn test_http_request_new_with_port() {
-    let req = HttpRequest::new(
+    // 审查：HttpRequest.host 字段删除后本测试仅验证构造不 panic。
+    let _req = HttpRequest::new(
         HttpMethod::Get,
         "/".to_string(),
-    );;
+    );
 }
 
 // =============================================================================
