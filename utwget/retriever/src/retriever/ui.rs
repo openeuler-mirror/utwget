@@ -271,13 +271,15 @@ impl Retriever {
             }
         }
 
-        // Preserve permissions if enabled
+        // Preserve permissions if enabled（审查 §4.6-M16）：HTTP 响应
+        // 没有权限元数据，此前无条件 set_permissions(0644)——umask 077
+        // 建出的 0600 文件被静默放宽，且 wget 该选项只对 FTP 生效。
+        // HTTP 路径跳过 apply_permissions。
         if self.config.preserve_permissions {
-            // For HTTP, we don't have direct permission info, use default
-            let perms = crate::xattr::RemotePermissions::default();
-            if let Err(e) = crate::xattr::apply_permissions(&final_output_path, &perms) {
-                log::warn!("failed to set permissions on {}: {}", final_output_path.display(), e);
-            }
+            log::debug!(
+                "HTTP responses carry no permission metadata; skipping apply_permissions for {}",
+                final_output_path.display()
+            );
         }
 
         // Delete file after download if --delete-after is set
