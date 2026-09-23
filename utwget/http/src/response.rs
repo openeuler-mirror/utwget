@@ -532,9 +532,22 @@ impl From<Vec<(String, String)>> for HeaderMap {
 /// ```
 pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
     let mut lines = data.split(|b| *b == b'\n');
-    let status_line = std::str::from_utf8(lines.next()?).ok()?;
+    // 审查 §4.3：状态行宽容度与头部对齐——(a) lossy UTF-8（此前状态行
+    // 任何一个非 UTF-8 字节让整个响应解析失败，而头部却是 lossy）；
+    // (b) 跳过前导空行（RFC 9110 §2.2 允许、wget 容忍）；(c) 前导
+    // 空白容忍（parse_status_line 已处理行内空白）。
+    let status_line = loop {
+        let raw = lines.next()?;
+        let line = String::from_utf8_lossy(raw.strip_suffix(b"\r").unwrap_or(raw));
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue; // 前导空行：跳过
+        }
+        // 保留原行内容（前导 SP 的容忍交给 parse_status_line）。
+        break line.trim_start().to_string();
+    };
 
-    let (version, status_code, reason) = headers::parse_status_line(status_line)?;
+    let (version, status_code, reason) = headers::parse_status_line(&status_line)?;
     // 架构 SS-7：reason phrase 是服务器可控字符串，会流入 --debug、
     // --server-response、错误消息与进度条等多个终端输出点（对比
     // curl CVE-2017-7407）。在解析层统一过滤 C0/C1 控制字符（含

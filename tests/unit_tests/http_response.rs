@@ -684,3 +684,23 @@ fn test_duplicate_content_length_first_value_wins() {
     let resp = parse_response_head(raw).unwrap();
     assert_eq!(resp.content_length(), Some(5));
 }
+
+// ============================================================================
+// 状态行宽容度对称化（审查 §4.3）
+// ============================================================================
+
+#[test]
+fn status_line_non_utf8_reason_is_lossy_not_fatal() {
+    // Latin-1 reason phrase：状态行 lossy 解析（与头部一致），响应不失败。
+    let raw = b"HTTP/1.1 200 Caf\xe9\r\nContent-Length: 0\r\n\r\n";
+    let resp = ut_http::response::parse_response_head(raw).expect("lossy status line");
+    assert_eq!(resp.status_code, 200);
+}
+
+#[test]
+fn status_line_leading_empty_lines_are_skipped() {
+    // RFC 9110 §2.2 允许状态行前有空白行（wget 容忍）。
+    let raw = b"\r\n\r\nHTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
+    let resp = ut_http::response::parse_response_head(raw).expect("leading CRLFs skipped");
+    assert_eq!(resp.status_code, 404);
+}
