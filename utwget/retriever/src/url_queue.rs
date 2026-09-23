@@ -125,7 +125,13 @@ impl UrlQueue {
     /// * `entry` - The queue entry to add.
     pub fn push(&mut self, entry: QueueEntry) {
         if let Some(md) = self.max_depth {
-            let requisite_overstep = entry.inline_requisite && entry.depth == md.saturating_add(1);
+            // 审查 §4.6-M9：wget（recur.c:390-414）在 depth==reclevel+1
+            // 的页面仍会**下载**其 inline 资源（frames 页 requisite），
+            // depth==reclevel+2 才不下钻——即 -p 的第二个 pseudo-level。
+            // 此前只放行 md+1，md+2 直接丢弃。inline 入队判定
+            //（dash_p_leaf）已在递归循环限制下钻，队列侧放宽到 md+2。
+            let requisite_overstep = entry.inline_requisite
+                && entry.depth <= md.saturating_add(2);
             if entry.depth > md && !requisite_overstep {
                 return;
             }
@@ -250,6 +256,25 @@ fn normalize(url: &str) -> String {
         if let Some(port_pos) = host_only.rfind(':') {
             let (h, p) = host_only.split_at(port_pos);
             if p[1..].chars().all(|c| c.is_ascii_digit()) {
+                // 审查 §4.6-L21：默认端口归一——http://x:80/ 与
+                // http://x/ 是同一资源，此前分叉导致重复下载与
+                // registry 键分叉（wget url.c 归一默认端口）。
+                let default_port = match &no_empty_query[..scheme_end] {
+                    "http" => Some(80),
+                    "https" => Some(443),
+                    _ => None,
+                };
+                if p[1..].parse::<u32>().ok() == default_port {
+                    let sep = &no_empty_query[scheme_end..scheme_end + 3];
+                    return format!(
+                        "{}{}{}{}{}",
+                        no_empty_query[..scheme_end].to_ascii_lowercase(),
+                        sep,
+                        userinfo,
+                        h.to_ascii_lowercase(),
+                        &no_empty_query[host_end..]
+                    );
+                }
                 // 修复：有端口分支此前丢掉 `&no_empty_query[host_end..]`
                 //（路径+query）——所有带端口号站点的 URL 被归一化成裸
                 // host，递归爬取的种子下载后子链接全部被 is_visited
@@ -279,6 +304,7 @@ fn normalize(url: &str) -> String {
 #[cfg(test)]
 mod normalize_tests {
     use super::*;
+
 
     /// 回归：有端口分支此前丢掉路径——带端口号站点的 URL 全部被归一
     /// 化成裸 host，递归爬取种子下载后子链接全部被 is_visited 误判
