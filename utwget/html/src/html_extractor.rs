@@ -132,11 +132,37 @@ fn url_attrs_for_tag(tag: &str) -> Vec<&'static str> {
 ///   into `ParsedUrl::parse`, which fails without a scheme — silently
 ///   dropping every site-root-relative stylesheet/link (report 8.4-1's
 ///   root cause).
+/// Test/public accessor for [`classify_link`]（§4.4 回归测试用）。
+#[doc(hidden)]
+pub fn classify_link_public(url: &str) -> LinkType {
+    classify_link(url)
+}
+
 fn classify_link(url: &str) -> LinkType {
-    if url.contains("://") || url.starts_with("//") {
+    // 审查 §4.4/§3.4-M11：scheme 判定不能用 contains("://")——相对 URL
+    // 的查询串含 "://"（如 redirect?u=http://x）被误判为 Absolute，
+    // base 合并被跳过后 ParsedUrl::parse 失败 → 链接被静默丢弃。
+    // 对齐 wget html-url.c url_has_scheme：前缀匹配 RFC 3986 §3.1
+    // scheme 语法。
+    if url_has_scheme(url) || url.starts_with("//") {
         LinkType::Absolute
     } else {
         LinkType::Relative
+    }
+}
+
+/// wget html-url.c url_has_scheme：URL 以 `scheme:` 开头即绝对
+///（scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )）。
+pub fn url_has_scheme(url: &str) -> bool {
+    match url.split_once(':') {
+        Some((scheme, _)) => {
+            !scheme.is_empty()
+                && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        }
+        None => false,
     }
 }
 
@@ -349,20 +375,46 @@ impl ContentExtractor for HtmlExtractor {
                                     // Continue to check srcset/style below
                                 } else {
                                     let link_type = classify_link(&url);
-                                    let inline = is_inline_tag(tag_str);
                                     // 架构 H-tag3：wget html-url.c
                                     // tag_handle_link 对 <link>：stylesheet →
                                     // link_expect_css=1，否则 link_expect_html=1
                                     //（rel=next/RSS 等 <link> 指向的 HTML 页
                                     // 此前不再被递归跟随）。icon 等非样式
                                     // 表的 <link> 同样按可含 HTML 处理。
-                                    let link_is_stylesheet = tag_str == "link"
-                                        && el.get_attribute("rel")
-                                            .map(|r| r.eq_ignore_ascii_case("stylesheet"))
-                                            .unwrap_or(false);
+                                    // 审查 §4.4（对照 html-url.c
+                                    // tag_handle_link，C 源 543-578）：
+                                    // (a) rel="alternate stylesheet" 也是
+                                    //     样式表（此前 eq 精确匹配漏掉）；
+                                    // (b) rel=icon/shortcut icon/manifest
+                                    //     是 inline 资源（-p 需下载），
+                                    //     此前被标 expect_html 当页面跟随。
+                                    let link_rel = if tag_str == "link" {
+                                        el.get_attribute("rel")
+                                            .map(|r| r.to_ascii_lowercase())
+                                    } else {
+                                        None
+                                    };
+                                    let link_is_stylesheet = link_rel
+                                        .as_deref()
+                                        .map(|r| {
+                                            r.split_whitespace().any(|tok| {
+                                                tok == "stylesheet" || tok == "alternate"
+                                            }) && r.contains("stylesheet")
+                                        })
+                                        .unwrap_or(false);
+                                    let link_is_inline_resource = link_rel
+                                        .as_deref()
+                                        .map(|r| {
+                                            r.split_whitespace().any(|tok| {
+                                                tok == "icon" || tok == "manifest"
+                                            }) || r.contains("shortcut icon")
+                                        })
+                                        .unwrap_or(false);
                                     let expect_html = matches!(tag_str,
                                         "a" | "area" | "iframe" | "frame" | "embed" | "layer" | "overlay")
-                                        || (tag_str == "link" && !link_is_stylesheet);
+                                        || (tag_str == "link" && !link_is_stylesheet && !link_is_inline_resource);
+                                    let inline = is_inline_tag(tag_str)
+                                        || link_is_inline_resource;
                                     // 架构 H-tag2：wget html-url.c tag_handle_form 对
                                     // form[action] 置 ignore_when_downloading=1——
                                     // 只转换不下载。

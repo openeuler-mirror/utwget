@@ -219,3 +219,52 @@ fn css_quoted_string_without_import_not_extracted() {
     let links = ex.extract_urls(&mut std::io::Cursor::new(css.to_vec()), "http://x/", &opts).unwrap();
     assert!(!links.iter().any(|l| l.url == "not-a-url"));
 }
+
+// ============================================================================
+// <link> rel 处理对齐 tag_handle_link + scheme 判定（审查 §4.4）
+// ============================================================================
+
+#[test]
+fn link_alternate_stylesheet_expect_css() {
+    use ut_html::html_extractor::HtmlExtractor;
+    use ut_html::types::ContentExtractor;
+
+    let html = b"<html><head><link rel=\"alternate stylesheet\" href=\"a.css\"></head></html>";
+    let mut cur = std::io::Cursor::new(&html[..]);
+    let got = HtmlExtractor.extract_urls(
+        &mut cur,
+        "http://x/page.html",
+        &ut_html::ExtractOptions::default(),
+    ).unwrap();
+    let a = got.iter().find(|l| l.url.ends_with("a.css")).expect("a.css extracted");
+    assert!(a.expect_css, "alternate stylesheet → expect_css");
+    assert!(!a.expect_html, "must not be followed as an HTML page");
+}
+
+#[test]
+fn link_icon_is_inline_resource() {
+    use ut_html::html_extractor::HtmlExtractor;
+    use ut_html::types::ContentExtractor;
+
+    let html = b"<html><head><link rel=\"icon\" href=\"/f.ico\"></head></html>";
+    let mut cur = std::io::Cursor::new(&html[..]);
+    let got = HtmlExtractor.extract_urls(
+        &mut cur,
+        "http://x/page.html",
+        &ut_html::ExtractOptions::default(),
+    ).unwrap();
+    let f = got.iter().find(|l| l.url.ends_with("f.ico")).expect("f.ico extracted");
+    assert!(f.inline, "icon is an inline resource (-p downloads it)");
+    assert!(!f.expect_html, "icon must not be followed as an HTML page");
+}
+
+#[test]
+fn query_containing_scheme_is_relative() {
+    use ut_html::html_extractor::classify_link_public;
+    use ut_html::LinkType;
+
+    // 回归：查询串含 "://" 的相对 URL 此前被误判 Absolute → base 合并
+    // 跳过 → parse 失败 → 链接静默丢弃（wget url_has_scheme 语义）。
+    assert_eq!(classify_link_public("/redirect?u=http://x"), LinkType::Relative);
+    assert_eq!(classify_link_public("http://x/"), LinkType::Absolute);
+}

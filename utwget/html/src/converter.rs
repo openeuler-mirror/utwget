@@ -235,7 +235,12 @@ impl LinkConverter {
             });
         }
 
-        let content = std::fs::read_to_string(path)?;
+        // 审查 §4.4：read_to_string 对非 UTF-8 页面（latin-1/gbk）
+        // 直接报错——-k 转换失败；wget 对任意字节流工作。lol_html
+        // 本身支持字节输入（element 处理基于解码视图，输出为字节），
+        // 改为字节读入、字节写回，非 UTF-8 序列原样保留。
+        let content_bytes = std::fs::read(path)?;
+        let content = String::from_utf8_lossy(&content_bytes).into_owned();
 
         if opts.backup_converted {
             // 架构 C4：wget 的备份是整名追加（a.tar.gz → a.tar.gz.orig，
@@ -323,7 +328,7 @@ impl LinkConverter {
                             // for lookup in url_to_local. If the value is
                             // already absolute, parse it directly; otherwise
                             // merge against the base URL.
-                            let resolved_url: Option<String> = if original_url.contains("://") {
+                            let resolved_url: Option<String> = if crate::html_extractor::url_has_scheme(&original_url) {
                                 Some(original_url.clone())
                             } else if let Some(ref base) = base_for_resolve {
                                 base.merge(&original_url)
@@ -401,7 +406,7 @@ impl LinkConverter {
                             // (CO_CONVERT_TO_COMPLETE, convert.c:353-373).
                             // Only do this if the URL is relative and we have
                             // a base URL to resolve against.
-                            if !original_url.contains("://")
+                            if !crate::html_extractor::url_has_scheme(&original_url)
                                 && !original_url.starts_with("//")
                             {
                                 if let Some(ref base) = base_for_resolve {
@@ -444,10 +449,8 @@ impl LinkConverter {
             Err(arc) => *arc.lock().unwrap_or_else(|e| e.into_inner()),
         };
 
-        let output = String::from_utf8(rewritten)
-            .map_err(|e| ConvertError::Rewrite(format!("utf8: {e}")))?;
-
-        std::fs::write(path, output)?;
+        // 字节写回：非 UTF-8 页面的 -k 转换不再因编码失败中断。
+        std::fs::write(path, &rewritten)?;
 
         // 架构 C5：skipped 用回调内实测计数；total_urls 是映射大小，
         // 与页面实际出现的链接数无关，不能用来推算。
