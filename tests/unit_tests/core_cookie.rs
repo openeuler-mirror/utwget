@@ -633,3 +633,40 @@ fn expires_still_works_without_max_age() {
     // 已过期的 Expires → cookie 判死。
     assert!(jar.serialize_for_header("example.com", "/", Scheme::Https).is_none());
 }
+
+// ============================================================================
+// 两位年 Expires（RFC 850/1123 + RFC 6265 §5.1.2 pivot，审查 §4.1）
+// ============================================================================
+
+#[test]
+fn two_digit_year_expires_parses_with_rfc_pivot() {
+    use ut_core::cookie::CookieJar;
+    use ut_core::types::Scheme;
+
+    let mut jar = CookieJar::new();
+    // RFC 850/1123 老格式：94 → 1994（过去）→ 判死。
+    jar.parse_set_cookie(
+        "a=1; Expires=Sun, 06 Nov 94 08:49:37 GMT",
+        "example.com", "/", true,
+    );
+    assert!(jar.serialize_for_header("example.com", "/", Scheme::Https).is_none(),
+        "94 must resolve to 1994 (expired)");
+
+    // 30 → 2030（未来）→ 存活。
+    let mut jar2 = CookieJar::new();
+    jar2.parse_set_cookie(
+        "b=2; Expires=Sun, 06 Nov 30 08:49:37 GMT",
+        "example.com", "/", true,
+    );
+    assert!(jar2.serialize_for_header("example.com", "/", Scheme::Https).is_some(),
+        "30 must resolve to 2030 (far future)");
+
+    // 68 → 2068（RFC 6265 pivot：00-69 → 2000+；chrono %y 窗口不同）。
+    let mut jar3 = CookieJar::new();
+    jar3.parse_set_cookie(
+        "c=3; Expires=Sun, 06 Nov 68 08:49:37 GMT",
+        "example.com", "/", true,
+    );
+    let c = jar3.serialize_for_header("example.com", "/", Scheme::Https).expect("alive");
+    assert!(c.contains("c=3"));
+}

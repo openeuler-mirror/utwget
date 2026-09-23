@@ -4,6 +4,7 @@
 //! for HTTP downloads, following RFC 6265 (HTTP State Management Mechanism).
 
 use crate::types::Scheme;
+use chrono::Datelike;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -860,11 +861,30 @@ fn parse_cookie_expires(s: &str) -> Result<DateTime<Utc>, ()> {
         "%a %b %d %H:%M:%S %Y",
         "%d %b %Y %H:%M:%S",
         "%Y-%m-%d %H:%M:%S",
+        // RFC 850/1123 两位年形式：老服务器仍会发送
+        // "Sun, 06 Nov 94 08:49:37 GMT"（审查 §4.1：此前解析失败降级
+        // 为 session cookie，--save-cookies 丢失持久性）。
+        "%a, %d %b %y %H:%M:%S",
+        "%a, %d-%b-%y %H:%M:%S",
     ];
     for fmt in &formats {
         if let Ok(dt) = NaiveDateTime::parse_from_str(s, fmt) {
-            return Ok(dt.and_utc());
+            return Ok(fix_two_digit_year(dt));
         }
     }
     Err(())
+}
+
+/// RFC 6265 §5.1.2 两步式两位年解释：70-99 → 1900+，00-69 → 2000+。
+/// chrono 的 %y 有自己的窗口（1969-2068），与 RFC 6265 的 pivot 规则
+/// 不同（94 → 1994 ✓ 但 68 → 2068 ✗），故解析后统一重解释。
+fn fix_two_digit_year(dt: NaiveDateTime) -> DateTime<Utc> {
+    let year = dt.year();
+    if (0..=68).contains(&year) {
+        dt.with_year(2000 + year).unwrap_or(dt).and_utc()
+    } else if (69..=99).contains(&year) {
+        dt.with_year(1900 + year).unwrap_or(dt).and_utc()
+    } else {
+        dt.and_utc()
+    }
 }
