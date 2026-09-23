@@ -336,12 +336,19 @@ impl WgetError {
     /// ```
     /// use ut_core::error::WgetError;
     ///
-    /// let err = WgetError::ConnectionRefused;
+    /// let err = WgetError::ReadTimeout;
     /// assert!(err.is_retryable());
     ///
     /// let err = WgetError::AuthFailed("example.com".to_string());
     /// assert!(!err.is_retryable());
     /// ```
+    ///
+    /// 注意：`ConnectionRefused` 与 `SocketError`（连接建立阶段 IO 错误，
+    /// 含 ECONNREFUSED）**不在**无条件可重试列表——wget 默认不重试
+    /// 拒连（--retry-connrefused 才开），由 retriever 的
+    /// `is_retryable(err, config)` 按 config 门控。此前 SocketError
+    /// 被无条件判为可重试，绕过该门控：死站点在默认配置下被
+    /// --tries × --waitretry 退避锤击数分钟（审查 §3.2 端到端测试揪出）。
     pub fn is_retryable(&self) -> bool {
         matches!(
             self,
@@ -358,7 +365,6 @@ impl WgetError {
                 // — wget maps these to FTPRETRINT/CONERROR and retries
                 // (审查协议 F1).
                 | WgetError::FtpTransient(_)
-                | WgetError::SocketError(_)
                 | WgetError::Http { status: 500..=599, .. }
                 | WgetError::BodyTruncated { .. }
                 | WgetError::StaleConnection
@@ -367,5 +373,27 @@ impl WgetError {
                 // Re-walking the whole chain from hop 1 per --tries with
                 // backoff would just hammer the same redirect loop.
         )
+    }
+}
+
+#[cfg(test)]
+mod retryable_gate_tests {
+    use super::*;
+
+    /// 回归（审查 §3.2 端到端测试揪出）：SocketError（连接建立阶段
+    /// IO 错误，含 ECONNREFUSED）此前在 is_retryable() 中被无条件判
+    /// 可重试，绕过 retriever 侧 --retry-connrefused 门控——死站点在
+    /// 默认配置下被 --tries × --waitretry 退避锤击数分钟。
+    #[test]
+    fn socket_error_is_not_unconditionally_retryable() {
+        let refused =
+            WgetError::SocketError(std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "refused"));
+        assert!(
+            !refused.is_retryable(),
+            "SocketError must be gated by config (--retry-connrefused), not unconditionally retryable"
+        );
+        // 传输中途的瞬时 IO 仍可重试（retr.c 语义）。
+        assert!(WgetError::ProtocolIo("read timeout".into()).is_retryable());
+        assert!(WgetError::ReadTimeout.is_retryable());
     }
 }
