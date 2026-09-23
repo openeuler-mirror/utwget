@@ -95,7 +95,11 @@ pub fn connect_with_bind(
     // Create socket via libc, bind, connect, then wrap as TcpStream.
     unsafe {
         let domain = if remote.is_ipv4() { libc::AF_INET } else { libc::AF_INET6 };
-        let fd = libc::socket(domain, libc::SOCK_STREAM, 0);
+        // SOCK_CLOEXEC（审查 §4.2）：fd 会泄漏给子进程——`-b` 后台
+        // 模式 fork 或 askpass 子进程继承所有 socket，连接存续期间
+        // 泄漏 fd。Linux 2.6.27+ 支持 socket type | SOCK_CLOEXEC。
+        let sock_type = libc::SOCK_STREAM | libc::SOCK_CLOEXEC;
+        let fd = libc::socket(domain, sock_type, 0);
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -182,7 +186,7 @@ pub fn connect_with_bind(
         );
 
         if conn_ret < 0 {
-            let errno = *libc::__errno_location();
+            let errno = io::Error::last_os_error().raw_os_error().unwrap_or(0);
             if timeout.is_some() && (errno == libc::EINPROGRESS || errno == libc::EWOULDBLOCK) {
                 // Wait for connect with poll
                 let mut pfd = libc::pollfd { fd, events: libc::POLLOUT, revents: 0 };
@@ -196,8 +200,26 @@ pub fn connect_with_bind(
                 } else {
                     unreachable!("timeout.is_some() guarded above")
                 };
-                let poll_ret = libc::poll(&mut pfd, 1, timeout_ms);
-                if poll_ret <= 0 {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms.max(0) as u64);
+                let poll_ret = loop {
+                    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                    let remain_ms = remaining.as_millis().min(libc::c_int::MAX as u128) as libc::c_int;
+                    let r = libc::poll(&mut pfd, 1, remain_ms);
+                    if r < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+                        // 审查 §4.2：信号中断的 poll 此前与超时混为一谈
+                        //（poll_ret <= 0 一律当 TimedOut）——信号驱动的
+                        // 进程（SIGCHLD/SIGWINCH）会伪造超时。重试并
+                        // 按剩余时间继续。
+                        continue;
+                    }
+                    break r;
+                };
+                if poll_ret < 0 {
+                    let err = io::Error::last_os_error();
+                    libc::close(fd);
+                    return Err(err);
+                }
+                if poll_ret == 0 {
                     libc::close(fd);
                     return Err(io::Error::new(
                         io::ErrorKind::TimedOut,
