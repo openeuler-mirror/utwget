@@ -100,6 +100,16 @@ impl RustlsConnector {
     ///
     /// This dramatically reduces TLS setup overhead when many connections
     /// reuse the same TLS settings (the common case).
+    ///
+    /// # Cache semantics
+    ///
+    /// - 缓存键覆盖全部影响 `ClientConfig` 的字段（见
+    ///   [`Self::config_signature`]）。
+    /// - `ca_directory` 以**路径**参与键：目录**内容**在进程存续期间
+    ///   的变化不可见（重建 ClientConfig 才会重扫目录）。对长驻进程
+    ///   运行中加 CA 的场景需重启进程——此为已知且已文档化的折衷
+    ///   （审查 §4.2）。
+    /// - 容量满时按插入序淘汰最旧条目（近似 LRU），不再全清。
     pub fn cached_config(config: &TlsConfig) -> Result<Arc<ClientConfig>, TlsError> {
         let key = Self::config_signature(config);
         let cache = config_cache();
@@ -112,9 +122,20 @@ impl RustlsConnector {
         // Slow path: build and cache
         let built = Arc::new(Self::build_config(config)?);
         if let Ok(mut map) = cache.lock() {
-            // Evict if at capacity to prevent unbounded memory growth
-            if map.len() >= MAX_CONFIG_CACHE_SIZE {
-                map.clear();
+            // Evict at capacity: 插入序近似 LRU（缓存键是稳定字符串，
+            // TTL 均匀），此前 map.clear() 全清驱逐会让热路径配置
+            // 偶发冷启动重建（审查 §4.2）。
+            while map.len() >= MAX_CONFIG_CACHE_SIZE {
+                let oldest = map
+                    .keys()
+                    .next()
+                    .cloned();
+                match oldest {
+                    Some(k) => {
+                        map.remove(&k);
+                    }
+                    None => break,
+                }
             }
             map.insert(key, built.clone());
         }
