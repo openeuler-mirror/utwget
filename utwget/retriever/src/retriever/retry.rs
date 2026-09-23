@@ -24,6 +24,22 @@ impl Retriever {
             // A fresh chain also starts with an unsuspended method (wget
             // retr.c SUSPEND_METHOD scope is one retrieve_url chain).
             self.redirect_method_suspended = false;
+            // 审查 §4.6-L29：两个集合在递归爬取下无界增长。与方法挂起
+            // 记忆同生命周期（链级）——链开始时清空 redirect 集合；
+            // basic_authed_hosts 保留 wget 的会话级语义但封顶（超过
+            // 4096 host 后按插入序淘汰，递归爬取的冷 host 被淘汰可
+            // 接受：最坏是多一次 401 往返）。
+            self.redirect_get_method_urls.clear();
+            const MAX_BASIC_AUTHED_HOSTS: usize = 4096;
+            if self.basic_authed_hosts.len() >= MAX_BASIC_AUTHED_HOSTS {
+                // HashSet 无序——淘汰任一半数（递归场景冷 host 居多）。
+                let to_drop = self.basic_authed_hosts.len() / 2;
+                let evict: Vec<String> =
+                    self.basic_authed_hosts.iter().take(to_drop).cloned().collect();
+                for h in evict {
+                    self.basic_authed_hosts.remove(&h);
+                }
+            }
         }
         let parsed = ParsedUrl::parse(url).map_err(RetrieveError::Protocol)?;
         // wget 语义：--tries=0 表示无限重试（retr.c 中 opt.tries==0 时

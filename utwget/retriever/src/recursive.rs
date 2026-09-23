@@ -238,14 +238,29 @@ impl RecursiveRetriever {
         // 通知。push 点与 ActiveGuard::drop 均会 notify_all。
         let queue_cv = Arc::new(Condvar::new());
 
-        // Seed the queue with the start URL
+        // Seed the queue with the start URL.
+        // 审查 §4.6-L32：种子恒 expect_html:true 使非 HTML 起始文件
+        // （PNG 等）被强行走 HTML 提取。按扩展名判定（与响应后的
+        // detect_content_type 一致）；无扩展名/常见文档后缀仍视为 HTML
+        //（wget 对起始 URL 默认按 HTML 处理）。
         {
+            let seed_path = parsed.file.to_ascii_lowercase();
+            let seed_is_html = !seed_path.contains('.')
+                || seed_path.ends_with(".html")
+                || seed_path.ends_with(".htm")
+                || seed_path.ends_with(".xhtml")
+                || seed_path.ends_with(".php")
+                || seed_path.ends_with(".asp")
+                || seed_path.ends_with(".aspx")
+                || seed_path.ends_with(".jsp")
+                || seed_path.ends_with(".cgi")
+                || seed_path.ends_with("/");
             let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
             q.push(QueueEntry {
                 url: start_url.to_string(),
                 referer: None,
                 depth: 0,
-                expect_html: true,
+                expect_html: seed_is_html,
                 expect_css: false,
                 redirect_count: 0,
                 inline_requisite: false,
