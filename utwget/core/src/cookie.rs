@@ -297,7 +297,12 @@ impl CookieJar {
         // including) the rightmost '/'. If there is no '/' or the URI
         // starts with '//', the default path is '/'.
         let mut path = default_cookie_path(request_path);
-        let mut expires = None;
+        // RFC 6265 §5.3 step 3：显式 Max-Age 优先于 Expires，与属性
+        // 出现顺序无关（审查 §4.1：此前按出现顺序互相覆盖，后写者赢）。
+        // 分别记录两个来源，属性循环结束后统一裁决。
+        let mut expires_from_header: Option<DateTime<Utc>> = None;
+        let mut expires_from_max_age: Option<DateTime<Utc>> = None;
+        let mut max_age_seen = false;
         let mut secure = false;
         let mut httponly = false;
         let mut persistent = false;
@@ -334,16 +339,17 @@ impl CookieJar {
                     if let Some(v) = val {
                         persistent = true;
                         if let Ok(dt) = parse_cookie_expires(v) {
-                            expires = Some(dt);
+                            expires_from_header = Some(dt);
                         }
                     }
                 }
                 "max-age" => {
                     if let Some(v) = val {
                         if let Ok(secs) = v.parse::<i64>() {
+                            max_age_seen = true;
                             if secs <= 0 {
                                 // Max-Age=0 means immediately expire the cookie
-                                expires = Some(Utc::now() - chrono::Duration::seconds(1));
+                                expires_from_max_age = Some(Utc::now() - chrono::Duration::seconds(1));
                             } else {
                                 persistent = true;
                                 // Clamp to a sane maximum: `chrono::Duration::seconds`
@@ -360,7 +366,7 @@ impl CookieJar {
                                         // Reject if the resulting expiry would overflow
                                         Utc::now().checked_add_signed(*d).is_some()
                                     });
-                                expires = match dur {
+                                expires_from_max_age = match dur {
                                     Some(d) => Some(Utc::now() + d),
                                     // Overflow (or near-overflow) → treat as far future
                                     None => Some(far_future),
@@ -407,6 +413,14 @@ impl CookieJar {
             );
             return;
         }
+
+        // RFC 6265 §5.3 step 3 统一裁决：成功解析的 Max-Age 优先，
+        // 否则 Expires；两者皆无 → session cookie（None）。
+        let expires = if max_age_seen {
+            expires_from_max_age
+        } else {
+            expires_from_header
+        };
 
         let cookie = Cookie {
             domain,
