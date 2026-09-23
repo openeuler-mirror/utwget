@@ -631,3 +631,32 @@ fn test_ftp_url_bracketed_ipv6_with_invalid_port_is_an_error() {
     let err = client.download("ftp://[2001:db8::1]:x/file", &mut sink(), None);
     assert!(matches!(err, Err(FtpError::ParseError(_))), "got: {:?}", err);
 }
+
+// ============================================================================
+// Windows 两位年 + VMS 垃圾行兜底（审查 §4.4）
+// ============================================================================
+
+#[test]
+fn windows_listing_two_digit_year_pivot() {
+    use ut_ftp::listing::parse_listing;
+    // IIS 常见两位年：01-15-25 → 2025-01-15（此前解析为公元 25 年）。
+    let entries = parse_listing("01-15-25  10:30AM       1234 file.txt\r\n");
+    assert_eq!(entries.len(), 1);
+    let date = entries[0].date.expect("two-digit year must parse");
+    assert_eq!(date.format("%Y").to_string(), "2025");
+
+    // ≥71 → 1900+yy。
+    let entries2 = parse_listing("12-31-99  11:59PM       10 old.txt\r\n");
+    let date2 = entries2[0].date.expect("99 must parse");
+    assert_eq!(date2.format("%Y").to_string(), "1999");
+}
+
+#[test]
+fn vms_parser_rejects_non_entry_lines() {
+    use ut_ftp::listing::parse_listing;
+    // 服务器 banner / 空提示此前被 else 兜底当条目返回。
+    let entries = parse_listing(
+        "Welcome to VMS FTP server\r\nTotal of 3 files.\r\n",
+    );
+    assert!(entries.is_empty(), "banner lines must not become entries");
+}
