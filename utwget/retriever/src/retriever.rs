@@ -273,11 +273,13 @@ impl Retriever {
         if !config.recursive.accept_patterns.is_empty() {
             url_filter.add_leaf_rule(ut_core::regex_filter::PatternAcceptFilter::new(
                 config.recursive.accept_patterns.clone(),
+                config.ignore_case,
             ));
         }
         if !config.recursive.reject_patterns.is_empty() {
             url_filter.add_leaf_rule(ut_core::regex_filter::PatternRejectFilter::new(
                 config.recursive.reject_patterns.clone(),
+                config.ignore_case,
             ));
         }
         if let Some(ref re) = config.recursive.accept_regex {

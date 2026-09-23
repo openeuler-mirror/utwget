@@ -382,8 +382,8 @@ fn test_robot_parser_empty_disallow_allows_all() {
 fn test_composite_filter_all_must_pass() {
     use ut_core::regex_filter::{CompositeFilter, PatternAcceptFilter, UrlFilter};
     let mut composite = CompositeFilter::new();
-    composite.add(PatternAcceptFilter::new(vec!["*.html".into()]));
-    composite.add(PatternAcceptFilter::new(vec!["*".into()]));
+    composite.add(PatternAcceptFilter::new(vec!["*.html".into()], false));
+    composite.add(PatternAcceptFilter::new(vec!["*".into()], false));
     assert!(composite.is_accepted("", "page.html"));
     assert!(!composite.is_accepted("", "image.png"));
 }
