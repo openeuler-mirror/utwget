@@ -150,6 +150,7 @@ impl Retriever {
             elapsed: start.elapsed(),
             local_file: if self.config.delete_after { None } else { Some(output_path.to_path_buf()) },
             content_type: response.headers.content_type().map(|s| s.to_string()),
+            body_mem: None,
         };
         Ok(RetrieveOutcome::Success(result))
     }
@@ -193,23 +194,56 @@ impl Retriever {
             return Ok(RetrieveOutcome::NotModified);
         }
 
-        // Spider mode: if response is successful, report file exists and return
-        // without downloading the body (matches wget --spider behavior).
-        // Redirects are handled in the redirect block below so the spider does
-        // follow the chain (wget --spider follows redirects too).
+        // Spider mode: check the remote file, AND fetch the document body
+        // into memory (never to disk) so the recursive layer can parse
+        // links and check children — wget --spider retrieves each page
+        // into memory, follows links, and discards content. The previous
+        // header-only early return made recursive spider traversal
+        // impossible (children were never discovered).
         if self.config.recursive.spider && !response.is_redirect() {
-            if response.status_code >= 200 && response.status_code < 300 {
-                // wget-compatible spider output via i18n (GNU wget http.c:
-                // "Remote file exists."); the previous hardcoded Chinese
-                // bypassed the i18n system entirely.
-                eprintln!("{}", ut_core::i18n::translate("utwget.spider_exists"));
-                return Ok(RetrieveOutcome::SpiderOnly);
-            } else {
+            if !(response.status_code >= 200 && response.status_code < 300) {
                 return Err(RetrieveError::Response(WgetError::Http {
                     status: response.status_code,
                     message: response.reason.clone(),
                 }));
             }
+            // wget-compatible spider output via i18n (GNU wget http.c:
+            // "Remote file exists.").
+            eprintln!("{}", ut_core::i18n::translate("utwget.spider_exists"));
+
+            // 取回文档体入内存（复用正文管线的去块/CL 逻辑；上限
+            // 32MB 防御异常大页面）。
+            const MAX_SPIDER_BODY: usize = 32 * 1024 * 1024;
+            let mut body_mem: Vec<u8> = Vec::new();
+            if let Some(mut inflight) = self.inflight.take() {
+                if let Some((leftover, mut source)) = inflight.body.take() {
+                    let mut reader = io::Cursor::new(leftover).chain(&mut source);
+                    let mut tmp = [0u8; 8192];
+                    loop {
+                        if body_mem.len() >= MAX_SPIDER_BODY {
+                            break;
+                        }
+                        let want = tmp.len().min(MAX_SPIDER_BODY - body_mem.len());
+                        let n = reader
+                            .read(&mut tmp[..want])
+                            .map_err(RetrieveError::Io)?;
+                        if n == 0 {
+                            break;
+                        }
+                        body_mem.extend_from_slice(&tmp[..n]);
+                    }
+                    // 连接复用：读干净则归还（HTML 页已知长度，多半干净）。
+                    inflight.return_connection(&mut self.connection_pool);
+                }
+            }
+
+            return Ok(RetrieveOutcome::Success(BodyResult {
+                bytes_read: body_mem.len() as u64,
+                elapsed: start.elapsed(),
+                local_file: None,
+                content_type: response.headers.content_type().map(|s| s.to_string()),
+                body_mem: Some(body_mem),
+            }));
         }
 
         // Authentication retry loop (up to 3 rounds for NTLM's extra
@@ -318,6 +352,7 @@ impl Retriever {
                 elapsed: start.elapsed(),
                 local_file: (!self.config.delete_after).then(|| output_path.to_path_buf()),
                 content_type: response.headers.content_type().map(|s| s.to_string()),
+                body_mem: None,
             };
             return Ok(RetrieveOutcome::Success(result));
         }
@@ -346,6 +381,7 @@ impl Retriever {
                     elapsed: start.elapsed(),
                     local_file: if self.config.delete_after { None } else { Some(output_path.to_path_buf()) },
                     content_type: resp_meta.content_type.clone(),
+                    body_mem: None,
                 };
                 return Ok(RetrieveOutcome::Success(result));
             }

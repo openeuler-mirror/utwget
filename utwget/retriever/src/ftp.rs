@@ -357,6 +357,7 @@ impl Retriever {
                         elapsed: start.elapsed(),
                         local_file: None,
                         content_type: None,
+                        body_mem: None,
                     }));
                 }
                 if let Some(last) = path_segments.last() {
@@ -381,6 +382,7 @@ impl Retriever {
                     elapsed: start.elapsed(),
                     local_file: None,
                     content_type: None,
+                    body_mem: None,
                 }));
             }
 
@@ -501,6 +503,7 @@ impl Retriever {
                 elapsed,
                 local_file: Some(output_path.to_path_buf()),
                 content_type: None,
+                body_mem: None,
             };
 
             return Ok(RetrieveOutcome::Success(result));
@@ -555,6 +558,7 @@ impl Retriever {
                     elapsed: start.elapsed(),
                     local_file: None,
                     content_type: None,
+                    body_mem: None,
                 }));
             }
             if let Some(last) = path_segments.last() {
@@ -579,6 +583,7 @@ impl Retriever {
                 elapsed: start.elapsed(),
                 local_file: None,
                 content_type: None,
+                body_mem: None,
             }));
         }
 
@@ -730,6 +735,7 @@ impl Retriever {
             elapsed,
             local_file: if self.config.delete_after { None } else { Some(output_path.to_path_buf()) },
             content_type: None,
+            body_mem: None,
         };
 
         Ok(RetrieveOutcome::Success(result))

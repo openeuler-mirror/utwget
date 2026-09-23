@@ -294,6 +294,7 @@ impl Retriever {
             elapsed,
             local_file: if self.config.delete_after { None } else { Some(final_output_path) },
             content_type: resp_meta.content_type.clone(),
+            body_mem: None,
         };
 
         Ok(RetrieveOutcome::Success(result))

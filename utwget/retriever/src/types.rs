@@ -137,6 +137,10 @@ pub struct BodyResult {
     /// Content-Type of the response (needed by metalink-over-http
     /// detection and link extraction; report 8.2-2).
     pub content_type: Option<String>,
+    /// 审查 §4.6-M14 补完：spider 模式的文档体（内存，不入盘）——
+    /// wget --spider 会取回文档解析链接后丢弃；无此字段则 spider
+    /// 无法发现子链接，递归检查止步于种子 URL。
+    pub body_mem: Option<Vec<u8>>,
 }
 
 /// State tracking for protocol operations.
