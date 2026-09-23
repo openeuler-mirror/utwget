@@ -61,25 +61,43 @@ impl Retriever {
         if let Some(ref mut warc) = self.warc {
             let date = Utc::now();
             let header_bytes = serialize_headers(&response.headers);
-            // Read the response body from the downloaded file so the WARC
-            // record contains the full response (GNU wget writes the full
-            // response body to WARC).  If the file is not available or too
-            // large, record an empty payload with the headers preserved.
-            let body_bytes = if output_path.exists() {
-                match std::fs::read(output_path) {
-                    Ok(data) => data,
-                    Err(e) => {
-                        warn!("WARC: failed to read body from {}: {}", output_path.display(), e);
-                        Vec::new()
-                    }
-                }
-            } else {
-                Vec::new()
-            };
+            // 审查 §4.6-M11：body 流式写入——此前 `fs::read(output_path)`
+            // 把整个已下载文件读进内存（--warc + 大文件 OOM）。改为
+            // write_response_streaming：digest 在流过时计算，gzipmember
+            // 直写。空文件/读不了的退化路径保持 write_response。
             let ct = meta.content_type.as_deref().unwrap_or("application/octet-stream");
             let server_ip = self.last_server_ip.replace(None);
             let http_version = meta.http_version.as_deref().unwrap_or("HTTP/1.1");
-            if let Err(e) = warc.write_response(url, http_version, response.status_code, &header_bytes, &body_bytes, ct, date, server_ip.as_deref()) {
+            if output_path.exists() {
+                match std::fs::File::open(output_path) {
+                    Ok(mut body_file) => {
+                        if let Err(e) = warc.write_response_streaming(
+                            url,
+                            http_version,
+                            response.status_code,
+                            &header_bytes,
+                            &mut body_file,
+                            ct,
+                            date,
+                            server_ip.as_deref(),
+                        ) {
+                            warn!("WARC write failed: {}", e);
+                        }
+                    }
+                    Err(e) => {
+                        warn!("WARC: failed to open body {}: {}", output_path.display(), e);
+                    }
+                }
+            } else if let Err(e) = warc.write_response(
+                url,
+                http_version,
+                response.status_code,
+                &header_bytes,
+                &[],
+                ct,
+                date,
+                server_ip.as_deref(),
+            ) {
                 warn!("WARC write failed: {}", e);
             }
         }

@@ -10,7 +10,7 @@ use crate::Result;
 /// `--warc-dedup` cross-tool dedup.
 const BASE32_ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
-fn base32_encode(data: &[u8]) -> String {
+pub fn base32_encode(data: &[u8]) -> String {
     let mut result = String::with_capacity((data.len() * 8 + 4) / 5);
     let mut buffer: u64 = 0;
     let mut bits: u32 = 0;
