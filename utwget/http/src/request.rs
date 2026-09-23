@@ -54,7 +54,7 @@ impl HttpVersion {
 
 /// Represents an HTTP request ready to be serialized and sent.
 ///
-/// Contains the request line (method, path, host), headers, and optional body.
+/// Contains the request line (method, path), headers, and optional body.
 ///
 /// # Example
 ///
@@ -63,8 +63,7 @@ impl HttpVersion {
 ///
 /// let mut req = HttpRequest::new(
 ///     HttpMethod::Get,
-///     "/path".to_string(),
-///     "example.com".to_string()
+///     "/path".to_string()
 /// );
 /// req.header("Accept", "*/*");
 ///
@@ -76,8 +75,6 @@ pub struct HttpRequest {
     pub method: crate::request::HttpMethod,
     /// The request path including query string.
     pub path: String,
-    /// The host header value (may include port).
-    pub host: String,
     /// The HTTP version to use.
     pub version: HttpVersion,
     /// The request headers.
@@ -93,16 +90,14 @@ impl HttpRequest {
     ///
     /// * `method` - The HTTP method.
     /// * `path` - The request path (e.g., `/path?query`).
-    /// * `host` - The host header value.
     ///
     /// # Returns
     ///
     /// A new `HttpRequest` with no headers or body.
-    pub fn new(method: crate::request::HttpMethod, path: String, host: String) -> Self {
+    pub fn new(method: crate::request::HttpMethod, path: String) -> Self {
         HttpRequest {
             method,
             path,
-            host,
             version: HttpVersion::default(),
             headers: Vec::new(),
             body: None,
@@ -265,7 +260,7 @@ pub fn build_request(
     // Host header and CONNECT target.
     let host = url.host_header();
 
-    let mut req = HttpRequest::new(method, path, host.clone());
+    let mut req = HttpRequest::new(method, path);
 
     let user_agent = config
         .http
@@ -398,7 +393,7 @@ mod serialize_tests {
 
     #[test]
     fn header_name_crlf_is_dropped_not_merged() {
-        let mut req = HttpRequest::new(HttpMethod::Get, "/".to_string(), "example.com".to_string());
+        let mut req = HttpRequest::new(HttpMethod::Get, "/".to_string());
         // 审查 §4.3：含 CR/LF 的头此前被剥除后继续发送
         //（X-Injected\r\nHost: evil → X-InjectedHost）——注入被阻止
         // 但语义被静默损毁。现在整头拒绝（不发送）。
@@ -411,7 +406,7 @@ mod serialize_tests {
 
     #[test]
     fn empty_header_name_after_sanitization_is_skipped() {
-        let mut req = HttpRequest::new(HttpMethod::Get, "/".to_string(), "example.com".to_string());
+        let mut req = HttpRequest::new(HttpMethod::Get, "/".to_string());
         req.header("\r\n", "value");
         let bytes = req.serialize().unwrap();
         let text = String::from_utf8(bytes).unwrap();
@@ -420,7 +415,7 @@ mod serialize_tests {
 
     #[test]
     fn request_target_space_is_encoded() {
-        let req = HttpRequest::new(HttpMethod::Get, "/a b".to_string(), "example.com".to_string());
+        let req = HttpRequest::new(HttpMethod::Get, "/a b".to_string());
         let bytes = req.serialize().unwrap();
         let text = String::from_utf8(bytes).unwrap();
         assert!(text.starts_with("GET /a%20b HTTP/"), "raw space in request target not encoded");

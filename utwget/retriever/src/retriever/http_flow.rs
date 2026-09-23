@@ -73,11 +73,7 @@ impl Retriever {
         target.push_str(&url.port.to_string());
         target.push_str(&url.full_path());
 
-        let mut req = HttpRequest::new(
-            ut_core::types::HttpMethod::Get,
-            target,
-            url.host_header(),
-        );
+        let mut req = HttpRequest::new(ut_core::types::HttpMethod::Get, target);
         let user_agent = self.config.http.user_agent.as_deref().unwrap_or(ut_core::config::DEFAULT_USER_AGENT);
         req.header("User-Agent", user_agent);
         req.header("Accept", "*/*");
