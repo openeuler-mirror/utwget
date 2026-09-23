@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::io::Write;
 
 use log::{debug, warn};
@@ -124,8 +124,6 @@ pub struct RecursiveRetriever {
     html_extractor: HtmlExtractor,
     /// CSS URL extractor.
     css_extractor: CssExtractor,
-    /// Cache of robots.txt allow/deny status per host.
-    robots_cache: HashMap<String, bool>,
     /// 架构 #7（功能实测）：递归下载统计（字节数/文件数），串行与并行
     /// 路径共用，供 CLI 最终汇总打印。
     stats_bytes: std::sync::Arc<std::sync::atomic::AtomicU64>,
@@ -152,35 +150,19 @@ impl RecursiveRetriever {
             retriever,
             html_extractor: HtmlExtractor,
             css_extractor: CssExtractor,
-            robots_cache: HashMap::new(),
             stats_bytes: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             stats_files: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             start_url: None,
         }
     }
 
-    /// Log a rejected URL to the reject log file if configured.
+    /// Recursive download of an entire URL tree — the SERIAL entry point.
     ///
-    /// When `--reject-log` is set, URLs that are filtered out or disallowed
-    /// by robots.txt are written to the specified file for debugging.
-    ///
-    /// # Arguments
-    ///
-    /// * `url` - The URL that was rejected.
-    /// * `reason` - The reason for rejection.
-    /// Retrieve an entire URL tree starting from the given URL.
-    ///
-    /// This is the main entry point for recursive downloads. It downloads
-    /// the starting URL, extracts links from HTML/CSS content, and continues
-    /// downloading linked resources up to the configured depth.
-    ///
-    /// The method handles:
-    /// - Quota checking (`--quota`)
-    /// - robots.txt compliance (`--use-robots`)
-    /// - URL filtering (`-A`/`-R`)
-    /// - Redirect following
-    /// - Page requisites (`--page-requisites`)
-    /// - Wait intervals (`--wait`)
+    /// 审查 §3.2 完全合一：串行路径不再有独立的循环实现——它与并行
+    /// 路径共用 [`run_worker_loop`]（同一套 pop/守卫/Condvar 语义、
+    /// robots/acc-rej 豁免规则、quota/重定向/304 处理与 --wait 语义），
+    /// 区别仅在 `num_workers == 1` 时于当前线程内联执行，从而保留
+    /// CLI 配置的进度显示。两路行为分叉从机制上不可能再出现。
     ///
     /// # Arguments
     ///
@@ -191,210 +173,23 @@ impl RecursiveRetriever {
     /// - `Ok(RecursiveExitStatus::Success)` if downloads completed successfully.
     /// - `Ok(RecursiveExitStatus::Error)` if some downloads failed.
     /// - `Ok(RecursiveExitStatus::NoUrlsFound)` if no URLs were downloaded.
-    /// - `Err(RetrieveError)` if a critical error occurred.
-    ///
-    /// # Errors
-    ///
-    /// Returns `RetrieveError` if the starting URL cannot be parsed or
-    /// a critical error prevents the download from proceeding.
     pub fn retrieve_tree(&mut self, start_url: &str) -> Result<RecursiveExitStatus, RetrieveError> {
-        let parsed = ParsedUrl::parse(start_url)
-            .map_err(RetrieveError::Protocol)?;
-
-        let max_depth = self.retriever.config().recursive.max_level;
-        let max_redirect = self.retriever.config().max_redirect;
-        let mut queue = UrlQueue::new(max_depth);
-
-        // 两个分支的入队内容完全一致（历史遗留的死条件，clippy
-        // if_same_then_else）：起始 URL 总是按 HTML 叶子入队。
-        queue.push(QueueEntry {
-            url: start_url.to_string(),
-            referer: None,
-            depth: 0,
-            expect_html: true,
-            expect_css: false,
-            redirect_count: 0,
-            inline_requisite: false,
-            redirect_follow: false,
-        });
-
-        let start_host = parsed.host.clone();
-        self.start_url = Some(parsed.clone());
-        let mut robot_parser = RobotParser::new(
-            self.retriever.config().http.user_agent.as_deref().unwrap_or(ut_core::config::DEFAULT_USER_AGENT)
-        );
-        let mut exit_status = RecursiveExitStatus::Success;
-        let mut any_downloaded = false;
-
-        while let Some(entry) = queue.pop() {
-            if let Some(quota) = self.retriever.config().quota {
-                if self.retriever.session_downloaded() >= quota {
-                    warn!("quota exceeded, stopping");
-                    // 审查 §3.2-L28：quota 触发是异常中止（wget QUOTEXC
-                    // → exit 1），不能再以 Success 收尾。
-                    exit_status = RecursiveExitStatus::Error;
-                    break;
-                }
-            }
-
-            let url_str = entry.url.clone();
-
-            if self.retriever.download_registry().is_visited(&url_str) {
-                continue;
-            }
-
-            // 架构 R2：robots.txt 检查不施加于起始 URL（depth 0）——
-            // wget 只在 download_child（子链接）里检查 robots
-            //（recur.c:761-772），与 acc/rej 的 depth>0 豁免同理。
-            // 审查 §3.2-M7：重定向 target（redirect_follow）不再经过
-            // robots/acc-rej 重过滤——wget 在 retrieve_url 内部跟随
-            // 重定向（retr.c），target 不走 download_child。
-            if entry.depth > 0
-                && !entry.redirect_follow
-                && !self.is_url_allowed(&url_str, &start_host, &mut robot_parser)
-            {
-                debug!("URL not allowed by filter/robots: {}", url_str);
-                log_rejected_url_static(self.retriever.config(), &url_str, "not allowed by filter/robots");
-                continue;
-            }
-
-            // The start URL (depth 0, including its redirect chain) is
-            // never subject to acc/rej rules: wget filters only children
-            // through download_child (recur.c). Redirect targets are
-            // exempt as well (see above, §3.2-M7).
-            if entry.depth > 0
-                && !entry.redirect_follow
-                && !passes_acc_rej_rules(
-                    self.retriever.url_filter(),
-                    &url_str,
-                    entry.depth,
-                    self.retriever.config(),
-                )
-            {
-                debug!("URL filtered out: {}", url_str);
-                log_rejected_url_static(self.retriever.config(), &url_str, "filtered by accept/reject patterns");
-                continue;
-            }
-
-            let spider_mode = self.retriever.config().recursive.spider;
-
-            if spider_mode {
-                match self.retriever.retrieve_new_chain_with_retry(&url_str) {
-                    Ok(RetrieveOutcome::Success(_)) |
-                    Ok(RetrieveOutcome::NotModified) => {
-                        any_downloaded = true;
-                    }
-                    Ok(RetrieveOutcome::Redirected(target)) => {
-                        // Arch 6.3-4: enforce --max-redirect on the re-queued
-                        // redirect target (parallel path does the same).
-                        let next_hops = entry.redirect_count + 1;
-                        if next_hops <= max_redirect {
-                            if !queue.is_visited(&target) {
-                                queue.push(QueueEntry {
-                                    url: target,
-                                    referer: Some(url_str.clone()),
-                                    depth: entry.depth,
-                                    expect_html: entry.expect_html,
-                                    expect_css: entry.expect_css,
-                                    redirect_count: next_hops,
-                                    inline_requisite: false,
-                                    redirect_follow: true,
-                                });
-                            }
-                        } else {
-                            warn!(
-                                "max redirects ({}) exceeded following {} -- not re-queuing {}",
-                                max_redirect, url_str, target
-                            );
-                            exit_status = RecursiveExitStatus::Error;
-                        }
-                    }
-                    Ok(RetrieveOutcome::SpiderOnly) => {}
-                    Err(e) => {
-                        warn!("error retrieving {}: {}", url_str, e);
-                        exit_status = RecursiveExitStatus::Error;
-                    }
-                }
-            } else {
-                match self.retriever.retrieve_new_chain_with_retry(&url_str) {
-                    Ok(RetrieveOutcome::Success(body_result)) => {
-                        any_downloaded = true;
-                        // 架构 #7：累加下载统计
-                        self.stats_bytes.fetch_add(body_result.bytes_read, std::sync::atomic::Ordering::Relaxed);
-                        self.stats_files.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if let Some(lpath) = body_result.local_file.as_deref() {
-                            self.descend_and_enqueue(
-                                lpath, &url_str, &entry, &mut queue,
-                            );
-                        }
-                    }
-                    Ok(RetrieveOutcome::NotModified) => {
-                        // 审查 §3.2-L27：304 表示"文件已在本地且为最新"，
-                        // 与 wget `-N --mirror` 全 304 → exit 0 的语义一致，
-                        // 与并行路径统一（NoUrlsFound 会被 CLI 映射为
-                        // Error，误伤常规 -N 场景）。同样从本地副本下钻。
-                        any_downloaded = true;
-                        let local_path = self.retriever.download_registry().get_local(&url_str).cloned();
-                        if let Some(lpath) = local_path {
-                            self.descend_and_enqueue(&lpath, &url_str, &entry, &mut queue);
-                        }
-                    }
-                    Ok(RetrieveOutcome::Redirected(target)) => {
-                        // Arch 6.3-4: enforce --max-redirect on the re-queued
-                        // redirect target (parallel path does the same).
-                        let next_hops = entry.redirect_count + 1;
-                        if next_hops <= max_redirect {
-                            if !queue.is_visited(&target) {
-                                queue.push(QueueEntry {
-                                    url: target,
-                                    referer: Some(url_str.clone()),
-                                    depth: entry.depth,
-                                    expect_html: entry.expect_html,
-                                    expect_css: entry.expect_css,
-                                    redirect_count: next_hops,
-                                    inline_requisite: false,
-                                    redirect_follow: true,
-                                });
-                            }
-                        } else {
-                            warn!(
-                                "max redirects ({}) exceeded following {} -- not re-queuing {}",
-                                max_redirect, url_str, target
-                            );
-                            exit_status = RecursiveExitStatus::Error;
-                        }
-                    }
-                    Ok(RetrieveOutcome::SpiderOnly) => {}
-                    Err(e) => {
-                        warn!("error retrieving {}: {}", url_str, e);
-                        exit_status = RecursiveExitStatus::Error;
-                    }
-                }
-            }
-
-            if let Some(wait) = self.retriever.config().wait {
-                debug!("waiting {:?}", wait);
-                std::thread::sleep(wait);
-            }
-        }
-
-        if !any_downloaded {
-            Ok(RecursiveExitStatus::NoUrlsFound)
-        } else {
-            Ok(exit_status)
-        }
+        self.retrieve_tree_internal(start_url, 1)
     }
 
     /// Parallel recursive download using N worker threads.
     ///
     /// Each worker has its own `Retriever` instance (sharing the TLS connection
-    /// pool via `Arc`), but the `UrlQueue` is shared via `Arc<Mutex<UrlQueue>>`.
-    /// URL deduplication happens at the queue level (blacklist in push()).
+    /// pool, download registry, session state and quota counter via `Arc`),
+    /// but the `UrlQueue` is shared via `Arc<Mutex<UrlQueue>>`. URL
+    /// deduplication happens at the queue level (blacklist in push()).
     ///
     /// Link extraction is performed in the worker that downloaded the file,
     /// then new URLs are pushed back into the shared queue.
     ///
     /// This method is used when `-j N` (N > 1) is specified with recursive mode.
+    /// The worker loop itself is IDENTICAL to the serial path
+    /// ([`Self::retrieve_tree`]) — see [`run_worker_loop`].
     ///
     /// # Arguments
     ///
@@ -411,6 +206,16 @@ impl RecursiveRetriever {
         start_url: &str,
         num_workers: usize,
     ) -> Result<RecursiveExitStatus, RetrieveError> {
+        self.retrieve_tree_internal(start_url, num_workers.max(1))
+    }
+
+    /// 审查 §3.2 完全合一的公共骨架：构建共享状态，`num_workers == 1`
+    /// 时内联执行 worker 循环（串行），否则起 N 个 worker 线程（并行）。
+    fn retrieve_tree_internal(
+        &mut self,
+        start_url: &str,
+        num_workers: usize,
+    ) -> Result<RecursiveExitStatus, RetrieveError> {
         let parsed = ParsedUrl::parse(start_url)
             .map_err(RetrieveError::Protocol)?;
 
@@ -418,8 +223,12 @@ impl RecursiveRetriever {
         let queue = Arc::new(Mutex::new(UrlQueue::new(max_depth)));
         let error_flag = Arc::new(AtomicBool::new(false));
         let any_downloaded = Arc::new(AtomicBool::new(false));
+        let active_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        // 审查 §3.2：Condvar 替换 10ms 忙轮询——队列空且仍有活跃 worker
+        // 的 worker 在条件变量上等待 push/减员通知；250ms 超时兜底防漏
+        // 通知。push 点与 ActiveGuard::drop 均会 notify_all。
+        let queue_cv = Arc::new(Condvar::new());
 
-        let max_redirect = self.retriever.config().max_redirect;
         // Seed the queue with the start URL
         {
             let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -455,10 +264,8 @@ impl RecursiveRetriever {
 
         // Get config and TLS pool for cloning to each worker
         let config = self.retriever.config_arc_clone();
-        let tls_pool = self.retriever.connection_pool_clone();
-        // H-6: clone the main retriever's registry Arc so every worker
-        // shares one registry (cross-worker dedupe + conversion). Cloning
-        // the Arc (not borrowing) keeps the closure Send.
+        // H-6: share ONE download registry across all workers
+        // (cross-worker dedupe + conversion).
         let shared_registry: Arc<std::sync::Mutex<DownloadRegistry>> =
             self.retriever.registry_arc_clone();
 
@@ -470,326 +277,122 @@ impl RecursiveRetriever {
         // own `total_downloaded` against the quota, so N workers could
         // collectively download N×quota.
         let shared_bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        // 串行内联路径同样挂接共享计数（携带既有本地字节，配额口径不变）。
+        self.retriever.set_shared_downloaded(shared_bytes.clone());
 
-        // Review bug#4: all workers adopt the parent retriever's session
-        // state (cookie jar / netrc / HSTS). Previously each worker loaded
-        // its own copies from disk: cookies received by one worker were
-        // invisible to the others, and worker cookies were never persisted
-        // (only the parent's save_state ran at exit).
-        let session_ctx = self.retriever.session_context();
+        let shared = WorkerShared {
+            queue,
+            queue_cv: queue_cv.clone(),
+            active_count,
+            error_flag: error_flag.clone(),
+            any_downloaded: any_downloaded.clone(),
+            robots_store,
+            robots_parser,
+            config: config.clone(),
+            start_url_parsed,
+            max_depth,
+            max_redirect: config.max_redirect,
+        };
 
-        // Use std::thread::scope for scoped threads (no 'static needed)
-        // active_count tracks workers currently processing a URL. A worker
-        // only exits when the queue is empty AND active_count == 0, preventing
-        // the race where a worker exits while another is about to push new URLs.
-        let active_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        // 审查 §3.2：Condvar 替换 10ms 忙轮询——队列空且仍有活跃 worker
-        // 的 worker 在条件变量上等待 push/减员通知；250ms 超时兜底防漏
-        // 通知。push 点与 ActiveGuard::drop 均会 notify_all。
-        let queue_cv = Arc::new(Condvar::new());
-        // Spawn workers, DEGRADING gracefully when the thread limit is hit
-        // (arch 4.2): the previous .expect() aborted the entire crawl on
-        // ResourceUnavailable (ulimit), even though one successful worker
-        // is strictly better than none.
-        let worker_handles: Vec<_> = (0..num_workers)
-            .filter_map(|worker_id| {
-                let queue = queue.clone();
-                let error_flag = error_flag.clone();
-                let any_downloaded = any_downloaded.clone();
-                let config = config.clone();
-                let tls_pool = tls_pool.clone();
-                let start_url_parsed = start_url_parsed.clone();
-                let active_count = active_count.clone();
-                let queue_cv = queue_cv.clone();
-                let shared_registry = shared_registry.clone();
-                let shared_bytes = shared_bytes.clone();
-                let session_ctx = session_ctx.clone();
-                let robots_store = robots_store.clone();
-                let robots_parser = robots_parser.clone();
-                let stats_bytes_local = self.stats_bytes.clone();
-                let stats_files_local = self.stats_files.clone();
+        if num_workers <= 1 {
+            // 完全合一：串行 = worker-loop 内联执行——保留 CLI 配置的
+            // 进度显示与主线程语义（无额外线程）。
+            run_worker_loop(
+                &mut self.retriever,
+                &self.html_extractor,
+                &self.css_extractor,
+                &shared,
+                self.stats_bytes.clone(),
+                self.stats_files.clone(),
+            );
+        } else {
+            // Review bug#4: all workers adopt the parent retriever's session
+            // state (cookie jar / netrc / HSTS). Previously each worker
+            // loaded its own copies from disk: cookies received by one
+            // worker were invisible to the others, and worker cookies were
+            // never persisted (only the parent's save_state ran at exit).
+            let session_ctx = self.retriever.session_context();
+            let tls_pool = self.retriever.connection_pool_clone();
 
-                std::thread::Builder::new()
-                    .name(format!("recursive-worker-{}", worker_id))
-                    .spawn(move || {
-                        // Each worker has its own Retriever + extractors.
-                        // The TLS pool is shared via Arc (TlsConnectionPool::Clone).
-                        let progress = ut_progress::create_progress_display(
-                            ut_core::ProgressStyle::Silent, true,
-                        );
-                        let mut retriever = Retriever::with_connection_pool(
-                            config.clone(), progress, tls_pool,
-                        );
-                        // H-6: share ONE download registry across all workers.
-                        // With per-worker registries, `is_visited` only knew
-                        // about downloads made by the SAME worker, so the same
-                        // resource could be fetched repeatedly by different
-                        // workers (the queue's string blacklist only blocks
-                        // exact duplicate URLs). Sharing the registry makes
-                        // the visited check cross-worker, and also funnels
-                        // every worker's downloads into the single registry
-                        // used later for link conversion.
-                        retriever.set_shared_registry(shared_registry.clone());
-                        // Review bug#2: enforce --quota against the
-                        // session-wide byte total, not this worker's count.
-                        retriever.set_shared_downloaded(shared_bytes.clone());
-                        // Review bug#4: adopt the parent's cookie/netrc/HSTS
-                        // session so Set-Cookie received by any worker is
-                        // visible everywhere and persisted on exit.
-                        retriever.adopt_session_context(session_ctx.clone());
-                        let html_extractor = HtmlExtractor;
-                        let css_extractor = CssExtractor;
+            // Spawn workers, DEGRADING gracefully when the thread limit is
+            // hit (arch 4.2): the previous .expect() aborted the entire
+            // crawl on ResourceUnavailable (ulimit), even though one
+            // successful worker is strictly better than none.
+            let worker_handles: Vec<_> = (0..num_workers)
+                .filter_map(|worker_id| {
+                    let shared = WorkerShared {
+                        queue: shared.queue.clone(),
+                        queue_cv: shared.queue_cv.clone(),
+                        active_count: shared.active_count.clone(),
+                        error_flag: shared.error_flag.clone(),
+                        any_downloaded: shared.any_downloaded.clone(),
+                        robots_store: shared.robots_store.clone(),
+                        robots_parser: shared.robots_parser.clone(),
+                        config: shared.config.clone(),
+                        start_url_parsed: shared.start_url_parsed.clone(),
+                        max_depth: shared.max_depth,
+                        max_redirect: shared.max_redirect,
+                    };
+                    let tls_pool = tls_pool.clone();
+                    let shared_registry = shared_registry.clone();
+                    let shared_bytes = shared_bytes.clone();
+                    let session_ctx = session_ctx.clone();
+                    let stats_bytes_local = self.stats_bytes.clone();
+                    let stats_files_local = self.stats_files.clone();
 
-                        loop {
-                            // Pop next URL from shared queue. The
-                            // active_count increment happens in the SAME
-                            // critical section as the pop (review bug#1):
-                            // incrementing later at guard-construction time
-                            // let another worker observe "queue empty &&
-                            // active_count == 0" between the two, exit for
-                            // good, and lose every URL the popped entry was
-                            // about to push (lost subtrees with -j >= 2).
-                            // Relaxed ordering suffices: the queue mutex's
-                            // release/acquire edge orders the increment
-                            // before any other worker's empty-queue
-                            // observation.
-                            // 审查 §3.2：pop 与等待在同一个锁上——队列为空
-                            // 且仍有活跃 worker 时在 Condvar 上等待 push/
-                            // 减员通知（250ms 超时兜底），替代旧 10ms 忙
-                            // 轮询。谓词在锁内复查，保持 bug#1 的不变量。
-                            let entry = {
-                                let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
-                                loop {
-                                    match q.pop() {
-                                        Some(e) => {
-                                            active_count.fetch_add(1, Ordering::Relaxed);
-                                            break Some(e);
-                                        }
-                                        None => {
-                                            if active_count.load(Ordering::Relaxed) == 0 {
-                                                // No workers are processing;
-                                                // queue is truly done.
-                                                break None;
-                                            }
-                                            let (guard, _) = queue_cv
-                                                .wait_timeout(
-                                                    q,
-                                                    std::time::Duration::from_millis(250),
-                                                )
-                                                .unwrap_or_else(|poisoned| {
-                                                    poisoned.into_inner()
-                                                });
-                                            q = guard;
-                                        }
-                                    }
-                                }
-                            };
+                    std::thread::Builder::new()
+                        .name(format!("recursive-worker-{}", worker_id))
+                        .spawn(move || {
+                            // Each worker has its own Retriever + extractors.
+                            // The TLS pool is shared via Arc
+                            // (TlsConnectionPool::Clone).
+                            let progress = ut_progress::create_progress_display(
+                                ut_core::ProgressStyle::Silent, true,
+                            );
+                            let mut retriever = Retriever::with_connection_pool(
+                                shared.config.clone(), progress, tls_pool,
+                            );
+                            // H-6: share ONE download registry across all
+                            // workers (see above).
+                            retriever.set_shared_registry(shared_registry.clone());
+                            // Review bug#2: enforce --quota against the
+                            // session-wide byte total, not this worker's
+                            // count.
+                            retriever.set_shared_downloaded(shared_bytes.clone());
+                            // Review bug#4: adopt the parent's cookie/netrc/
+                            // HSTS session so Set-Cookie received by any
+                            // worker is visible everywhere and persisted on
+                            // exit.
+                            retriever.adopt_session_context(session_ctx.clone());
 
-                            let Some(entry) = entry else {
-                                break;
-                            };
+                            run_worker_loop(
+                                &mut retriever,
+                                &HtmlExtractor,
+                                &CssExtractor,
+                                &shared,
+                                stats_bytes_local,
+                                stats_files_local,
+                            );
+                        })
+                        .map_err(|e| {
+                            warn!(
+                                "failed to spawn worker thread {} ({}); continuing with fewer workers",
+                                worker_id, e
+                            );
+                            e
+                        })
+                        .ok()
+                })
+                .collect();
 
-                            // RAII guard: decrement on EVERY exit path of the
-                            // loop body (quota break, visited/robots continue,
-                            // retrieve error, normal completion). The previous
-                            // manual fetch_sub at the end of the loop was
-                            // skipped by three early-exit paths, permanently
-                            // inflating active_count and hanging all workers
-                            // in the queue-empty wait loop above. The matching
-                            // increment already happened atomically with the
-                            // pop; drop notifies waiters.
-                            let _active = ActiveGuard::adopted(&active_count, Some(&queue_cv));
-
-                            let url_str = entry.url.clone();
-
-                            // Check quota (session-wide total, review bug#2)
-                            if let Some(quota) = config.quota {
-                                if retriever.session_downloaded() >= quota {
-                                    warn!("quota exceeded, stopping");
-                                    // 审查 §3.2-L28：quota 触发置 Error，
-                                    // 与串行路径统一（wget QUOTEXC → exit 1）。
-                                    error_flag.store(true, Ordering::Relaxed);
-                                    break;
-                                }
-                            }
-
-                            // Check if visited (download registry)
-                            if retriever.download_registry().is_visited(&url_str) {
-                                continue;
-                            }
-
-                            // Check robots (shared store + parser across
-                            // workers; fetch on first encounter per host:port)
-                            // 审查 §3.2-M6：与串行路径统一——start URL
-                            //（depth 0）豁免 robots（wget 只在
-                            // download_child 里查 robots）；重定向 target
-                            // 豁免重过滤（§3.2-M7）。此前并行路径对种子
-                            // URL 也查 robots，被禁时整个爬取静默空转。
-                            if entry.depth > 0
-                                && !entry.redirect_follow
-                                && !check_robots_parallel(
-                                    &url_str,
-                                    &config,
-                                    &robots_store,
-                                    &robots_parser,
-                                    &mut retriever,
-                                )
-                            {
-                                debug!("URL not allowed by filter/robots: {}", url_str);
-                                log_rejected_url_static(
-                                    &config,
-                                    &url_str,
-                                    "not allowed by filter/robots",
-                                );
-                                continue;
-                            }
-
-                            // Check accept/reject filters (-A/-R/--accept-regex/
-                            // --reject-regex/-D/-I/-X). P0 fix: the parallel
-                            // path previously skipped the CompositeFilter
-                            // entirely, so workers downloaded URLs the user
-                            // explicitly excluded. The sequential path applies
-                            // the same check; both mirror wget's
-                            // download_child filtering (recur.c:695-720).
-                            // The start URL (depth 0) and redirect targets
-                            // (§3.2-M7) are exempt, like wget.
-                            if entry.depth > 0
-                                && !entry.redirect_follow
-                                && !passes_acc_rej_rules(
-                                    retriever.url_filter(),
-                                    &url_str,
-                                    entry.depth,
-                                    &config,
-                                )
-                            {
-                                debug!("URL filtered out: {}", url_str);
-                                log_rejected_url_static(
-                                    &config,
-                                    &url_str,
-                                    "filtered by accept/reject patterns",
-                                );
-                                continue;
-                            }
-
-                            // Download
-                            match retriever.retrieve_new_chain_with_retry(&url_str) {
-                                Ok(RetrieveOutcome::Success(body_result)) => {
-                                    any_downloaded.store(true, Ordering::Relaxed);
-                                    // 架构 #7：累加下载统计（闭包内用局部 clone）
-                                    stats_bytes_local.fetch_add(body_result.bytes_read, std::sync::atomic::Ordering::Relaxed);
-                                    stats_files_local.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                                    if let Some(lpath) = body_result.local_file.as_deref() {
-                                        let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
-                                        descend_and_enqueue_into(
-                                            lpath, &url_str, &entry, &mut q,
-                                            max_depth, &config, &start_url_parsed,
-                                            &html_extractor, &css_extractor,
-                                        );
-                                        // 审查 §3.2：唤醒等队列的 worker。
-                                        queue_cv.notify_all();
-                                    }
-                                }
-                                Ok(RetrieveOutcome::NotModified) => {
-                                    // 审查 §3.2-L27/R5：与串行路径统一——304
-                                    // 计入 any_downloaded（wget `-N --mirror`
-                                    // 全 304 → exit 0），并从本地副本提取
-                                    // 链接下钻。
-                                    any_downloaded.store(true, Ordering::Relaxed);
-                                    let local = retriever
-                                        .download_registry()
-                                        .get_local(&url_str)
-                                        .cloned();
-                                    if let Some(lpath) = local {
-                                        let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
-                                        descend_and_enqueue_into(
-                                            &lpath, &url_str, &entry, &mut q,
-                                            max_depth, &config, &start_url_parsed,
-                                            &html_extractor, &css_extractor,
-                                        );
-                                        queue_cv.notify_all();
-                                    }
-                                }
-                                Ok(RetrieveOutcome::Redirected(target)) => {
-                                    let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
-                                    // Arch 6.3-4: count redirect hops and
-                                    // enforce --max-redirect. Previously the
-                                    // re-queued entry kept redirect_count
-                                    // implicit/0 and no limit was checked —
-                                    // a server returning an unbounded chain of
-                                    // distinct redirect URLs made the parallel
-                                    // crawl never terminate.
-                                    let next_hops = entry.redirect_count + 1;
-                                    if next_hops <= max_redirect {
-                                        if !q.is_visited(&target) {
-                                            q.push(QueueEntry {
-                                                url: target,
-                                                referer: Some(url_str.clone()),
-                                                depth: entry.depth,
-                                                expect_html: entry.expect_html,
-                                                expect_css: entry.expect_css,
-                                                redirect_count: next_hops,
-                                                inline_requisite: false,
-                                                redirect_follow: true,
-                                            });
-                                            // 审查 §3.2：唤醒等队列的 worker。
-                                            queue_cv.notify_all();
-                                        }
-                                    } else {
-                                        warn!(
-                                            "max redirects ({}) exceeded following {} -- not re-queuing {}",
-                                            max_redirect, url_str, target
-                                        );
-                                        error_flag.store(true, Ordering::Relaxed);
-                                    }
-                                }
-                                Ok(RetrieveOutcome::SpiderOnly) => {}
-                                Err(e) => {
-                                    warn!("error retrieving {}: {}", url_str, e);
-                                    error_flag.store(true, Ordering::Relaxed);
-                                }
-                            }
-
-                            if let Some(wait) = config.wait {
-                                // 架构 R3：--random-wait 作用于**每次检索
-                                // 之间**的等待（wget sleep_between_retrievals，
-                                // retr.c——抖动 [0.5×wait, 1.5×wait)），此前
-                                // 只在重试退避生效、下载间隔固定 wait。
-                                let effective = if config.random_wait {
-                                    use rand::Rng;
-                                    let r: f64 = rand::thread_rng().gen_range(0.0..1.0);
-                                    std::time::Duration::from_secs_f64(
-                                        (0.5 + r) * wait.as_secs_f64(),
-                                    )
-                                } else {
-                                    wait
-                                };
-                                debug!("waiting {:?}", effective);
-                                std::thread::sleep(effective);
-                            }
-
-                            // _active guard drops here: active_count is
-                            // decremented AFTER all queue pushes so other
-                            // workers don't exit early.
-                        }
-                    })
-                    .map_err(|e| {
-                        warn!(
-                            "failed to spawn worker thread {} ({}); continuing with fewer workers",
-                            worker_id, e
-                        );
-                        e
-                    })
-                    .ok()
-            })
-            .collect();
-
-        // Wait for all workers to finish
-        for handle in worker_handles {
-            let _ = handle.join();
+            // Wait for all workers to finish
+            for handle in worker_handles {
+                let _ = handle.join();
+            }
         }
 
-        let had_errors = error_flag.load(Ordering::Relaxed);
-        let downloaded = any_downloaded.load(Ordering::Relaxed);
+        let had_errors = shared.error_flag.load(Ordering::Relaxed);
+        let downloaded = shared.any_downloaded.load(Ordering::Relaxed);
 
         if !downloaded {
             Ok(RecursiveExitStatus::NoUrlsFound)
@@ -800,121 +403,6 @@ impl RecursiveRetriever {
         }
     }
 
-    /// 审查 §3.2：Success/NotModified 之后的"下钻"单一实现——串行/并行
-    /// 两路此前各有两份复制的 dash_p_leaf 判定 + 提取 + 入队逻辑（共
-    /// 4 份），全部收敛到 [`descend_and_enqueue_into`]。
-    fn descend_and_enqueue(
-        &self,
-        local_path: &std::path::Path,
-        url_str: &str,
-        entry: &QueueEntry,
-        queue: &mut UrlQueue,
-    ) {
-        let config = self.retriever.config();
-        let start_ref = self.start_url.clone().unwrap_or_else(|| {
-            ParsedUrl::parse(url_str).unwrap_or_else(|_| {
-                ParsedUrl::parse("http://invalid.invalid/").expect("static url")
-            })
-        });
-        descend_and_enqueue_into(
-            local_path,
-            url_str,
-            entry,
-            queue,
-            config.recursive.max_level,
-            config,
-            &start_ref,
-            &self.html_extractor,
-            &self.css_extractor,
-        );
-    }
-
-    /// Check if a URL is allowed by robots.txt.
-    ///
-    /// When `--use-robots` is enabled, this method checks the robots.txt
-    /// rules for the URL's host. Results are cached per host to avoid
-    /// repeated fetches.
-    ///
-    /// For FTP URLs, robots.txt checking is always skipped.
-    ///
-    /// # Arguments
-    ///
-    /// * `url` - The URL to check.
-    /// * `_start_host` - The starting host (currently unused).
-    /// * `robot_parser` - The robots.txt parser instance.
-    ///
-    /// # Returns
-    ///
-    /// `true` if the URL is allowed or robots.txt checking is disabled,
-    /// `false` if the URL is disallowed by robots.txt.
-    fn is_url_allowed(
-        &mut self,
-        url: &str,
-        _start_host: &str,
-        robot_parser: &mut RobotParser,
-    ) -> bool {
-        let parsed = match ParsedUrl::parse(url) {
-            Ok(p) => p,
-            Err(_) => return true,
-        };
-
-        if parsed.scheme == Scheme::Ftp {
-            return true;
-        }
-
-        if !self.retriever.config().recursive.use_robots {
-            return true;
-        }
-
-        let host_lc = parsed.host.to_ascii_lowercase();
-        // Key robots state by host:port — GNU wget keys robots records by
-        // (host, port) (recur.c res_get_specs); two services on the same
-        // host can have different robots policies. The previous host-only
-        // key also built the robots URL without the port, so a site on
-        // :8443 had its robots.txt fetched from :80.
-        let host_key = format!("{}:{}", host_lc, parsed.port);
-
-        // Fetch robots.txt from the network if not already cached
-        if !self.robots_cache.contains_key(&host_key) {
-            let allowed = match self.fetch_robots(&host_key, &parsed.scheme) {
-                Some(content) => {
-                    robot_parser.load(&host_key, &content);
-                    robot_parser.is_allowed(&host_key, url).unwrap_or(true)
-                }
-                None => true,
-            };
-            self.robots_cache.insert(host_key.clone(), allowed);
-        }
-
-        // Check path-specific rules
-        
-        robot_parser.is_allowed(&host_key, url).unwrap_or(true)
-    }
-
-    /// Fetch robots.txt for a host from the network.
-    ///
-    /// Downloads `{scheme}://{host}:{port}/robots.txt` via the retriever and
-    /// returns the content. The scheme matches the URL being checked (HTTP or
-    /// HTTPS), matching GNU wget's behavior (recur.c:retrieve_robots).
-    ///
-    /// The file is written to a private temp file and unlinked right after
-    /// reading — wget keeps robots.txt in a scratch file and removes it
-    /// (recur.c:761-772) so it never pollutes the output tree or the
-    /// download registry's local-path map. The temp name is created
-    /// exclusively (no predictable path to race a symlink into).
-    ///
-    /// # Arguments
-    ///
-    /// * `host_key` - The "host:port" key used for the robots.txt URL.
-    /// * `scheme` - The URL scheme to use ("http" or "https").
-    ///
-    /// # Returns
-    ///
-    /// `Some(content)` if robots.txt was successfully fetched, `None` otherwise.
-    fn fetch_robots(&mut self, host_key: &str, scheme: &ut_core::types::Scheme) -> Option<String> {
-        let robots_url = format!("{}://{}/robots.txt", scheme.as_str(), host_key);
-        fetch_robots_content(&mut self.retriever, &robots_url)
-    }
 
     /// Get a reference to the underlying retriever.
     ///
@@ -1142,8 +630,8 @@ fn log_rejected_url_static(config: &Config, url: &str, reason: &str) {
     }
 }
 
-/// Robots.txt check for parallel workers (sequential `is_url_allowed`
-/// equivalent).
+/// Robots.txt check shared by the unified worker loop (串行内联与并行
+/// worker 均经此处检查——robots_store/parser 挂在 WorkerShared 上).
 ///
 /// Robots content is stored per "host:port" (wget keys robots records by
 /// host+port, recur.c res_get_specs). On the first URL for a host the
@@ -1430,6 +918,285 @@ fn enqueue_child(
         inline_requisite: config.page_requisites && link.inline,
         redirect_follow: false,
     });
+}
+
+// ─────────────────────────────────────────────────────────────────
+// 审查 §3.2 完全合一：串行与并行共用同一个 worker 循环。
+// ─────────────────────────────────────────────────────────────────
+
+/// Worker 循环的全部共享状态（串行内联与并行线程共用同一结构）。
+struct WorkerShared {
+    /// 共享 URL 队列（blacklist 去重 + 深度限制）。
+    queue: Arc<Mutex<UrlQueue>>,
+    /// 队列条件变量：push/减员通知，消除忙轮询。
+    queue_cv: Arc<Condvar>,
+    /// 正在处理 URL 的 worker 数（bug#1 不变量：自增与 pop 同临界区）。
+    active_count: Arc<AtomicUsize>,
+    /// 任一下载失败 / 超过 --max-redirect / quota 触发 → Error。
+    error_flag: Arc<AtomicBool>,
+    /// 至少一个 URL 被下载（含 304 命中，§3.2-L27）。
+    any_downloaded: Arc<AtomicBool>,
+    /// 共享 robots.txt 内容（host:port → 内容/None）。
+    robots_store: Arc<Mutex<HashMap<String, Option<String>>>>,
+    /// 共享 robots 解析器（装载所有 host 的规则）。
+    robots_parser: Arc<Mutex<RobotParser>>,
+    /// 克隆到 worker 的配置（串行内联时即主 retriever 的配置）。
+    config: Arc<Config>,
+    /// --no-parent 参照点（起始 URL）。
+    start_url_parsed: Arc<ParsedUrl>,
+    /// 递归深度上限（--level）。
+    max_depth: Option<u32>,
+    /// 重定向链上限（--max-redirect）。
+    max_redirect: u32,
+}
+
+/// 单个 worker 的主循环——串行（`num_workers == 1`，主线程内联执行，
+/// 保留 CLI 进度显示）与并行（每线程一个 Retriever）唯一实现。
+///
+/// 调用方须已完成共享装配：`set_shared_registry`（跨 worker 去重）、
+/// `set_shared_downloaded`（bug#2 会话配额）；并行 worker 另需
+/// `adopt_session_context`（bug#4 会话共享）。
+fn run_worker_loop(
+    retriever: &mut Retriever,
+    html_extractor: &HtmlExtractor,
+    css_extractor: &CssExtractor,
+    shared: &WorkerShared,
+    stats_bytes: Arc<AtomicU64>,
+    stats_files: Arc<AtomicU64>,
+) {
+    loop {
+        // Pop next URL from shared queue. The
+        // active_count increment happens in the SAME
+        // critical section as the pop (review bug#1):
+        // incrementing later at guard-construction time
+        // let another worker observe "queue empty &&
+        // active_count == 0" between the two, exit for
+        // good, and lose every URL the popped entry was
+        // about to push (lost subtrees with -j >= 2).
+        // Relaxed ordering suffices: the queue mutex's
+        // release/acquire edge orders the increment
+        // before any other worker's empty-queue
+        // observation.
+        // 审查 §3.2：pop 与等待在同一个锁上——队列为空
+        // 且仍有活跃 worker 时在 Condvar 上等待 push/
+        // 减员通知（250ms 超时兜底），替代旧 10ms 忙
+        // 轮询。谓词在锁内复查，保持 bug#1 的不变量。
+        let entry = {
+            let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                match q.pop() {
+                    Some(e) => {
+                        shared.active_count.fetch_add(1, Ordering::Relaxed);
+                        break Some(e);
+                    }
+                    None => {
+                        if shared.active_count.load(Ordering::Relaxed) == 0 {
+                            // No workers are processing;
+                            // queue is truly done.
+                            break None;
+                        }
+                        let (guard, _) = shared.queue_cv
+                            .wait_timeout(
+                                q,
+                                std::time::Duration::from_millis(250),
+                            )
+                            .unwrap_or_else(|poisoned| {
+                                poisoned.into_inner()
+                            });
+                        q = guard;
+                    }
+                }
+            }
+        };
+
+        let Some(entry) = entry else {
+            break;
+        };
+
+        // RAII guard: decrement on EVERY exit path of the
+        // loop body (quota break, visited/robots continue,
+        // retrieve error, normal completion). The previous
+        // manual fetch_sub at the end of the loop was
+        // skipped by three early-exit paths, permanently
+        // inflating active_count and hanging all workers
+        // in the queue-empty wait loop above. The matching
+        // increment already happened atomically with the
+        // pop; drop notifies waiters.
+        let _active = ActiveGuard::adopted(&shared.active_count, Some(&shared.queue_cv));
+
+        let url_str = entry.url.clone();
+
+        // Check quota (session-wide total, review bug#2)
+        if let Some(quota) = shared.config.quota {
+            if retriever.session_downloaded() >= quota {
+                warn!("quota exceeded, stopping");
+                // 审查 §3.2-L28：quota 触发置 Error，
+                // 与串行路径统一（wget QUOTEXC → exit 1）。
+                shared.error_flag.store(true, Ordering::Relaxed);
+                break;
+            }
+        }
+
+        // Check if visited (download registry)
+        if retriever.download_registry().is_visited(&url_str) {
+            continue;
+        }
+
+        // Check robots (shared store + parser across
+        // workers; fetch on first encounter per host:port)
+        // 审查 §3.2-M6：与串行路径统一——start URL
+        //（depth 0）豁免 robots（wget 只在
+        // download_child 里查 robots）；重定向 target
+        // 豁免重过滤（§3.2-M7）。此前并行路径对种子
+        // URL 也查 robots，被禁时整个爬取静默空转。
+        if entry.depth > 0
+            && !entry.redirect_follow
+            && !check_robots_parallel(
+                &url_str,
+                &shared.config,
+                &shared.robots_store,
+                &shared.robots_parser,
+                retriever,
+            )
+        {
+            debug!("URL not allowed by filter/robots: {}", url_str);
+            log_rejected_url_static(
+                &shared.config,
+                &url_str,
+                "not allowed by filter/robots",
+            );
+            continue;
+        }
+
+        // Check accept/reject filters (-A/-R/--accept-regex/
+        // --reject-regex/-D/-I/-X). P0 fix: the parallel
+        // path previously skipped the CompositeFilter
+        // entirely, so workers downloaded URLs the user
+        // explicitly excluded. The sequential path applies
+        // the same check; both mirror wget's
+        // download_child filtering (recur.c:695-720).
+        // The start URL (depth 0) and redirect targets
+        // (§3.2-M7) are exempt, like wget.
+        if entry.depth > 0
+            && !entry.redirect_follow
+            && !passes_acc_rej_rules(
+                retriever.url_filter(),
+                &url_str,
+                entry.depth,
+                &shared.config,
+            )
+        {
+            debug!("URL filtered out: {}", url_str);
+            log_rejected_url_static(
+                &shared.config,
+                &url_str,
+                "filtered by accept/reject patterns",
+            );
+            continue;
+        }
+
+        // Download
+        // 完全合一：此 match 是串行/并行唯一的 outcome 处理（spider
+        // 模式不下钻 = 原串行语义；304 计入 any_downloaded = 两路
+        // 统一后的 wget 语义）。
+        match retriever.retrieve_new_chain_with_retry(&url_str) {
+            Ok(RetrieveOutcome::Success(body_result)) => {
+                shared.any_downloaded.store(true, Ordering::Relaxed);
+                // 架构 #7：累加下载统计
+                stats_bytes.fetch_add(body_result.bytes_read, std::sync::atomic::Ordering::Relaxed);
+                stats_files.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                // spider 模式不下钻（spider 只检查链接，不递归抓取）。
+                if !shared.config.recursive.spider {
+                    if let Some(lpath) = body_result.local_file.as_deref() {
+                        let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
+                        descend_and_enqueue_into(
+                            lpath, &url_str, &entry, &mut q,
+                            shared.max_depth, &shared.config, &shared.start_url_parsed,
+                            html_extractor, css_extractor,
+                        );
+                        // 唤醒等队列的 worker。
+                        shared.queue_cv.notify_all();
+                    }
+                }
+            }
+            Ok(RetrieveOutcome::NotModified) => {
+                // §3.2-L27/R5：304 计入 any_downloaded（wget
+                // `-N --mirror` 全 304 → exit 0），并从本地副本下钻。
+                shared.any_downloaded.store(true, Ordering::Relaxed);
+                let local = retriever
+                    .download_registry()
+                    .get_local(&url_str)
+                    .cloned();
+                if !shared.config.recursive.spider {
+                    if let Some(lpath) = local {
+                        let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
+                        descend_and_enqueue_into(
+                            &lpath, &url_str, &entry, &mut q,
+                            shared.max_depth, &shared.config, &shared.start_url_parsed,
+                            html_extractor, css_extractor,
+                        );
+                        shared.queue_cv.notify_all();
+                    }
+                }
+            }
+            Ok(RetrieveOutcome::Redirected(target)) => {
+                let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
+                // Arch 6.3-4: count redirect hops and enforce
+                // --max-redirect (a server returning an unbounded chain
+                // of distinct redirect URLs would never terminate).
+                let next_hops = entry.redirect_count + 1;
+                if next_hops <= shared.max_redirect {
+                    if !q.is_visited(&target) {
+                        q.push(QueueEntry {
+                            url: target,
+                            referer: Some(url_str.clone()),
+                            depth: entry.depth,
+                            expect_html: entry.expect_html,
+                            expect_css: entry.expect_css,
+                            redirect_count: next_hops,
+                            inline_requisite: false,
+                            redirect_follow: true,
+                        });
+                        // 唤醒等队列的 worker。
+                        shared.queue_cv.notify_all();
+                    }
+                } else {
+                    warn!(
+                        "max redirects ({}) exceeded following {} -- not re-queuing {}",
+                        shared.max_redirect, url_str, target
+                    );
+                    shared.error_flag.store(true, Ordering::Relaxed);
+                }
+            }
+            Ok(RetrieveOutcome::SpiderOnly) => {}
+            Err(e) => {
+                warn!("error retrieving {}: {}", url_str, e);
+                shared.error_flag.store(true, Ordering::Relaxed);
+            }
+        }
+
+        if let Some(wait) = shared.config.wait {
+            // 架构 R3：--random-wait 作用于**每次检索
+            // 之间**的等待（wget sleep_between_retrievals，
+            // retr.c——抖动 [0.5×wait, 1.5×wait)），此前
+            // 只在重试退避生效、下载间隔固定 wait。
+            let effective = if shared.config.random_wait {
+                use rand::Rng;
+                let r: f64 = rand::thread_rng().gen_range(0.0..1.0);
+                std::time::Duration::from_secs_f64(
+                    (0.5 + r) * wait.as_secs_f64(),
+                )
+            } else {
+                wait
+            };
+            debug!("waiting {:?}", effective);
+            std::thread::sleep(effective);
+        }
+
+        // _active guard drops here: active_count is
+        // decremented AFTER all queue pushes so other
+        // workers don't exit early.
+    }
 }
 
 #[cfg(test)]
