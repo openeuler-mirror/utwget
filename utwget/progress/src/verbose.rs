@@ -252,11 +252,26 @@ impl ProgressDisplay for VerboseProgress {
             FinishStatus::Error(ref err) => {
                 let _ = stderr.write_all(format!("--{}--  error: {}\n", Self::timestamp_str(), err).as_bytes());
             }
+            // 审查 §4.6-M8：两条文案此前互换——AlreadyExists（--no-clobber）
+            // 应为「文件已存在」，NotModified（304）应为「已完整获取」。
+            // 与 bar.rs/dot.rs 的 status::already_exists_line /
+            // not_modified_line 对齐。
             FinishStatus::AlreadyExists => {
-                let _ = stderr.write_all(b"Server file no newer than local file -- not retrieving.\n");
+                let _ = stderr.write_all(
+                    ut_core::i18n::translate("utwget.status_already_exists").as_bytes(),
+                );
+                let _ = stderr.write_all(b"\n");
             }
-            FinishStatus::NotModified(_) => {
-                let _ = stderr.write_all(b"The file is already fully retrieved; nothing to do.\n");
+            FinishStatus::NotModified(custom) => {
+                if let Some(text) = custom {
+                    let _ = stderr.write_all(text.as_bytes());
+                    let _ = stderr.write_all(b"\n");
+                } else {
+                    let _ = stderr.write_all(
+                        ut_core::i18n::translate("utwget.status_fully_retrieved").as_bytes(),
+                    );
+                    let _ = stderr.write_all(b"\n");
+                }
             }
             FinishStatus::Redirected(ref new_url) => {
                 let _ = stderr.write_all(format!("--{}--  redirected to: {}\n", Self::timestamp_str(), new_url).as_bytes());
