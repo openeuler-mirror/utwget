@@ -45,6 +45,74 @@ use std::sync::OnceLock;
 use tokio_rustls::TlsConnector;
 use rustls::ClientConfig;
 
+/// 审查 §4.3：h2 API 的错误此前全是 `Box<dyn Error>`——调用方
+///（h2_integration）只能 `downcast_ref::<io::Error>()` 靠运行时类型
+/// 识别超时，类型化信息全丢。统一为类型化错误；`io::Error` 作
+/// `#[from]` 保留底层 kind（TimedOut 归类仍可行）。
+#[derive(Debug)]
+pub enum H2Error {
+    /// 底层 I/O 错误（含 connect/timeout 的 TimedOut kind）。
+    Io(std::io::Error),
+    /// TCP/TLS/HTTP-2 握手失败。
+    Handshake(String),
+    /// 连接建立失败（含 async 上下文误用）。
+    Connect(String),
+    /// 协议层失败（server 无 h2、流重置等）。
+    Protocol(String),
+}
+
+impl std::fmt::Display for H2Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            H2Error::Io(e) => write!(f, "{}", e),
+            H2Error::Handshake(s) => write!(f, "handshake failed: {}", s),
+            H2Error::Connect(s) => write!(f, "connect failed: {}", s),
+            H2Error::Protocol(s) => write!(f, "protocol error: {}", s),
+        }
+    }
+}
+
+impl std::error::Error for H2Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            H2Error::Io(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for H2Error {
+    fn from(e: std::io::Error) -> Self { H2Error::Io(e) }
+}
+
+impl From<h2::Error> for H2Error {
+    fn from(e: h2::Error) -> Self { H2Error::Protocol(e.to_string()) }
+}
+
+impl From<rustls::pki_types::InvalidDnsNameError> for H2Error {
+    fn from(e: rustls::pki_types::InvalidDnsNameError) -> Self {
+        H2Error::Handshake(format!("invalid server name: {}", e))
+    }
+}
+
+impl From<&str> for H2Error {
+    fn from(s: &str) -> Self { H2Error::Protocol(s.to_string()) }
+}
+
+impl From<String> for H2Error {
+    fn from(s: String) -> Self { H2Error::Protocol(s) }
+}
+
+/// h2 API 的统一错误别名。
+pub type H2Result<T> = Result<T, H2Error>;
+
+impl H2Error {
+    /// 是否为超时（调用方按 ReadTimeout/ConnectionTimeout 归类）。
+    pub fn is_timeout(&self) -> bool {
+        matches!(self, H2Error::Io(e) if e.kind() == std::io::ErrorKind::TimedOut)
+    }
+}
+
 /// Shared global tokio runtime for HTTP/2 operations.
 /// Using a single runtime avoids creating one per H2Client, which would
 /// spawn a fresh thread pool each time.
@@ -65,7 +133,7 @@ pub fn is_inside_async_runtime() -> bool {
 ///
 /// 代码审查 S5：原 3 处 .expect("failed to create H2 runtime") 在系统资源
 /// 耗尽时会 panic。现在统一返回 Result，调用方可优雅降级。
-fn h2_runtime_or_err() -> Result<&'static Runtime, Box<dyn std::error::Error>> {
+fn h2_runtime_or_err() -> H2Result<&'static Runtime> {
     if let Some(rt) = H2_RUNTIME.get() {
         return Ok(rt);
     }
@@ -82,7 +150,7 @@ fn h2_runtime_or_err() -> Result<&'static Runtime, Box<dyn std::error::Error>> {
 /// Single source of truth: both `ut-http` (client) and `ut-retriever`
 /// (integration layer) drive their H2 work on THIS runtime (arch 6.3-3:
 /// previously each crate lazily built its own 2-worker runtime).
-pub fn shared_h2_runtime() -> Result<&'static Runtime, Box<dyn std::error::Error>> {
+pub fn shared_h2_runtime() -> H2Result<&'static Runtime> {
     h2_runtime_or_err()
 }
 
@@ -119,7 +187,7 @@ impl H2Client {
     pub fn from_sender(
         sender: SendRequest<Bytes>,
         read_timeout: Option<std::time::Duration>,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    ) -> H2Result<Self> {
         // Use a shared global runtime to avoid creating one per connection.
         let runtime: &'static tokio::runtime::Runtime = h2_runtime_or_err()?;
         Ok(H2Client {
@@ -154,7 +222,7 @@ impl H2Client {
         tls_config: ClientConfig,
         connect_timeout: Option<std::time::Duration>,
         read_timeout: Option<std::time::Duration>,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    ) -> H2Result<Self> {
         Self::connect_resolved(host, port, None, tls_config, connect_timeout, read_timeout)
     }
 
@@ -172,13 +240,15 @@ impl H2Client {
         tls_config: ClientConfig,
         connect_timeout: Option<std::time::Duration>,
         read_timeout: Option<std::time::Duration>,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    ) -> H2Result<Self> {
         if is_inside_async_runtime() {
             // block_on from inside a runtime panics; fail cleanly instead
             // (review bug#12).
-            return Err("H2Client::connect is a blocking facade; it must not be \
-                        called from within an async runtime context"
-                .into());
+            return Err(H2Error::Connect(
+                "H2Client::connect is a blocking facade; it must not be \
+                 called from within an async runtime context"
+                    .into(),
+            ));
         }
         let runtime: &'static Runtime = h2_runtime_or_err()?;
 
@@ -200,10 +270,7 @@ impl H2Client {
                 match attempt {
                     Ok(r) => r?,
                     Err(_) => {
-                        return Err(Box::new(std::io::Error::new(
-                            std::io::ErrorKind::TimedOut,
-                            "connect timeout",
-                        )) as Box<dyn std::error::Error>)
+                        return Err(H2Error::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "connect timeout")));
                     }
                 }
             }
@@ -225,10 +292,7 @@ impl H2Client {
                 match attempt {
                     Ok(r) => r?,
                     Err(_) => {
-                        return Err(Box::new(std::io::Error::new(
-                            std::io::ErrorKind::TimedOut,
-                            "TLS handshake timed out",
-                        )) as Box<dyn std::error::Error>)
+                        return Err(H2Error::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "TLS handshake timed out")));
                     }
                 }
             }
@@ -240,7 +304,7 @@ impl H2Client {
         let use_http2 = alpn.map(|p| p == b"h2").unwrap_or(false);
 
         if !use_http2 {
-            return Err("Server does not support HTTP/2".into());
+            return Err(H2Error::Protocol("Server does not support HTTP/2".into()));
         }
 
         // Perform HTTP/2 handshake (connection preface). 协议审查 K1：
@@ -252,10 +316,7 @@ impl H2Client {
                 match attempt {
                     Ok(r) => r?,
                     Err(_) => {
-                        return Err(Box::new(std::io::Error::new(
-                            std::io::ErrorKind::TimedOut,
-                            "HTTP/2 handshake timed out",
-                        )) as Box<dyn std::error::Error>)
+                        return Err(H2Error::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "HTTP/2 handshake timed out")));
                     }
                 }
             }
@@ -291,7 +352,7 @@ impl H2Client {
     pub fn send_request(
         &mut self,
         request: Request<()>,
-    ) -> Result<(Response<RecvStream>, SendStream<Bytes>), Box<dyn std::error::Error>> {
+    ) -> H2Result<(Response<RecvStream>, SendStream<Bytes>)> {
         self.send_request_with_end(request, true)
     }
 
@@ -305,17 +366,19 @@ impl H2Client {
         &mut self,
         request: Request<()>,
         end_of_stream: bool,
-    ) -> Result<(Response<RecvStream>, SendStream<Bytes>), Box<dyn std::error::Error>> {
+    ) -> H2Result<(Response<RecvStream>, SendStream<Bytes>)> {
         if is_inside_async_runtime() {
-            return Err("H2Client::send_request_with_end must not be called from \
-                        within an async runtime context (block_on would panic)"
-                .into());
+            return Err(H2Error::Connect(
+                "H2Client::send_request_with_end must not be called from \
+                 within an async runtime context (block_on would panic)"
+                    .into(),
+            ));
         }
         let read_timeout = self.read_timeout;
         let fut = async {
             let (response_future, send_stream) = self.sender.send_request(request, end_of_stream)?;
             let response = response_future.await?;
-            Ok::<_, Box<dyn std::error::Error>>((response, send_stream))
+            Ok::<_, H2Error>((response, send_stream))
         };
         // 协议审查 K1：响应头接收此前无界——静默服务器可挂死整个下载。
         // 套上 read_timeout（--read-timeout/--timeout）；超时以
@@ -325,10 +388,10 @@ impl H2Client {
                 .runtime
                 .block_on(async { tokio::time::timeout(t, fut).await })
                 .map_err(|_| {
-                    Box::new(std::io::Error::new(
+                    H2Error::Io(std::io::Error::new(
                         std::io::ErrorKind::TimedOut,
                         "timed out waiting for HTTP/2 response head",
-                    )) as Box<dyn std::error::Error>
+                    ))
                 })??,
             None => self.runtime.block_on(fut)?,
         };
@@ -387,11 +450,13 @@ impl H2Client {
         &mut self,
         send_stream: &mut SendStream<Bytes>,
         body: Bytes,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> H2Result<()> {
         if is_inside_async_runtime() {
-            return Err("H2Client::send_body must not be called from within an \
-                        async runtime context (block_on would panic)"
-                .into());
+            return Err(H2Error::Connect(
+                "H2Client::send_body must not be called from within an \
+                 async runtime context (block_on would panic)"
+                    .into(),
+            ));
         }
         self.runtime.block_on(async {
             send_stream.send_data(body, true)?;

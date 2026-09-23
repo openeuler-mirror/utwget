@@ -10,7 +10,7 @@
 //! repeated requests to the same host reuse the same connection, avoiding
 //! the expensive TLS + HTTP/2 handshake on every request.
 
-use std::io::{Read, Write};
+
 use std::net::ToSocketAddrs;
 use std::sync::{Arc, Mutex, OnceLock};
 use log::debug;
@@ -614,12 +614,11 @@ impl Drop for H2Retriever {
 /// io::Error(TimedOut) 上抛——映射为可重试的 ConnectionTimeout，
 /// 而非笼统的 Http2（终态）错误。
 fn map_h2_connect_error(
-    e: Box<dyn std::error::Error>,
+    e: ut_http::h2::H2Error,
     connect_timeout: Option<std::time::Duration>,
 ) -> RetrieveError {
-    if e.downcast_ref::<std::io::Error>()
-        .map_or(false, |io| io.kind() == std::io::ErrorKind::TimedOut)
-    {
+    // 审查 §4.3：H2Error 类型化后超时归类不再依赖运行时 downcast。
+    if e.is_timeout() {
         return RetrieveError::Protocol(match connect_timeout {
             Some(t) => WgetError::ConnectionTimeout(t),
             None => WgetError::ReadTimeout,
@@ -631,10 +630,8 @@ fn map_h2_connect_error(
 /// 协议审查 K1：H2 请求/响应头错误归类。响应头等待超时映射为可重试
 /// 的 ReadTimeout（与 HTTP/1.1 路径 classify_read_error 的语义一致）；
 /// 其余仍为 Http2 终态。
-fn map_h2_request_error(e: Box<dyn std::error::Error>) -> WgetError {
-    if e.downcast_ref::<std::io::Error>()
-        .map_or(false, |io| io.kind() == std::io::ErrorKind::TimedOut)
-    {
+fn map_h2_request_error(e: ut_http::h2::H2Error) -> WgetError {
+    if e.is_timeout() {
         return WgetError::ReadTimeout;
     }
     WgetError::Http2(format!("request failed: {}", e))
