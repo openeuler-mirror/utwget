@@ -329,108 +329,130 @@ impl RustlsConnector {
             verifier
         };
 
-        // 如果用户通过 --ciphers 指定了 cipher suite 列表，用自定义 CryptoProvider。
-        // 否则使用默认 provider（包含 ring 的全部 cipher suite）。
-        if let Some(suites) = custom_suites {
-            if !suites.is_empty() {
-                // 构造自定义 CryptoProvider：ring 默认 provider 但 cipher_suites 被过滤
-                let provider = Arc::new(rustls::crypto::CryptoProvider {
-                    cipher_suites: suites.to_vec(),
-                    ..rustls::crypto::ring::default_provider()
-                });
-                let cfg = if !should_verify {
-                    let verifier: Arc<dyn ServerCertVerifier> = wrap_verifier(Arc::new(SkipServerVerification));
-                    ClientConfig::builder_with_provider(provider)
-                        .with_protocol_versions(versions)
-                        .map_err(|e| TlsError::HandshakeFailed(format!(
-                        "TLS configuration error: {} (hint: --ciphers may have excluded all suites usable with the selected protocol versions; try adding TLS13_AES_128_GCM_SHA256 or TLS12_ECDHE_RSA_WITH_AES_128_GCM_SHA256, or drop --ciphers)", e)))?
-                        .dangerous()
-                        .with_custom_certificate_verifier(verifier)
-                } else if let Some(crl_list) = crls {
-                    // 有 CRL 时，用 WebPkiServerVerifier + with_crls 做吊销检查
-                    let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
+        // 审查 §4.2：verifier 组装此前是 custom-suites × 默认 两条路径
+        // 各 4 分支（共 8 段逐行复制的 builder.with_protocol_versions +
+        // verifier 装配）——加一种 verifier 组合要改 8 处。收敛为：
+        // provider 选择 → verifier 选择 → 统一 finish 三步。
+        let builder_err_hint = |e: rustls::Error| -> TlsError {
+            TlsError::HandshakeFailed(format!(
+                "TLS configuration error: {} (hint: --ciphers may have excluded all suites usable with the selected protocol versions; try adding TLS13_AES_128_GCM_SHA256 or TLS12_ECDHE_RSA_WITH_AES_128_GCM_SHA256, or drop --ciphers)",
+                e
+            ))
+        };
+
+        enum Verifier {
+            Skip,
+            WebPki { crls: Vec<rustls::pki_types::CertificateRevocationListDer<'static>> },
+            WebPkiPlain,
+            None,
+        }
+        let verifier = if !should_verify {
+            Verifier::Skip
+        } else if let Some(crl_list) = crls {
+            Verifier::WebPki { crls: crl_list.to_vec() }
+        } else if pinned_pins.is_some() {
+            Verifier::WebPkiPlain
+        } else {
+            Verifier::None
+        };
+
+        let use_custom_suites = custom_suites.map_or(false, |s| !s.is_empty());
+        let maybe_cfg = if use_custom_suites {
+            let suites = custom_suites.unwrap();
+            let provider = Arc::new(rustls::crypto::CryptoProvider {
+                cipher_suites: suites.to_vec(),
+                ..rustls::crypto::ring::default_provider()
+            });
+            let builder = ClientConfig::builder_with_provider(provider)
+                .with_protocol_versions(versions)
+                .map_err(builder_err_hint)?;
+            match verifier {
+                Verifier::Skip => Some(builder.dangerous()
+                    .with_custom_certificate_verifier(wrap_verifier(Arc::new(SkipServerVerification)))),
+                Verifier::WebPki { ref crls } => {
+                    let v = rustls::client::WebPkiServerVerifier::builder_with_provider(
                         Arc::new(root_store.clone()),
-                        provider.clone(),
+                        Arc::new(rustls::crypto::ring::default_provider()),
                     )
-                    .with_crls(crl_list.iter().cloned())
+                    .with_crls(crls.iter().cloned())
                     .build()
                     .map_err(|e| TlsError::CertError(format!("CRL verifier build error: {}", e)))?;
-                    let verifier = wrap_verifier(verifier as Arc<dyn ServerCertVerifier>);
-                    ClientConfig::builder_with_provider(provider)
-                        .with_protocol_versions(versions)
-                        .map_err(|e| TlsError::HandshakeFailed(format!(
-                        "TLS configuration error: {} (hint: --ciphers may have excluded all suites usable with the selected protocol versions; try adding TLS13_AES_128_GCM_SHA256 or TLS12_ECDHE_RSA_WITH_AES_128_GCM_SHA256, or drop --ciphers)", e)))?
-                        .dangerous()
-                        .with_custom_certificate_verifier(verifier)
-                } else {
-                    // 无 CRL 但可能有 pinnedpubkey
-                    if pinned_pins.is_some() {
-                        let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
-                            Arc::new(root_store.clone()),
-                            provider.clone(),
-                        )
+                    Some(builder.dangerous()
+                        .with_custom_certificate_verifier(wrap_verifier(v as Arc<dyn ServerCertVerifier>)))
+                }
+                Verifier::WebPkiPlain => {
+                    let v = rustls::client::WebPkiServerVerifier::builder_with_provider(
+                        Arc::new(root_store.clone()),
+                        Arc::new(rustls::crypto::ring::default_provider()),
+                    )
+                    .build()
+                    .map_err(|e| TlsError::CertError(format!("verifier build error: {}", e)))?;
+                    Some(builder.dangerous()
+                        .with_custom_certificate_verifier(wrap_verifier(v as Arc<dyn ServerCertVerifier>)))
+                }
+                Verifier::None => None,
+            }
+        } else {
+            let builder = ClientConfig::builder_with_provider(Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .with_protocol_versions(versions)
+            .map_err(|e| {
+                TlsError::HandshakeFailed(format!(
+                    "TLS configuration error: {} (hint: check --ciphers vs protocol versions)",
+                    e
+                ))
+            })?;
+            match verifier {
+                Verifier::Skip => Some(builder.dangerous()
+                    .with_custom_certificate_verifier(wrap_verifier(Arc::new(SkipServerVerification)))),
+                Verifier::WebPki { ref crls } => {
+                    let v = rustls::client::WebPkiServerVerifier::builder(Arc::new(root_store.clone()))
+                        .with_crls(crls.iter().cloned())
+                        .build()
+                        .map_err(|e| TlsError::CertError(format!("CRL verifier build error: {}", e)))?;
+                    Some(builder.dangerous()
+                        .with_custom_certificate_verifier(wrap_verifier(v as Arc<dyn ServerCertVerifier>)))
+                }
+                Verifier::WebPkiPlain => {
+                    let v = rustls::client::WebPkiServerVerifier::builder(Arc::new(root_store.clone()))
                         .build()
                         .map_err(|e| TlsError::CertError(format!("verifier build error: {}", e)))?;
-                        let verifier = wrap_verifier(verifier as Arc<dyn ServerCertVerifier>);
-                        ClientConfig::builder_with_provider(provider)
-                            .with_protocol_versions(versions)
-                            .map_err(|e| TlsError::HandshakeFailed(format!(
-                        "TLS configuration error: {} (hint: --ciphers may have excluded all suites usable with the selected protocol versions; try adding TLS13_AES_128_GCM_SHA256 or TLS12_ECDHE_RSA_WITH_AES_128_GCM_SHA256, or drop --ciphers)", e)))?
-                            .dangerous()
-                            .with_custom_certificate_verifier(verifier)
-                    } else {
-                        ClientConfig::builder_with_provider(provider)
-                            .with_protocol_versions(versions)
-                            .map_err(|e| TlsError::HandshakeFailed(format!(
-                        "TLS configuration error: {} (hint: --ciphers may have excluded all suites usable with the selected protocol versions; try adding TLS13_AES_128_GCM_SHA256 or TLS12_ECDHE_RSA_WITH_AES_128_GCM_SHA256, or drop --ciphers)", e)))?
-                            .with_root_certificates(root_store.clone())
-                    }
-                };
-
-                return match client_auth {
-                    Some((certs, key)) => cfg.with_client_auth_cert(certs, key)
-                        .map_err(|e| TlsError::CertError(e.to_string())),
-                    None => Ok(cfg.with_no_client_auth()),
-                };
+                    Some(builder.dangerous()
+                        .with_custom_certificate_verifier(wrap_verifier(v as Arc<dyn ServerCertVerifier>)))
+                }
+                Verifier::None => None,
             }
-        }
+        };
 
-        // 默认路径（无 --ciphers 或匹配为空）
-        let cfg = if !should_verify {
-            let verifier: Arc<dyn ServerCertVerifier> = wrap_verifier(Arc::new(SkipServerVerification));
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_protocol_versions(versions)
-                .map_err(|e| TlsError::HandshakeFailed(format!("TLS configuration error: {} (hint: check --ciphers vs protocol versions)", e)))?
-                .dangerous()
-                .with_custom_certificate_verifier(verifier)
-        } else if let Some(crl_list) = crls {
-            // 有 CRL 时，用 WebPkiServerVerifier + with_crls 做吊销检查
-            let verifier = rustls::client::WebPkiServerVerifier::builder(Arc::new(root_store.clone()))
-                .with_crls(crl_list.iter().cloned())
-                .build()
-                .map_err(|e| TlsError::CertError(format!("CRL verifier build error: {}", e)))?;
-            let verifier = wrap_verifier(verifier as Arc<dyn ServerCertVerifier>);
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_protocol_versions(versions)
-                .map_err(|e| TlsError::HandshakeFailed(format!("TLS configuration error: {} (hint: check --ciphers vs protocol versions)", e)))?
-                .dangerous()
-                .with_custom_certificate_verifier(verifier)
-        } else if pinned_pins.is_some() {
-            // 有 pinnedpubkey 但无 CRL
-            let verifier = rustls::client::WebPkiServerVerifier::builder(Arc::new(root_store.clone()))
-                .build()
-                .map_err(|e| TlsError::CertError(format!("verifier build error: {}", e)))?;
-            let verifier = wrap_verifier(verifier as Arc<dyn ServerCertVerifier>);
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_protocol_versions(versions)
-                .map_err(|e| TlsError::HandshakeFailed(format!("TLS configuration error: {} (hint: check --ciphers vs protocol versions)", e)))?
-                .dangerous()
-                .with_custom_certificate_verifier(verifier)
-        } else {
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_protocol_versions(versions)
-                .map_err(|e| TlsError::HandshakeFailed(format!("TLS configuration error: {} (hint: check --ciphers vs protocol versions)", e)))?
-                .with_root_certificates(root_store.clone())
+        // Verifier::None → 标准 root-store 路径（无需 dangerous verifier）。
+        let cfg = match maybe_cfg {
+            Some(cfg) => cfg,
+            None => {
+                if use_custom_suites {
+                    let suites = custom_suites.unwrap();
+                    let provider = Arc::new(rustls::crypto::CryptoProvider {
+                        cipher_suites: suites.to_vec(),
+                        ..rustls::crypto::ring::default_provider()
+                    });
+                    ClientConfig::builder_with_provider(provider)
+                        .with_protocol_versions(versions)
+                        .map_err(builder_err_hint)?
+                        .with_root_certificates(root_store.clone())
+                } else {
+                    ClientConfig::builder_with_provider(Arc::new(
+                        rustls::crypto::ring::default_provider(),
+                    ))
+                    .with_protocol_versions(versions)
+                    .map_err(|e| {
+                        TlsError::HandshakeFailed(format!(
+                            "TLS configuration error: {} (hint: check --ciphers vs protocol versions)",
+                            e
+                        ))
+                    })?
+                    .with_root_certificates(root_store.clone())
+                }
+            }
         };
 
         match client_auth {
