@@ -223,7 +223,7 @@ impl H2Client {
         connect_timeout: Option<std::time::Duration>,
         read_timeout: Option<std::time::Duration>,
     ) -> H2Result<Self> {
-        Self::connect_resolved(host, port, None, tls_config, connect_timeout, read_timeout)
+        Self::connect_resolved(host, port, None, None, tls_config, connect_timeout, read_timeout)
     }
 
     /// like [`Self::connect`]，但接受调用方**预解析**的 `SocketAddr`。
@@ -231,12 +231,17 @@ impl H2Client {
     /// 审查 §4.2：H2 直连此前用 tokio 内置解析——DNS 超时策略、缓存
     /// 与 H1 路径（retriever dns::resolve_with_timeout）行为分叉。
     /// retriever 侧解析后传入 `addr`（`None` 回退 tokio 解析）；
-    /// `host` 仍用于 TLS SNI。注意 `--bind-address` 需要本地 socket
-    /// 绑定，tokio 的 `TcpSocket::bind` 路径由调用方经 addr 完成。
+    /// `host` 仍用于 TLS SNI。
+    ///
+    /// 审查 §4.9：`bind` 为本地绑定地址（--bind-address 经
+    /// `ut_net::tcp::parse_bind_addr` 预解析），经 tokio `TcpSocket`
+    /// 绑定后建连——H2 直连不再忽略本地绑定。
+    #[allow(clippy::too_many_arguments)]
     pub fn connect_resolved(
         host: &str,
         port: u16,
         addr: Option<std::net::SocketAddr>,
+        bind: Option<std::net::SocketAddr>,
         tls_config: ClientConfig,
         connect_timeout: Option<std::time::Duration>,
         read_timeout: Option<std::time::Duration>,
@@ -259,22 +264,59 @@ impl H2Client {
         // black-holed address). IDN hosts are converted to punycode first
         // (M19), matching the TLS path — the previous raw hostname made
         // every IDN HTTP/2 connect fail and fall back to HTTP/1.1.
-        let addr = match addr {
-            Some(a) => a.to_string(),
-            None => format!("{}:{}", ut_core::url::to_punycode(host), port),
+        // TCP 建连：`bind` 存在时经 tokio TcpSocket 本地绑定（--bind-
+        // address，审查 §4.9：H2 直连此前完全忽略本地绑定，注释宣称
+        // 「调用方经 addr 完成」但实际未实现）；`addr` 为调用方预解析
+        // 的 SocketAddr（None 回退 tokio 内置解析）。
+        let remote: std::net::SocketAddr = match addr {
+            Some(a) => a,
+            None => {
+                let s = format!("{}:{}", ut_core::url::to_punycode(host), port);
+                s.parse()
+                    .map_err(|e| H2Error::Connect(format!("invalid target address: {}", e)))?
+            }
         };
         let tcp = match connect_timeout {
             Some(t) => {
-                let attempt =
-                    runtime.block_on(async { tokio::time::timeout(t, TcpStream::connect(addr)).await });
+                let attempt = runtime.block_on(async {
+                    tokio::time::timeout(t, async {
+                        match bind {
+                            Some(local) => {
+                                let socket = if remote.is_ipv4() {
+                                    tokio::net::TcpSocket::new_v4()?
+                                } else {
+                                    tokio::net::TcpSocket::new_v6()?
+                                };
+                                socket.bind(local)?;
+                                socket.connect(remote).await
+                            }
+                            None => TcpStream::connect(remote).await,
+                        }
+                    })
+                    .await
+                });
                 match attempt {
                     Ok(r) => r?,
                     Err(_) => {
-                        return Err(H2Error::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "connect timeout")));
+                        return Err(H2Error::Io(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "connect timeout",
+                        )));
                     }
                 }
             }
-            None => runtime.block_on(TcpStream::connect(addr))?,
+            None => match bind {
+                Some(local) => runtime.block_on(async {
+                    let socket = if remote.is_ipv4() {
+                        tokio::net::TcpSocket::new_v4()?
+                    } else {
+                        tokio::net::TcpSocket::new_v6()?
+                    };
+                    socket.bind(local)?;
+                    socket.connect(remote).await
+                })?,
+                None => runtime.block_on(TcpStream::connect(remote))?,
+            },
         };
 
         // Parse server name for TLS (punycode for IDN hosts)

@@ -277,8 +277,18 @@ impl H2Retriever {
                 host
             )))
         })?;
+        // 审查 §4.9：--bind-address 经 parse_bind_addr 预解析为本地
+        // SocketAddr（家族与 remote 对齐），H2 直连经 tokio TcpSocket
+        // 绑定后建连——与 H1 路径（create_tcp_stream →
+        // connect_with_bind）语义一致。
+        let bind = config
+            .bind_address
+            .as_deref()
+            .map(|b| ut_net::tcp::parse_bind_addr(b, &target))
+            .transpose()
+            .map_err(|e| RetrieveError::Protocol(WgetError::SocketError(e)))?;
         let client = ut_http::h2::H2Client::connect_resolved(
-            host, port, Some(target), tls_config, connect_timeout, read_timeout,
+            host, port, Some(target), bind, tls_config, connect_timeout, read_timeout,
         )
         .map_err(|e| map_h2_connect_error(e, connect_timeout))?;
 

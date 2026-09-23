@@ -57,11 +57,11 @@ use std::time::Duration;
 /// # Errors
 ///
 /// Returns the underlying `io::Error` on parse/bind/connect/poll failure.
-pub fn connect_with_bind(
-    remote: &SocketAddr,
-    bind_addr: &str,
-    timeout: Option<Duration>,
-) -> io::Result<TcpStream> {
+/// Parse a `--bind-address` string into a local `SocketAddr` for the
+/// given remote (审查 §4.9：H2 直连此前完全忽略 --bind-address，H1/H2
+/// 的解析逻辑必须单一来源)。裸 IP 接受（端口 0，OS 分配）；家族与
+/// remote 不匹配时回退到 remote 家族的通配地址。
+pub fn parse_bind_addr(bind_addr: &str, remote: &SocketAddr) -> io::Result<SocketAddr> {
     // Parse the bind address. If no port is given, use port 0 (OS picks).
     let bind: SocketAddr = match bind_addr.parse() {
         Ok(a) => a,
@@ -75,7 +75,7 @@ pub fn connect_with_bind(
     };
 
     // Use a SocketAddr in the same family as the remote.
-    let bind = match remote {
+    Ok(match remote {
         SocketAddr::V4(_) => match bind {
             SocketAddr::V4(_) => bind,
             SocketAddr::V6(_) => {
@@ -90,7 +90,15 @@ pub fn connect_with_bind(
                 "[::]:0".parse().unwrap()
             }
         },
-    };
+    })
+}
+
+pub fn connect_with_bind(
+    remote: &SocketAddr,
+    bind_addr: &str,
+    timeout: Option<Duration>,
+) -> io::Result<TcpStream> {
+    let bind = parse_bind_addr(bind_addr, remote)?;
 
     // Create socket via libc, bind, connect, then wrap as TcpStream.
     unsafe {
