@@ -550,7 +550,7 @@ impl WgetrcParser {
                 config.warc.filename = Some(value.to_string());
             }
             "warc_maxsize" | "warc-maxsize" | "warcmaxsize" | "warc_max_size" | "warc-max-size" => {
-                config.warc.max_size = parse_warc_maxsize(value);
+                config.warc.max_size = crate::config_mapping::parse_warc_maxsize(value);
             }
             "warc_tempdir" | "warc-tempdir" | "warctempdir" => {
                 config.warc.tempdir = Some(PathBuf::from(value));
@@ -999,17 +999,7 @@ fn parse_secure_protocol(s: &str) -> Result<ut_core::SecureProtocol, ConfigError
     }
 }
 
-/// Parse a WARC max-size value with wget-compatible suffixes.
-///
-/// Accepts plain byte counts and values with K/M/G/T suffixes (e.g.
-/// "100K", "2.5G"). The special value "inf" means unlimited, which
-/// wget represents as 0.
-fn parse_warc_maxsize(s: &str) -> Option<u64> {
-    if s.trim().eq_ignore_ascii_case("inf") {
-        return Some(0);
-    }
-    ut_core::utils::parse_size_string(s)
-}
+
 
 /// Parse a duration string into an optional `Duration`.
 ///
