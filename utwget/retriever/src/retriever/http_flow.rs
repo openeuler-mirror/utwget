@@ -1,0 +1,896 @@
+//! HTTP 下载流程编排：retrieve_inner 主循环、retrieve_http 各阶段
+//! （输出路径 → 存在检查 → 续传 → 请求 → 认证协商/重定向 → 正文消费
+//! → finalize）、会话状态更新（cookie/HSTS/凭据解析）。
+//!
+//! Split from the monolithic `retriever.rs` (arch review §3.1). Declared
+//! as a CHILD module of `retriever` so `Retriever`'s private fields remain
+//! accessible without widening visibility. 上游：wire.rs（请求发送）、
+//! fs_sink.rs（落盘）、ui.rs（日志/输出）、body.rs（InFlightResponse）。
+
+// Inherit the parent module's imports and items (child sees private items).
+#[allow(unused_imports)]
+use super::*;
+
+impl Retriever {
+    /// Retrieve a URL that has already been parsed, with an optional referer.
+    ///
+    /// # Arguments
+    ///
+    /// * `url` - The parsed URL to download.
+    /// * `referer` - Optional referer URL string.
+    ///
+    /// # Returns
+    ///
+    /// A `RetrieveOutcome` on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns `RetrieveError` if the download fails.
+    pub(crate) fn retrieve_parsed(
+        &mut self,
+        url: &ParsedUrl,
+        referer: Option<&str>,
+    ) -> Result<RetrieveOutcome, RetrieveError> {
+        let mut state = ProtocolState::default();
+        self.retrieve_inner(url, &mut state, referer)
+    }
+
+    /// Retrieve an FTP URL through an HTTP proxy.
+    ///
+    /// Mirrors GNU wget's `ftp_retr_http_loop` (ftp.c): the proxy is sent
+    /// `GET ftp://[user[:pass]@]host[:port]/path HTTP/1.1` with an absolute
+    /// request URI, and the proxy performs the FTP transfer itself. Proxy
+    /// credentials are sent as Basic auth (http.c:1962-1970). Resume is
+    /// impossible through the proxy (no REST support), so the file is
+    /// always fetched whole. `Connection: close` keeps the exchange
+    /// one-shot — FTP proxying is rare enough that pooling adds no value.
+    ///
+    /// # Errors
+    ///
+    /// Returns `RetrieveError` on connection, protocol, or file errors.
+    pub(crate) fn retrieve_ftp_via_http_proxy(
+        &mut self,
+        url: &ParsedUrl,
+        output_path: &Path,
+    ) -> Result<RetrieveOutcome, RetrieveError> {
+        let start = Instant::now();
+        let proxy = resolve_proxy(url, &self.config);
+        info!("using FTP-over-HTTP proxy {}:{}", proxy.host, proxy.port);
+
+        // Absolute ftp:// URI for the proxy. wget includes the URL's
+        // userinfo in the request target (ftp.c:452-470).
+        let mut target = "ftp://".to_string();
+        if let Some(ref user) = url.user {
+            target.push_str(user);
+            if let Some(ref pass) = url.password {
+                target.push(':');
+                target.push_str(pass);
+            }
+            target.push('@');
+        }
+        target.push_str(&url.host);
+        target.push(':');
+        target.push_str(&url.port.to_string());
+        target.push_str(&url.full_path());
+
+        let mut req = HttpRequest::new(
+            ut_core::types::HttpMethod::Get,
+            target,
+            url.host_header(),
+        );
+        let user_agent = self.config.http.user_agent.as_deref().unwrap_or(ut_core::config::DEFAULT_USER_AGENT);
+        req.header("User-Agent", user_agent);
+        req.header("Accept", "*/*");
+        req.header("Connection", "close");
+        // Proxy authentication (Basic), distinct from the FTP target's creds.
+        // 协议审查 X2：仅有用户名时也发 Basic（密码按空处理），此前
+        // 缺密码即静默不发。
+        if let Some(ref user) = proxy.user {
+            let pass = proxy.password.as_ref().map(|p| p.as_str()).unwrap_or("");
+            let creds = crate::utils::base64_encode(&format!("{}:{}", user.as_str(), pass));
+            req.header("Proxy-Authorization", format!("Basic {}", creds));
+        }
+
+        let mut stream = self.create_tcp_stream(&proxy.host, proxy.port)?;
+        stream
+            .write_all(&req.serialize().map_err(RetrieveError::Io)?)
+            .map_err(RetrieveError::Io)?;
+        stream.flush().map_err(RetrieveError::Io)?;
+
+        let (response, leftover) = read_response_head(&mut stream)?;
+        if response.status_code != 200 {
+            // A proxy that cannot reach the FTP server typically answers
+            // 404/502/504; surface the status like an HTTP error.
+            return Err(RetrieveError::Protocol(WgetError::Http {
+                status: response.status_code,
+                message: format!("FTP proxy error for {}", url.display()),
+            }));
+        }
+
+        // Open the output file (full download; no resume through a proxy).
+        let file = crate::utils::open_output_file(output_path, true, false)
+            .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
+        let mut rate_writer = apply_rate_limit(file, self.config.limit_rate);
+
+        let total_size = if self.config.ignore_length {
+            None
+        } else {
+            response.content_length()
+        };
+        self.progress.reset();
+        self.progress.begin_with_output_path(
+            &url.display(),
+            &output_path.to_string_lossy(),
+            total_size,
+            Some(0),
+        );
+
+        // The response head reader may have consumed body bytes that
+        // arrived in the same TCP segment as the head — feed them back
+        // before reading from the socket, or the body appears truncated.
+        let body_reader: Box<dyn Read + Send> = if leftover.is_empty() {
+            Box::new(stream)
+        } else {
+            Box::new(std::io::Cursor::new(leftover).chain(stream))
+        };
+        let mut source = BodySource::Plain(body_reader);
+        let body_result = stream_response_body(
+            &mut source,
+            &mut rate_writer,
+            &response,
+            self.progress.as_mut(),
+            0,
+            self.config.ignore_length,
+        )?;
+
+        let elapsed = start.elapsed();
+        self.progress.finish(ut_progress::FinishStatus::Success {
+            downloaded: body_result.bytes,
+            elapsed,
+        });
+
+        let result = BodyResult {
+            bytes_read: body_result.bytes,
+            elapsed: start.elapsed(),
+            local_file: if self.config.delete_after { None } else { Some(output_path.to_path_buf()) },
+            content_type: response.headers.content_type().map(|s| s.to_string()),
+        };
+        Ok(RetrieveOutcome::Success(result))
+    }
+
+    /// Perform an HTTP or HTTPS download.
+    pub(crate) fn retrieve_http(
+        &mut self,
+        url: &ParsedUrl,
+        opts: &mut RequestOptions,
+        state: &mut ProtocolState,
+        output_path: &Path,
+    ) -> Result<RetrieveOutcome, RetrieveError> {
+        let start = Instant::now();
+        let (cookie_str, creds, req) = self.prepare_request(url, opts);
+
+        debug!("HTTP request: {} {}", req.method, req.path);
+        self.log_request_phase(url, &req);
+
+        // Try HTTP/2 if enabled and applicable. On success the real response
+        // (status/headers/body) flows into the same handling as HTTP/1.1 below
+        // (server-response, cookies, redirects, auth, file writing). Any failure
+        // falls back to HTTP/1.1.
+        let response = self.send_request(url, &req)?;
+
+        self.log_response_phase(&response);
+
+        // Cookie + HSTS processing runs for EVERY response, including
+        // spider/HEAD ones — wget handles Set-Cookie (http.c:3535-3561)
+        // and Strict-Transport-Security (http.c:3676-3690) in gethttp
+        // regardless of --spider. The previous spider early-return below
+        // skipped both.
+        self.update_session_state(url, &response);
+
+        // 304 Not Modified：无论 spider 与否都是"文件未变"（wget 的
+        // 304 处理先于 spider 分支；架构 H-4 后 304 不再被 is_redirect
+        // 吞掉，需在此显式处理）。304 body 实际为 header-only，按
+        // keep-alive 纪律小 body 排空后连接可复用。
+        if response.not_modified() {
+            self.discard_pending_body(&response, 64 * 1024);
+            self.progress.finish(ut_progress::FinishStatus::NotModified(None));
+            return Ok(RetrieveOutcome::NotModified);
+        }
+
+        // Spider mode: if response is successful, report file exists and return
+        // without downloading the body (matches wget --spider behavior).
+        // Redirects are handled in the redirect block below so the spider does
+        // follow the chain (wget --spider follows redirects too).
+        if self.config.recursive.spider && !response.is_redirect() {
+            if response.status_code >= 200 && response.status_code < 300 {
+                // wget-compatible spider output via i18n (GNU wget http.c:
+                // "Remote file exists."); the previous hardcoded Chinese
+                // bypassed the i18n system entirely.
+                eprintln!("{}", ut_core::i18n::translate("utwget.spider_exists"));
+                return Ok(RetrieveOutcome::SpiderOnly);
+            } else {
+                return Err(RetrieveError::Response(WgetError::Http {
+                    status: response.status_code,
+                    message: response.reason.clone(),
+                }));
+            }
+        }
+
+        // Authentication retry loop (up to 3 rounds for NTLM's extra
+        // round trip) — see handle_auth_retry.
+        let response = self.handle_auth_retry(url, opts, state, response, cookie_str.as_deref(), creds.as_ref())?;
+
+        let ct = response.headers.content_type().map(|s| s.to_string());
+        let resp_meta = self.http_response_to_meta(&response, ct.as_deref());
+
+        // 架构 H-4：仅在有 Location 时才进入重定向处理——wget 对无
+        // Location 的 3xx 按普通响应继续（http.c），原实现会构造
+        // Redirected(原 URL) 触发同一 URL 循环重取直至 max-redirect。
+        if response.is_redirect() && response.location().is_some() {
+            return self.handle_redirect(url, opts, state, &response);
+        }
+
+        // -N fallback: the server may have IGNORED If-Modified-Since and
+        // answered 200 with the full entity. GNU wget compares the remote
+        // Last-Modified against the local timestamp and (when known) the
+        // local size: remote not newer + sizes match → nothing to retrieve
+        // (http.c:4003-4026 "Server file has not changed on remote server
+        // since last download."). The previous behavior unconditionally
+        // re-downloaded and overwrote the local file. `if_modified_since`
+        // being set implies the local file existed when the request was
+        // built (build_request_options derives it from its mtime).
+        if self.config.timestamping && self.config.if_modified_since {
+            if let (Some(local_t), Some(remote_lm)) =
+                (opts.if_modified_since, resp_meta.last_modified)
+            {
+                if remote_lm <= local_t {
+                    let local_len = fs::metadata(output_path).map(|m| m.len()).ok();
+                    let remote_len = response.content_length();
+                    // wget: (contlen == -1 || contlen == orig_file_size)
+                    let size_ok = match (remote_len, local_len) {
+                        (Some(r), Some(l)) => r == l,
+                        (None, _) => true,
+                        (Some(_), None) => false,
+                    };
+                    if size_ok {
+                        info!(
+                            "Server file not newer than local file {} -- not retrieving.",
+                            output_path.display()
+                        );
+                        self.discard_pending_body(&response, 64 * 1024);
+                        // 架构 #11：-N 跳过用 wget 专属文案（含本地路径）
+                        self.progress.finish(ut_progress::FinishStatus::NotModified(
+                            Some(ut_progress::status::timestamp_skip_line(output_path)),
+                        ));
+                        return Ok(RetrieveOutcome::NotModified);
+                    }
+                }
+            }
+        }
+
+        // For 4xx errors (except 416 Range Not Satisfiable), never save the body
+        // to match wget behavior: error responses are not written to disk.
+        // --content-on-error overrides this and keeps the error body.
+        if response.is_client_error()
+            && response.status_code != 416
+            && !opts.content_on_error
+        {
+            self.progress.finish(ut_progress::FinishStatus::Error(format!(
+                "错误 {}：{}。",
+                response.status_code,
+                response.reason
+            )));
+            return Err(RetrieveError::Response(WgetError::Http {
+                status: response.status_code,
+                message: response.reason.clone(),
+            }));
+        }
+
+        if response.is_server_error() && !opts.content_on_error {
+            return Err(RetrieveError::Response(WgetError::Http {
+                status: response.status_code,
+                message: response.reason.clone(),
+            }));
+        }
+
+        // 架构 #4（功能实测）：长度/保存行移到错误与重定向分流**之后**——
+        // 404 等错误响应不会先打印"长度/正在保存至"再报错（输出流
+        // 自相矛盾）；wget 仅在真正要保存时打印（http.c）。
+        self.log_transfer_plan(&response, output_path, state.resume_position);
+
+        // Content-Disposition 文件名、目录创建（--no/--force-directories）
+        // 与 --unlink：见 resolve_output_location（架构 M3）。
+        let output_path = self.resolve_output_location(&response, output_path)?;
+
+
+        // Handle --start-pos: use configured start position or computed resume position
+        let mut effective_resume_pos = self.config.start_position.unwrap_or(state.resume_position);
+        state.resume_position = effective_resume_pos;
+
+        // Validate the resume offset against the actual response.
+        //
+        // - 416 Range Not Satisfiable: the local file already covers the
+        //   requested range (wget treats this as "file already fully
+        //   retrieved; nothing to do"). Never write the 416 body to the file.
+        if response.status_code == 416 {
+            // 416: the local file already covers the requested range —
+            // drain the (small) body and keep the connection alive.
+            self.discard_pending_body(&response, 64 * 1024);
+            self.progress.finish(ut_progress::FinishStatus::NotModified(None));
+            let result = BodyResult {
+                bytes_read: 0,
+                elapsed: start.elapsed(),
+                local_file: (!self.config.delete_after).then(|| output_path.to_path_buf()),
+                content_type: response.headers.content_type().map(|s| s.to_string()),
+            };
+            return Ok(RetrieveOutcome::Success(result));
+        }
+        // - 200 (server ignored our Range): the response is the full entity.
+        //   If the local file already has that many bytes it is complete;
+        //   otherwise restart from scratch instead of appending the full
+        //   body to the partial file (which would corrupt it).
+        //   架构 H-12：完整性判定用 wget 的 `restval >= contlen` 语义
+        //   （http.c:4030——本地文件不小于远端即视为已完整）；此前用
+        //   严格相等，本地文件比远端大时（远端文件被截断/替换为更小
+        //   版本）会重启下载而非判定完整。
+        else if effective_resume_pos > 0 && response.status_code == 200 {
+            let remote_len = response.content_length();
+            let complete = remote_len.map(|len| effective_resume_pos >= len).unwrap_or(false);
+            if !complete {
+                warn!(
+                    "server ignored Range request, restarting download of {} from scratch",
+                    output_path.display()
+                );
+                effective_resume_pos = 0;
+                state.resume_position = 0;
+            } else {
+                self.progress.finish(ut_progress::FinishStatus::AlreadyExists);
+                let result = BodyResult {
+                    bytes_read: 0,
+                    elapsed: start.elapsed(),
+                    local_file: if self.config.delete_after { None } else { Some(output_path.to_path_buf()) },
+                    content_type: resp_meta.content_type.clone(),
+                };
+                return Ok(RetrieveOutcome::Success(result));
+            }
+        }
+        // - 206 (Partial Content): verify the server honored our exact offset.
+        //   If Content-Range does not start where we asked, bail out: the
+        //   response body is only the tail fragment the server chose to send,
+        //   and falling through to the truncated open below would destroy the
+        //   existing file and replace it with that fragment (P0-5). GNU wget
+        //   quits with RANGEERR and leaves the local file untouched
+        //   (http.c:4056-4063).
+        else if effective_resume_pos > 0 && response.status_code == 206 {
+            let server_start = response.content_range_start();
+            if server_start != Some(effective_resume_pos) {
+                warn!(
+                    "server returned Content-Range {:?}, requested resume from {}; \
+                     the Range request was misunderstood by the server, quitting \
+                     (local file left untouched)",
+                    server_start, effective_resume_pos
+                );
+                return Err(RetrieveError::Response(WgetError::RangeMismatch));
+            }
+        }
+
+        let resume_for_open = effective_resume_pos;
+
+        // GNU wget treats -O - as "write to stdout". When output_document
+        // is "-", we write the body to stdout instead of opening a file.
+        let write_to_stdout = output_path == std::path::Path::new("-");
+
+        let mut file: Box<dyn io::Write> = if write_to_stdout {
+            Box::new(io::BufWriter::with_capacity(IO_BUFFER_SIZE, io::stdout()))
+        } else {
+            Box::new(
+                io::BufWriter::with_capacity(
+                    IO_BUFFER_SIZE,
+                    crate::utils::open_output_file(&output_path, resume_for_open == 0, resume_for_open > 0)
+                        .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, &output_path)))?,
+                )
+            )
+        };
+
+        // Use Content-Length for progress, unless ignore_length is set
+        let total_size = if self.config.ignore_length {
+            None
+        } else {
+            resp_meta.content_length.and_then(|cl| cl.checked_add(effective_resume_pos))
+        };
+
+        self.progress.reset();
+        self.transfer_resume_for_bar = Some(effective_resume_pos);
+        self.progress.begin_with_output_path(&url.display(), &output_path.to_string_lossy(), total_size, Some(effective_resume_pos));
+
+        // --save-headers: prepend the raw response head to the OUTPUT file
+        // ahead of the body (GNU wget http.c:1709-1712 writes `head` into
+        // fp when restval == 0), not a `.headers` sidecar file. Only for
+        // fresh downloads — a resumed file must not grow a second head.
+        if self.config.http.save_headers && resume_for_open == 0 {
+            let mut head = format!(
+                "{} {} {}\r\n",
+                response.version, response.status_code, response.reason
+            );
+            for (k, v) in response.headers.iter() {
+                head.push_str(&format!("{}: {}\r\n", k, v));
+            }
+            head.push_str("\r\n");
+            file.write_all(head.as_bytes()).map_err(RetrieveError::Io)?;
+        }
+
+        let mut body_bytes_read = 0u64;
+        // 审查 §3.1：整体 take() InFlightResponse——move 语义保证本阶段
+        // 之后不会残留半消费的 wire 状态。
+        if let Some(mut inflight) = self.inflight.take() {
+            let Some((leftover, mut source)) = inflight.body.take() else {
+                return self.finalize_success(url, &response, &resp_meta, &output_path, body_bytes_read, start.elapsed(), state);
+            };
+            // HEAD responses have no body (RFC 7230 §3.3). Skip body
+            // reading entirely to avoid hanging on a non-existent body
+            // when the server sends Content-Length but no data.
+            if inflight.method == ut_core::types::HttpMethod::Head {
+                debug!("HEAD response: skipping body read");
+                // Drain any leftover bytes (should be empty for HEAD).
+                body_bytes_read = 0;
+                // Connection is reusable (no body to drain).
+                inflight.return_connection(&mut self.connection_pool);
+            } else {
+            // Determine if the response body is compressed (Content-Encoding).
+            // If so, wrap the writer in a flate2 decompressor so that compressed
+            // bytes read from the transport are decompressed before hitting disk.
+            // This must happen AFTER de-chunking (handled inside stream_response_body),
+            // since Content-Encoding applies to the entity body, not the transfer.
+            // 决策三重门控见 should_decompress_gzip（架构 H-5）。
+            let encoding = response.headers.get("Content-Encoding");
+            let writer: Box<dyn io::Write> = match encoding {
+                #[cfg(feature = "compression")]
+                Some(e) if crate::utils::should_decompress_gzip(
+                    Some(e),
+                    self.config.compression,
+                    &url.file,
+                ) => {
+                    debug!("decompressing gzip response body");
+                    Box::new(flate2::write::GzDecoder::new(file))
+                }
+                _ => Box::new(file),
+            };
+
+            // 限速：将 writer 用 RateLimitedWriter 包装，使 --limit-rate
+            // 对 HTTP/HTTPS 下载也生效（此前仅 FTP 路径应用了限速）。
+            let mut writer: Box<dyn io::Write> =
+                apply_rate_limit(writer, self.config.limit_rate);
+
+            let stream_result = stream_response_body(
+                &mut io::Cursor::new(leftover).chain(&mut source),
+                &mut writer,
+                &response,
+                &mut *self.progress,
+                state.resume_position,
+                self.config.ignore_length,
+            );
+            // Flush the (possibly decompressing) writer before dropping, so all
+            // pending decompressed bytes are written to the underlying file.
+            // A flush failure (e.g. disk full) means the file on disk is
+            // truncated. Propagate this as an error so the caller doesn't
+            // report a "successful" download with a truncated file.
+            if let Err(e) = writer.flush() {
+                log::warn!("flush error after body write: {}", e);
+                // 取走的 inflight 直接丢弃：连接不回池（状态不可信）。
+                return Err(RetrieveError::Io(e));
+            }
+            // On success, try to return the connection to the pool for Keep-Alive.
+            // On error, drop the connection (do not reuse potentially-broken connections).
+            match stream_result {
+                Ok(result) => {
+                    body_bytes_read = result.bytes;
+                    // Only reuse the connection if the body was fully drained
+                    // (Content-Length complete or chunked terminator). EOF-delimited
+                    // or truncated bodies mean the server closed the connection;
+                    // attempting to reuse it would yield stale bytes or immediate EOF.
+                    if result.connection_reusable {
+                        inflight.return_connection(&mut self.connection_pool);
+                    }
+                }
+                Err(err) => {
+                    // Body read failed: connection may be in an inconsistent state.
+                    // Discard it (do not return to pool — the taken inflight
+                    // simply drops) and propagate the error.
+                    return Err(err);
+                }
+            }
+            } // end else (non-HEAD)
+        }
+        // Note: file (wrapped in BufWriter, possibly in a decompressor) was
+        // flushed and dropped inside the if-let above. If inflight was None,
+        // file is dropped at end of function with no data to write.
+
+        let elapsed = start.elapsed();
+        self.finalize_success(url, &response, &resp_meta, &output_path, body_bytes_read, elapsed, state)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn handle_auth_retry(
+        &mut self,
+        url: &ParsedUrl,
+        opts: &mut RequestOptions,
+        state: &mut ProtocolState,
+        mut response: HttpResponse,
+        cookie_str: Option<&str>,
+        creds: Option<&ut_core::types::Credentials>,
+    ) -> Result<HttpResponse, RetrieveError> {
+        let mut auth_round = 0u32;
+        const MAX_AUTH_ROUNDS: u32 = 3;
+        while response.status_code == 401 && creds.is_some() && auth_round < MAX_AUTH_ROUNDS {
+            auth_round += 1;
+            // Drain the 401 response body so the connection can go back to
+            // the pool for the authenticated retry, instead of being
+            // discarded by the inflight overwrite below (GNU
+            // wget skip_short_body, http.c). Only bodies with a known,
+            // bounded Content-Length are drained; anything else (chunked,
+            // EOF-delimited, huge) drops the connection as before.
+            self.discard_pending_body(&response, 64 * 1024);
+            let www_auth = response.headers.www_authenticate();
+            if www_auth.is_empty() {
+                break;
+            }
+            // 架构 H-8：逐头解析——拼接会破坏 quoted-string 内含逗号的
+            // realm（`Basic realm="a, b"`）。
+            let mut challenges = AuthChallenge::from_www_authenticate_headers(&www_auth);
+            // Try the strongest challenge first: NTLM > Digest > Basic
+            // (GNU wget http.c:2407-2445 stops scanning at NTLM as "the
+            // most secure" challenge). The previous header-order iteration
+            // sent Basic credentials to a server advertising
+            // `Basic, Digest` — a security downgrade. Stable sort keeps
+            // the relative order of equal-strength challenges.
+            challenges.sort_by_key(|c| match c.scheme {
+                AuthScheme::Ntlm => 0,
+                AuthScheme::Digest => 1,
+                AuthScheme::Bearer => 2,
+                AuthScheme::Basic => 3,
+            });
+            let mut auth_succeeded = false;
+            for challenge in &challenges {
+                // Log stale nonce — server says credentials are fine but nonce expired
+                if challenge.stale == Some(true) {
+                    debug!("nonce is stale for {}, retrying with new nonce", url.display());
+                }
+                if let Some(c) = creds {
+                    if let Ok(Some(auth_val)) = self.auth_dispatcher.authenticate(
+                        challenge,
+                        c,
+                        opts.method.as_str(),
+                        &url.full_path(),
+                        opts.post_data.as_deref(),
+                    ) {
+                        let retry_req = build_request(
+                            url,
+                            &self.config,
+                            &opts.headers,
+                            Some(opts.method),
+                            opts.post_data.clone().or(opts.body_data.clone()),
+                            opts.range_start,
+                            opts.if_modified_since.as_ref(),
+                            opts.if_none_match.as_deref(),
+                            cookie_str,
+                            Some(&auth_val),
+                            opts.use_proxy,
+                        );
+                        response = {
+                            let (r, leftover, source, return_info) = self.do_http_request(&retry_req, url)?;
+                            self.inflight = Some(InFlightResponse::from_head(
+                                &r, leftover, source, return_info, opts.method,
+                            ));
+                            r
+                        };
+                        state.auth_finished = true;
+                        self.update_session_state(url, &response);
+                        auth_succeeded = true;
+                        // Register Basic-authenticated hosts so later
+                        // requests to the same host:port send credentials
+                        // preemptively (wget register_basic_auth_host
+                        // http.c:2500) — without the memory every request
+                        // in a session/recursive crawl repeats the 401
+                        // round-trip.
+                        if challenge.scheme == AuthScheme::Basic {
+                            self.basic_authed_hosts
+                                .insert(basic_auth_host_key(&url.host, url.port));
+                        }
+                        break; // try next auth round (may be another 401 for NTLM)
+                    }
+                }
+            }
+            if !auth_succeeded {
+                break; // no challenge succeeded, give up
+            }
+        }
+        Ok(response)
+    }
+
+    /// 重定向处理（调用方保证 response.is_redirect()）。
+    /// 链级计数（--max-redirect）、POST/303 方法降级（RFC 9110，
+    /// wget http.c:3912-3933）、--https-only 降级阻断、跨主机/跨
+    /// scheme 告警、私有 IP SSRF 告警与 --block-private-redirects
+    /// 阻断、小 body 排空后连接复用。返回 Redirected(原始目标)。
+    pub(crate) fn handle_redirect(
+        &mut self,
+        url: &ParsedUrl,
+        opts: &mut RequestOptions,
+        state: &mut ProtocolState,
+        response: &HttpResponse,
+    ) -> Result<RetrieveOutcome, RetrieveError> {
+        state.redirect_count += 1;
+        // Arch 6.6-8: also track the hop at SESSION level. The per-hop
+        // ProtocolState dies between CLI-level follow-ups, so the check
+        // below previously never accumulated; chain_redirect_count
+        // survives across retrieve_with_retry calls within one chain
+        // (reset only at chain start in retrieve()).
+        self.chain_redirect_count += 1;
+        if self.chain_redirect_count > self.config.max_redirect {
+            self.chain_redirect_count = 0; // next independent download starts clean
+            return Err(RetrieveError::Response(WgetError::TooManyRedirects {
+                max: self.config.max_redirect,
+            }));
+        }
+        if let Some(location) = response.location() {
+            let redirect_url = url.merge(location).map_err(RetrieveError::Protocol)?;
+
+            // RFC 9110: when a POST is redirected with 301/302/303, the
+            // follow-up request must be a GET without a body.  GNU wget
+            // (http.c:3912-3933) only downgrades POST to GET for 301/302;
+            // other custom methods (PUT, DELETE, etc.) are preserved.
+            // 303 always downgrades to GET; 307/308 always preserve.
+            let method_is_post = opts.method == ut_core::types::HttpMethod::Post;
+            if method_is_post && (response.status_code == 301
+                || response.status_code == 302
+                || response.status_code == 303)
+            {
+                debug!(
+                    "{} redirect for POST: follow-up will use GET without body",
+                    response.status_code
+                );
+                self.redirect_get_method_urls.insert(redirect_url.display());
+                // Chain-level suspension (wget SUSPEND_METHOD): also set
+                // the session flag so the downgrade survives an HSTS
+                // scheme rewrite of the target URL between hops.
+                self.redirect_method_suspended = true;
+            }
+            // For non-POST methods with 303, also downgrade to GET.
+            if opts.method != ut_core::types::HttpMethod::Get
+                && opts.method != ut_core::types::HttpMethod::Head
+                && response.status_code == 303
+            {
+                self.redirect_get_method_urls.insert(redirect_url.display());
+                self.redirect_method_suspended = true;
+            }
+
+            // Security: block HTTPS -> HTTP downgrade when --https-only is set
+            if self.config.http.https_only && !redirect_url.scheme.is_secure() {
+                warn!("blocking HTTPS->HTTP downgrade (https_only): {} -> {}",
+                    url.display(), redirect_url.display());
+                return Err(RetrieveError::Protocol(WgetError::Other(
+                    format!("HTTPS->HTTP redirect blocked (--https-only): {}", redirect_url.display())
+                )));
+            }
+
+            // Warn about cross-scheme or cross-host redirects for security awareness
+            if url.scheme != redirect_url.scheme {
+                warn!("Cross-scheme redirect: {} -> {}", url.scheme, redirect_url.scheme);
+            }
+            if url.host != redirect_url.host {
+                debug!("Cross-host redirect: {} -> {}", url.host, redirect_url.host);
+            }
+
+            // SSRF awareness: warn if redirect targets a private/loopback address.
+            // GNU wget 默认跟随所有重定向（包括私有 IP），保持兼容性不阻断。
+            // 但通过 eprintln! 直接打到 stderr 让用户立即看到 —— 这是一个
+            // 重要的安全信号：如果该 URL 来自不可信来源（如用户输入或上游
+            // 重定向链），SSRF 攻击者可能借此触达云元数据端点（169.254.169.254）、
+            // 内网服务、loopback 上的管理端口。
+            //
+            // --block-private-redirects 启用时阻断而非仅警告。
+            // is_private_ip 覆盖 loopback（V4/V6）、IPv4-mapped IPv6
+            // （::ffff:127.0.0.1 等已归一化为内嵌 IPv4 再分类）与
+            // ULA/link-local，无需再单独检查 is_loopback。
+            if let Ok(ref ip) = std::net::IpAddr::from_str(&redirect_url.host) {
+                if is_private_ip(ip) {
+                    // 同时打 log 和 stderr，因为 warn! 在 -q 模式下被静音，
+                    // 而 SSRF 是用户应该始终看到的安全信号。
+                    warn!("SSRF risk: redirect targets private/loopback IP {}: {}",
+                        ip, redirect_url.display());
+                    eprintln!("utwget: WARNING: redirect to private/loopback IP {} (potential SSRF): {}",
+                        ip, redirect_url.display());
+
+                    // --block-private-redirects: 阻断重定向到私有 IP
+                    if self.config.block_private_redirects {
+                        return Err(RetrieveError::Protocol(WgetError::Other(
+                            format!("redirect to private/loopback IP {} blocked (--block-private-redirects): {}",
+                                ip, redirect_url.display())
+                        )));
+                    }
+                }
+            }
+
+            self.registry().register_redirection(&url.display(), &redirect_url.display());
+            self.progress.set_redirected(&redirect_url.display());
+            info!("redirected to {}", redirect_url.display());
+            // Drain the (usually tiny) redirect body so the keep-alive
+            // connection returns to the pool for the next hop — wget
+            // skip_short_body's exactly this before following
+            // (http.c:3866-3875). Without it every redirect hop opened
+            // a fresh TCP/TLS connection.
+            self.discard_pending_body(response, 64 * 1024);
+            // The outcome carries the RAW target (wget passes mynewloc
+            // unmasked internally, retr.c:1000-1013): the caller
+            // re-fetches it, and a masked string would turn embedded
+            // credentials into literal "***:***" userinfo that
+            // resolve_credentials would then treat as real ones
+            // (P2-5). Logging above stays masked for safety.
+            return Ok(RetrieveOutcome::Redirected(
+                redirect_url.display_with_credentials(),
+            ));
+        }
+        // 协议审查 R2：3xx 但无 Location——此前返回 Redirected(原
+        // URL)，一旦未来调用点漏掉 location().is_some() 前置检查就会
+        // 同 URL 循环重取直至 max-redirect（潜在死循环）。wget 的行为
+        // 是报 "ERROR: Redirection (%d) without location." 并按
+        // WRONGCODE 终态处理（http.c:4502-4505，exit 8）。对齐：
+        // 返回带状态码的 Http 错误，不再构造自引用重定向。
+        Err(RetrieveError::Response(WgetError::Http {
+            status: response.status_code,
+            message: format!(
+                "redirection ({}) without location",
+                response.status_code
+            ),
+        }))
+    }
+
+    /// 会话状态更新：Set-Cookie 入 jar + HSTS 策略记录。
+    /// 对每个响应执行（包括 spider/HEAD），wget 在 gethttp 中同样
+    /// 不因 --spider 跳过（http.c:3535-3561 / 3676-3690）。
+    pub(crate) fn update_session_state(&mut self, url: &ParsedUrl, response: &HttpResponse) {
+        self.process_cookies(url, &response.headers);
+
+        // Process HSTS policy from the Strict-Transport-Security header.
+        // Only HTTPS responses can establish HSTS policy (RFC 6797 §8.1).
+        #[cfg(feature = "hsts")]
+        {
+            if self.config.hsts.enabled && url.scheme == Scheme::Https {
+                if let Some(sts) = response.headers.get("strict-transport-security") {
+                    self.hsts
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .add_from_header(&url.host, url.port, sts);
+                }
+            }
+        }
+    }
+
+    /// Process Set-Cookie headers from an HTTP response and update the cookie jar.
+    ///
+    /// # Arguments
+    ///
+    /// * `url` - The parsed URL that returned the response.
+    /// * `headers` - The HTTP response headers.
+    pub(crate) fn process_cookies(&mut self, url: &ParsedUrl, headers: &HeaderMap) {
+        if !self.config.cookie.enabled {
+            return;
+        }
+        for cookie_header in headers.set_cookies() {
+            // RFC 6265bis §5.5：非安全连接收到的 cookie 不得覆写 Secure cookie
+            self.cookie_jar
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .parse_set_cookie(
+                    cookie_header,
+                    &url.host,
+                    &url.path,
+                    url.scheme.is_secure(),
+                );
+        }
+    }
+
+    /// Resolve authentication credentials for the given URL.
+    ///
+    /// Checks, in order: `--http-user`/`--http-password`, URL-embedded credentials,
+    /// and the `.netrc` database.
+    ///
+    /// # Arguments
+    ///
+    /// * `url` - The parsed URL.
+    ///
+    /// # Returns
+    ///
+    /// `Some(Credentials)` if credentials are found, `None` otherwise.
+    pub(crate) fn resolve_credentials(&self, url: &ParsedUrl) -> Option<ut_core::types::Credentials> {
+        // GNU wget precedence (http.c:1946-1958): URL-embedded user:pass
+        // wins over --http-user/--http-password, then .netrc. The previous
+        // order preferred the config over the URL, so the two tools picked
+        // different credentials when both were supplied.
+        if let (Some(ref u), Some(ref p)) = (&url.user, &url.password) {
+            return Some(ut_core::types::Credentials::new(u.clone(), p.as_str()));
+        }
+        if let (Some(ref u), Some(ref p)) = (&self.config.http.user, &self.config.http.password) {
+            return Some(ut_core::types::Credentials::new(u.clone(), p.as_str()));
+        }
+        self.netrc
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .lookup(&url.host)
+    }
+
+    /// Convert an HTTP response into a `ResponseMeta` struct for further processing.
+    ///
+    /// Extracts status code, content length, content type, timestamps,
+    /// etag, location, server, accept-ranges, and document flags.
+    ///
+    /// # Arguments
+    ///
+    /// * `response` - The HTTP response.
+    /// * `ct` - Optional content-type string.
+    ///
+    /// # Returns
+    ///
+    /// A `ResponseMeta` with parsed metadata.
+    pub(crate) fn http_response_to_meta(&self, response: &HttpResponse, ct: Option<&str>) -> ResponseMeta {
+        let mut flags = determine_document_flags(ct, response.status_code);
+
+        if response.headers.accept_ranges() {
+            flags |= DocumentFlags::ACCEPT_RANGES;
+        }
+
+        let last_modified = response.headers.last_modified()
+            .and_then(parse_http_date);
+
+        let etag = response.headers.etag().map(|s| s.to_string());
+
+        let location = response.location().map(|s| s.to_string());
+
+        let server = response.headers.server().map(|s| s.to_string());
+
+        let content_length = response.content_length();
+
+        ResponseMeta {
+            status_code: response.status_code,
+            http_version: Some(response.version.clone()),
+            content_length,
+            content_type: ct.map(|s| s.to_string()),
+            last_modified,
+            accept_ranges: response.headers.accept_ranges(),
+            location,
+            etag,
+            server,
+            document_flags: flags,
+            keep_alive: response.keep_alive(),
+        }
+    }
+
+    /// Check whether the download quota has been exceeded.
+    ///
+    /// # Errors
+    ///
+    /// Returns `RetrieveError::Quota` if `--quota` is set and the total
+    /// downloaded bytes meets or exceeds the quota.
+    pub(crate) fn check_quota(&self) -> Result<(), RetrieveError> {
+        if let Some(quota) = self.config.quota {
+            if self.session_downloaded() >= quota {
+                return Err(RetrieveError::Quota);
+            }
+        }
+        Ok(())
+    }
+
+    /// Resolve the effective URL by following any previously registered redirects.
+    ///
+    /// # Arguments
+    ///
+    /// * `url` - The original parsed URL.
+    ///
+    /// # Returns
+    ///
+    /// `Some(ParsedUrl)` if a redirect target is found, `None` otherwise.
+    pub(crate) fn resolve_effective_url(&self, url: &ParsedUrl) -> Option<ParsedUrl> {
+        self.registry().resolve_redirect(&url.display())
+            .and_then(|s| ParsedUrl::parse(&s).ok())
+    }
+}
