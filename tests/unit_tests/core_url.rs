@@ -708,3 +708,29 @@ fn pattern_filter_ignore_case_opt_in() {
     let r = PatternRejectFilter::new(vec!["*.JPG".into()], true);
     assert!(!r.is_accepted("http://x/", "photo.jpg"), "--ignore-case 拒绝");
 }
+
+// ============================================================================
+// 空端口 / userinfo 重建转义（审查 §4.1 低危）
+// ============================================================================
+
+#[test]
+fn parse_empty_port_means_default_port() {
+    // RFC 3986 §3.2.6.3：http://host:/path 的空端口等价默认端口。
+    let url = ParsedUrl::parse("http://example.com:/path").unwrap();
+    assert_eq!(url.host, "example.com");
+    assert_eq!(url.port, 80);
+    assert_eq!(url.path, "/path");
+}
+
+#[test]
+fn merge_reencodes_userinfo_delimiters() {
+    // 密码含 '/'（percent-encoded 形式）：merge() 重建 authority 时
+    // 必须经 encode_userinfo，否则重建串再 parse 失败。
+    let base = ParsedUrl::parse("http://u:p%2Fss@example.com/dir/page").unwrap();
+    let merged = base.merge("/other").unwrap();
+    assert_eq!(merged.host, "example.com");
+    assert_eq!(merged.path, "/other");
+    // 凭据往返保持一致。
+    assert_eq!(merged.user.as_deref(), Some("u"));
+    assert_eq!(merged.password.as_ref().map(|p| p.as_str()), Some("p/ss"));
+}
