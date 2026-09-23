@@ -250,12 +250,18 @@ fn normalize(url: &str) -> String {
         if let Some(port_pos) = host_only.rfind(':') {
             let (h, p) = host_only.split_at(port_pos);
             if p[1..].chars().all(|c| c.is_ascii_digit()) {
+                // 修复：有端口分支此前丢掉 `&no_empty_query[host_end..]`
+                //（路径+query）——所有带端口号站点的 URL 被归一化成裸
+                // host，递归爬取的种子下载后子链接全部被 is_visited
+                // 误判拒绝（端到端测试 serial_recursive_unify_check
+                // 揪出的预先存在 bug）。
                 return format!(
-                    "{}{}{}{}",
+                    "{}{}{}{}{}",
                     no_empty_query[..host_start].to_ascii_lowercase(),
                     userinfo,
                     h.to_ascii_lowercase(),
-                    p
+                    p,
+                    &no_empty_query[host_end..]
                 );
             }
         }
@@ -273,6 +279,32 @@ fn normalize(url: &str) -> String {
 #[cfg(test)]
 mod normalize_tests {
     use super::*;
+
+    /// 回归：有端口分支此前丢掉路径——带端口号站点的 URL 全部被归一
+    /// 化成裸 host，递归爬取种子下载后子链接全部被 is_visited 误判
+    /// 拒绝（端到端测试 serial_recursive_unify_check 揪出）。
+    #[test]
+    fn normalize_keeps_path_with_explicit_port() {
+        assert_eq!(
+            normalize("http://127.0.0.1:8080/index"),
+            "http://127.0.0.1:8080/index"
+        );
+        assert_eq!(
+            normalize("http://example.com:443/a/b?q=1"),
+            "http://example.com:443/a/b?q=1"
+        );
+        // 无端口分支不受影响。
+        assert_eq!(
+            normalize("http://example.com/a/b"),
+            "http://example.com/a/b"
+        );
+        // 归一化仍保留原有语义：host 小写、空 query 剥离、fragment 剥离。
+        assert_eq!(
+            normalize("HTTP://Example.COM:8080/x#frag"),
+            "http://example.com:8080/x"
+        );
+        assert_eq!(normalize("http://example.com:8080/a?"), "http://example.com:8080/a");
+    }
 
     // R6：host 大小写规范化——同一页面中 "Example.com/x" 与
     // "example.com/x" 去重为一次下载
