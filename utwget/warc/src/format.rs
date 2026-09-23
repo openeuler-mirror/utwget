@@ -83,6 +83,10 @@ pub struct WarcHeader {
     pub gzip_compressed: bool,
     /// Reason for truncation if the record was truncated.
     pub truncated: Option<String>,
+    /// WARC-Refers-To（revisit 记录引用的原记录 UUID，审查 §4.7-M3）。
+    pub refers_to: Option<String>,
+    /// WARC-Profile（revisit profile URI，审查 §4.7-M3）。
+    pub profile: Option<String>,
     /// Optional wagon metadata.
     pub wagon: Option<String>,
     /// Payload digest (e.g., "sha1:abc123...") for integrity verification.
@@ -178,6 +182,17 @@ impl WarcHeader {
 
         if let Some(ref t) = self.truncated {
             lines.push(format!("WARC-Truncated: {}", sanitize(t)));
+        }
+
+        if let Some(ref rt) = self.refers_to {
+            // WARC-Refers-To: ISO 28500 UUID 引用格式
+            // <urn:uuid:...>（revisit 记录）。
+            let uuid = rt.trim_start_matches("<urn:uuid:").trim_end_matches('>');
+            lines.push(format!("WARC-Refers-To: <urn:uuid:{}>", sanitize(uuid)));
+        }
+
+        if let Some(ref pf) = self.profile {
+            lines.push(format!("WARC-Profile: {}", sanitize(pf)));
         }
 
         if let Some(ref w) = self.wagon {

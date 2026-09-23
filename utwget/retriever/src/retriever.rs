@@ -114,6 +114,10 @@ pub struct Retriever {
     /// Optional WARC writer for archiving downloaded content.
     #[cfg(feature = "warc")]
     warc: Option<WarcWriterImpl>,
+    /// 审查 §4.7-M2：最近一次 WARC Request 记录的 UUID——response
+    /// 记录写 WARC-Concurrent-To 关联请求/响应对。
+    #[cfg(feature = "warc")]
+    last_request_id: Option<String>,
     /// Connection pool for reusing TCP and TLS connections.
     connection_pool: TlsConnectionPool,
     /// 审查 §3.1：响应头已读、正文未消费的 wire 状态（leftover+body
@@ -322,6 +326,8 @@ impl Retriever {
             shared_downloaded: None,
             #[cfg(feature = "warc")]
             warc: None,
+            #[cfg(feature = "warc")]
+            last_request_id: None,
             connection_pool: pool,
             inflight: None,
             transfer_resume_for_bar: None,

@@ -1138,6 +1138,8 @@ fn test_warc_header_serialize() {
         target_uri: "http://example.com/".into(),
         gzip_compressed: false,
         truncated: None,
+        refers_to: None,
+        profile: None,
         wagon: None,
             payload_digest: None,
             block_digest: None,

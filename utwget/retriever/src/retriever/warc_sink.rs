@@ -38,14 +38,21 @@ impl Retriever {
         };
         let (header_bytes, body) = split_request_wire(&wire);
         if let Some(ref mut warc) = self.warc {
-            if let Err(e) = warc.write_request(
+            match warc.write_request(
                 &url.display(),
                 &request.method.to_string(),
                 header_bytes,
                 body,
                 Utc::now(),
             ) {
-                warn!("WARC request write failed: {}", e);
+                Ok(id) => {
+                    // 审查 §4.7-M2：缓存 Request UUID，response 记录写
+                    // WARC-Concurrent-To 关联请求/响应对。
+                    self.last_request_id = Some(id);
+                }
+                Err(e) => {
+                    warn!("WARC request write failed: {}", e);
+                }
             }
         }
     }
@@ -68,6 +75,7 @@ impl Retriever {
             let ct = meta.content_type.as_deref().unwrap_or("application/octet-stream");
             let server_ip = self.last_server_ip.replace(None);
             let http_version = meta.http_version.as_deref().unwrap_or("HTTP/1.1");
+            let concurrent_to = self.last_request_id.take();
             if output_path.exists() {
                 match std::fs::File::open(output_path) {
                     Ok(mut body_file) => {
@@ -80,6 +88,7 @@ impl Retriever {
                             ct,
                             date,
                             server_ip.as_deref(),
+                            concurrent_to,
                         ) {
                             warn!("WARC write failed: {}", e);
                         }
@@ -88,7 +97,7 @@ impl Retriever {
                         warn!("WARC: failed to open body {}: {}", output_path.display(), e);
                     }
                 }
-            } else if let Err(e) = warc.write_response(
+            } else if let Err(e) = warc.write_response_linked(
                 url,
                 http_version,
                 response.status_code,
@@ -97,6 +106,7 @@ impl Retriever {
                 ct,
                 date,
                 server_ip.as_deref(),
+                concurrent_to,
             ) {
                 warn!("WARC write failed: {}", e);
             }
