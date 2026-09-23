@@ -548,20 +548,22 @@ impl Retriever {
             return Ok(RetrieveOutcome::SpiderOnly);
         }
 
-        // When file exists and will be overwritten, rotate the old file into
-        // backups (file -> file.1 -> file.2 -> ... -> file.N) while still
-        // writing the new content to the original path — matches GNU wget
-        // --backups behavior.
-        if output_path.exists() {
-            let n_backups = self.config.backups.unwrap_or(0);
-            if n_backups > 0 {
-                debug!("file exists, rotating backups for: {:?}", output_path);
-                rotate_backups(&output_path, n_backups);
-            }
-        }
-
+        // 审查 §4.6-M12：resume 计算必须先于 --backups rotate——rotate
+        // 把 file 移到 file.1 后 compute_resume_position 发现文件不存在
+        // → resume=0 → -c 全量重下。wget 的 restval 在 rotate/open 之前
+        // 确定（http.c:2541-2556）。rotate 仅在无续传时执行。
         let resume_pos = self.compute_resume_position(&output_path)?;
         state.resume_position = resume_pos;
+
+        if output_path.exists() {
+            let n_backups = self.config.backups.unwrap_or(0);
+            if n_backups > 0 && resume_pos == 0 {
+                debug!("file exists, rotating backups for: {:?}", output_path);
+                rotate_backups(&output_path, n_backups);
+            } else if n_backups > 0 {
+                debug!("resuming from {} — skipping backup rotation", resume_pos);
+            }
+        }
 
         let mut opts = self.build_request_options(&effective_url, referer, Some(resume_pos));
 
