@@ -386,3 +386,24 @@ machine ftp.example.com
     // Machine without login/password should not match
     assert!(db.lookup("ftp.example.com").is_none());
 }
+
+// ============================================================================
+// macdef 宏体到空行为止（审查 §4.1）
+// ============================================================================
+
+#[test]
+fn macdef_does_not_swallow_following_entries() {
+    use ut_core::netrc::NetrcDb;
+
+    // netrc 规范：macdef 宏体以空行结束；规范文件在宏体后有空行，
+    // 其后的 machine 条目必须照常解析（此前宏体吞到 EOF）。
+    let content = "machine a.example.com login ua password pa\n\
+                   macdef upload\n  put file.txt\n  quit\n\
+                   \n\
+                   machine b.example.com login ub password pb\n";
+    let mut db = NetrcDb::new();
+    db.load_from_str(content);
+    // macdef 之后的 machine 条目必须仍然可查（此前被宏体吞掉）。
+    let b = db.lookup("b.example.com").expect("entry after macdef must survive");
+    assert_eq!(b.username, "ub");
+}

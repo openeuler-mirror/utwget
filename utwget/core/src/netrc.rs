@@ -186,8 +186,13 @@ impl NetrcDb {
                             i += 1;
                             let macro_name = tokens[i].clone();
                             i += 1;
+                            // netrc 语义（审查 §4.1）：宏体到**空行**为止，
+                            // 其后的 machine/login 条目照常解析。此前宏体
+                            // 吞掉文件所有剩余 token——macdef 之后的
+                            // machine 条目全部丢失。tokenize 在每个空行
+                            // 处压入空串哨兵，遇哨兵即结束宏体。
                             let mut macro_body = Vec::new();
-                            while i < tokens.len() {
+                            while i < tokens.len() && !tokens[i].is_empty() {
                                 macro_body.push(tokens[i].as_str());
                                 i += 1;
                             }
