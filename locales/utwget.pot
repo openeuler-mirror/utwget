@@ -1,0 +1,985 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: utwget 0.1.0\n"
+"Report-Msgid-Bugs-To: https://github.com/anomalyco/utwget/issues\n"
+"POT-Creation-Date: 2026-09-24 00:31+0000\n"
+"PO-Revision-Date: 2026-09-24 00:31+0000\n"
+"Last-Translator: utwget maintainers\n"
+"Language-Team: utwget maintainers\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=n>1;\n"
+#: src/auth_password_prompt
+msgid "utwget.auth_password_prompt"
+msgstr ""
+
+#: src/auth_password_prompt_default
+msgid "utwget.auth_password_prompt_default"
+msgstr ""
+
+#: src/auth_username_prompt
+msgid "utwget.auth_username_prompt"
+msgstr ""
+
+#: src/checksum_unverified
+msgid "utwget.checksum_unverified"
+msgstr ""
+
+#: src/checksum_verified
+msgid "utwget.checksum_verified"
+msgstr ""
+
+#: src/downloaded_info
+msgid "utwget.downloaded_info"
+msgstr ""
+
+#: src/downloading_to
+msgid "utwget.downloading_to"
+msgstr ""
+
+#: src/error
+msgid "utwget.error"
+msgstr ""
+
+#: src/error_auth_failed
+msgid "utwget.error_auth_failed"
+msgstr ""
+
+#: src/error_connection_refused
+msgid "utwget.error_connection_refused"
+msgstr ""
+
+#: src/error_dns_failure
+msgid "utwget.error_dns_failure"
+msgstr ""
+
+#: src/error_downloading
+msgid "utwget.error_downloading"
+msgstr ""
+
+#: src/error_file_not_found
+msgid "utwget.error_file_not_found"
+msgstr ""
+
+#: src/error_invalid_header
+msgid "utwget.error_invalid_header"
+msgstr ""
+
+#: src/error_invalid_url
+msgid "utwget.error_invalid_url"
+msgstr ""
+
+#: src/error_network
+msgid "utwget.error_network"
+msgstr ""
+
+#: src/error_no_url
+msgid "utwget.error_no_url"
+msgstr ""
+
+#: src/error_read_failed
+msgid "utwget.error_read_failed"
+msgstr ""
+
+#: src/error_ssl
+msgid "utwget.error_ssl"
+msgstr ""
+
+#: src/error_timeout
+msgid "utwget.error_timeout"
+msgstr ""
+
+#: src/error_too_many_redirects
+msgid "utwget.error_too_many_redirects"
+msgstr ""
+
+#: src/error_write_failed
+msgid "utwget.error_write_failed"
+msgstr ""
+
+#: src/help_accept
+msgid "utwget.help_accept"
+msgstr ""
+
+#: src/help_accept_regex
+msgid "utwget.help_accept_regex"
+msgstr ""
+
+#: src/help_adjust_extension
+msgid "utwget.help_adjust_extension"
+msgstr ""
+
+#: src/help_append_output
+msgid "utwget.help_append_output"
+msgstr ""
+
+#: src/help_ask_password
+msgid "utwget.help_ask_password"
+msgstr ""
+
+#: src/help_auth_no_challenge
+msgid "utwget.help_auth_no_challenge"
+msgstr ""
+
+#: src/help_background
+msgid "utwget.help_background"
+msgstr ""
+
+#: src/help_backup_converted
+msgid "utwget.help_backup_converted"
+msgstr ""
+
+#: src/help_backups
+msgid "utwget.help_backups"
+msgstr ""
+
+#: src/help_base
+msgid "utwget.help_base"
+msgstr ""
+
+#: src/help_bind_address
+msgid "utwget.help_bind_address"
+msgstr ""
+
+#: src/help_block_private_redirects
+msgid "utwget.help_block_private_redirects"
+msgstr ""
+
+#: src/help_body_data
+msgid "utwget.help_body_data"
+msgstr ""
+
+#: src/help_body_file
+msgid "utwget.help_body_file"
+msgstr ""
+
+#: src/help_ca_certificate
+msgid "utwget.help_ca_certificate"
+msgstr ""
+
+#: src/help_ca_directory
+msgid "utwget.help_ca_directory"
+msgstr ""
+
+#: src/help_certificate
+msgid "utwget.help_certificate"
+msgstr ""
+
+#: src/help_certificate_type
+msgid "utwget.help_certificate_type"
+msgstr ""
+
+#: src/help_ciphers
+msgid "utwget.help_ciphers"
+msgstr ""
+
+#: src/help_compression
+msgid "utwget.help_compression"
+msgstr ""
+
+#: src/help_concurrency
+msgid "utwget.help_concurrency"
+msgstr ""
+
+#: src/help_config
+msgid "utwget.help_config"
+msgstr ""
+
+#: src/help_connect_timeout
+msgid "utwget.help_connect_timeout"
+msgstr ""
+
+#: src/help_content_disposition
+msgid "utwget.help_content_disposition"
+msgstr ""
+
+#: src/help_content_on_error
+msgid "utwget.help_content_on_error"
+msgstr ""
+
+#: src/help_continue
+msgid "utwget.help_continue"
+msgstr ""
+
+#: src/help_convert_file_only
+msgid "utwget.help_convert_file_only"
+msgstr ""
+
+#: src/help_convert_links
+msgid "utwget.help_convert_links"
+msgstr ""
+
+#: src/help_crl_file
+msgid "utwget.help_crl_file"
+msgstr ""
+
+#: src/help_cut_dirs
+msgid "utwget.help_cut_dirs"
+msgstr ""
+
+#: src/help_debug
+msgid "utwget.help_debug"
+msgstr ""
+
+#: src/help_default_page
+msgid "utwget.help_default_page"
+msgstr ""
+
+#: src/help_delete_after
+msgid "utwget.help_delete_after"
+msgstr ""
+
+#: src/help_directories
+msgid "utwget.help_directories"
+msgstr ""
+
+#: src/help_directory_prefix
+msgid "utwget.help_directory_prefix"
+msgstr ""
+
+#: src/help_dns_timeout
+msgid "utwget.help_dns_timeout"
+msgstr ""
+
+#: src/help_domains
+msgid "utwget.help_domains"
+msgstr ""
+
+#: src/help_download
+msgid "utwget.help_download"
+msgstr ""
+
+#: src/help_email
+msgid "utwget.help_email"
+msgstr ""
+
+#: src/help_exclude_directories
+msgid "utwget.help_exclude_directories"
+msgstr ""
+
+#: src/help_exclude_domains
+msgid "utwget.help_exclude_domains"
+msgstr ""
+
+#: src/help_execute
+msgid "utwget.help_execute"
+msgstr ""
+
+#: src/help_follow_ftp
+msgid "utwget.help_follow_ftp"
+msgstr ""
+
+#: src/help_follow_tags
+msgid "utwget.help_follow_tags"
+msgstr ""
+
+#: src/help_force_directories
+msgid "utwget.help_force_directories"
+msgstr ""
+
+#: src/help_force_html
+msgid "utwget.help_force_html"
+msgstr ""
+
+#: src/help_ftp_options
+msgid "utwget.help_ftp_options"
+msgstr ""
+
+#: src/help_ftp_password
+msgid "utwget.help_ftp_password"
+msgstr ""
+
+#: src/help_ftp_user
+msgid "utwget.help_ftp_user"
+msgstr ""
+
+#: src/help_ftps_clear_data_connection
+msgid "utwget.help_ftps_clear_data_connection"
+msgstr ""
+
+#: src/help_ftps_fallback_to_ftp
+msgid "utwget.help_ftps_fallback_to_ftp"
+msgstr ""
+
+#: src/help_ftps_implicit
+msgid "utwget.help_ftps_implicit"
+msgstr ""
+
+#: src/help_ftps_resume_ssl
+msgid "utwget.help_ftps_resume_ssl"
+msgstr ""
+
+#: src/help_header
+msgid "utwget.help_header"
+msgstr ""
+
+#: src/help_help
+msgid "utwget.help_help"
+msgstr ""
+
+#: src/help_hsts_file
+msgid "utwget.help_hsts_file"
+msgstr ""
+
+#: src/help_hsts_options
+msgid "utwget.help_hsts_options"
+msgstr ""
+
+#: src/help_http1_1
+msgid "utwget.help_http1_1"
+msgstr ""
+
+#: src/help_http2
+msgid "utwget.help_http2"
+msgstr ""
+
+#: src/help_http_options
+msgid "utwget.help_http_options"
+msgstr ""
+
+#: src/help_http_password
+msgid "utwget.help_http_password"
+msgstr ""
+
+#: src/help_http_user
+msgid "utwget.help_http_user"
+msgstr ""
+
+#: src/help_https_only
+msgid "utwget.help_https_only"
+msgstr ""
+
+#: src/help_https_options
+msgid "utwget.help_https_options"
+msgstr ""
+
+#: src/help_ignore_case
+msgid "utwget.help_ignore_case"
+msgstr ""
+
+#: src/help_ignore_length
+msgid "utwget.help_ignore_length"
+msgstr ""
+
+#: src/help_ignore_tags
+msgid "utwget.help_ignore_tags"
+msgstr ""
+
+#: src/help_include_directories
+msgid "utwget.help_include_directories"
+msgstr ""
+
+#: src/help_inet4_only
+msgid "utwget.help_inet4_only"
+msgstr ""
+
+#: src/help_inet6_only
+msgid "utwget.help_inet6_only"
+msgstr ""
+
+#: src/help_input_file
+msgid "utwget.help_input_file"
+msgstr ""
+
+#: src/help_input_metalink
+msgid "utwget.help_input_metalink"
+msgstr ""
+
+#: src/help_keep_session_cookies
+msgid "utwget.help_keep_session_cookies"
+msgstr ""
+
+#: src/help_level
+msgid "utwget.help_level"
+msgstr ""
+
+#: src/help_limit_rate
+msgid "utwget.help_limit_rate"
+msgstr ""
+
+#: src/help_load_cookies
+msgid "utwget.help_load_cookies"
+msgstr ""
+
+#: src/help_local_encoding
+msgid "utwget.help_local_encoding"
+msgstr ""
+
+#: src/help_logging
+msgid "utwget.help_logging"
+msgstr ""
+
+#: src/help_mandatory
+msgid "utwget.help_mandatory"
+msgstr ""
+
+#: src/help_max_redirect
+msgid "utwget.help_max_redirect"
+msgstr ""
+
+#: src/help_metalink_options
+msgid "utwget.help_metalink_options"
+msgstr ""
+
+#: src/help_metalink_over_http
+msgid "utwget.help_metalink_over_http"
+msgstr ""
+
+#: src/help_method
+msgid "utwget.help_method"
+msgstr ""
+
+#: src/help_mirror
+msgid "utwget.help_mirror"
+msgstr ""
+
+#: src/help_no_cache
+msgid "utwget.help_no_cache"
+msgstr ""
+
+#: src/help_no_check_certificate
+msgid "utwget.help_no_check_certificate"
+msgstr ""
+
+#: src/help_no_clobber
+msgid "utwget.help_no_clobber"
+msgstr ""
+
+#: src/help_no_config
+msgid "utwget.help_no_config"
+msgstr ""
+
+#: src/help_no_cookies
+msgid "utwget.help_no_cookies"
+msgstr ""
+
+#: src/help_no_directories
+msgid "utwget.help_no_directories"
+msgstr ""
+
+#: src/help_no_dns_cache
+msgid "utwget.help_no_dns_cache"
+msgstr ""
+
+#: src/help_no_glob
+msgid "utwget.help_no_glob"
+msgstr ""
+
+#: src/help_no_host_directories
+msgid "utwget.help_no_host_directories"
+msgstr ""
+
+#: src/help_no_hsts
+msgid "utwget.help_no_hsts"
+msgstr ""
+
+#: src/help_no_http_keep_alive
+msgid "utwget.help_no_http_keep_alive"
+msgstr ""
+
+#: src/help_no_if_modified_since
+msgid "utwget.help_no_if_modified_since"
+msgstr ""
+
+#: src/help_no_iri
+msgid "utwget.help_no_iri"
+msgstr ""
+
+#: src/help_no_netrc
+msgid "utwget.help_no_netrc"
+msgstr ""
+
+#: src/help_no_parent
+msgid "utwget.help_no_parent"
+msgstr ""
+
+#: src/help_no_passive_ftp
+msgid "utwget.help_no_passive_ftp"
+msgstr ""
+
+#: src/help_no_proxy
+msgid "utwget.help_no_proxy"
+msgstr ""
+
+#: src/help_no_remove_listing
+msgid "utwget.help_no_remove_listing"
+msgstr ""
+
+#: src/help_no_use_server_timestamps
+msgid "utwget.help_no_use_server_timestamps"
+msgstr ""
+
+#: src/help_no_verbose
+msgid "utwget.help_no_verbose"
+msgstr ""
+
+#: src/help_no_warc_compression
+msgid "utwget.help_no_warc_compression"
+msgstr ""
+
+#: src/help_no_warc_digests
+msgid "utwget.help_no_warc_digests"
+msgstr ""
+
+#: src/help_no_warc_keep_log
+msgid "utwget.help_no_warc_keep_log"
+msgstr ""
+
+#: src/help_output_document
+msgid "utwget.help_output_document"
+msgstr ""
+
+#: src/help_output_file
+msgid "utwget.help_output_file"
+msgstr ""
+
+#: src/help_page_requisites
+msgid "utwget.help_page_requisites"
+msgstr ""
+
+#: src/help_password
+msgid "utwget.help_password"
+msgstr ""
+
+#: src/help_pinnedpubkey
+msgid "utwget.help_pinnedpubkey"
+msgstr ""
+
+#: src/help_post_data
+msgid "utwget.help_post_data"
+msgstr ""
+
+#: src/help_post_file
+msgid "utwget.help_post_file"
+msgstr ""
+
+#: src/help_prefer_family
+msgid "utwget.help_prefer_family"
+msgstr ""
+
+#: src/help_preferred_location
+msgid "utwget.help_preferred_location"
+msgstr ""
+
+#: src/help_preferred_protocols
+msgid "utwget.help_preferred_protocols"
+msgstr ""
+
+#: src/help_preserve_permissions
+msgid "utwget.help_preserve_permissions"
+msgstr ""
+
+#: src/help_private_key
+msgid "utwget.help_private_key"
+msgstr ""
+
+#: src/help_private_key_type
+msgid "utwget.help_private_key_type"
+msgstr ""
+
+#: src/help_progress
+msgid "utwget.help_progress"
+msgstr ""
+
+#: src/help_protocol_directories
+msgid "utwget.help_protocol_directories"
+msgstr ""
+
+#: src/help_proxy_password
+msgid "utwget.help_proxy_password"
+msgstr ""
+
+#: src/help_proxy_user
+msgid "utwget.help_proxy_user"
+msgstr ""
+
+#: src/help_quiet
+msgid "utwget.help_quiet"
+msgstr ""
+
+#: src/help_quota
+msgid "utwget.help_quota"
+msgstr ""
+
+#: src/help_random_wait
+msgid "utwget.help_random_wait"
+msgstr ""
+
+#: src/help_read_timeout
+msgid "utwget.help_read_timeout"
+msgstr ""
+
+#: src/help_recursive
+msgid "utwget.help_recursive"
+msgstr ""
+
+#: src/help_recursive_accept
+msgid "utwget.help_recursive_accept"
+msgstr ""
+
+#: src/help_recursive_download
+msgid "utwget.help_recursive_download"
+msgstr ""
+
+#: src/help_referer
+msgid "utwget.help_referer"
+msgstr ""
+
+#: src/help_regex_type
+msgid "utwget.help_regex_type"
+msgstr ""
+
+#: src/help_reject
+msgid "utwget.help_reject"
+msgstr ""
+
+#: src/help_reject_regex
+msgid "utwget.help_reject_regex"
+msgstr ""
+
+#: src/help_reject_tags
+msgid "utwget.help_reject_tags"
+msgstr ""
+
+#: src/help_rejected_log
+msgid "utwget.help_rejected_log"
+msgstr ""
+
+#: src/help_relative
+msgid "utwget.help_relative"
+msgstr ""
+
+#: src/help_remote_encoding
+msgid "utwget.help_remote_encoding"
+msgstr ""
+
+#: src/help_report_speed
+msgid "utwget.help_report_speed"
+msgstr ""
+
+#: src/help_restrict_file_names
+msgid "utwget.help_restrict_file_names"
+msgstr ""
+
+#: src/help_retr_symlinks
+msgid "utwget.help_retr_symlinks"
+msgstr ""
+
+#: src/help_retry_connrefused
+msgid "utwget.help_retry_connrefused"
+msgstr ""
+
+#: src/help_retry_on_host_error
+msgid "utwget.help_retry_on_host_error"
+msgstr ""
+
+#: src/help_retry_on_http_error
+msgid "utwget.help_retry_on_http_error"
+msgstr ""
+
+#: src/help_robots
+msgid "utwget.help_robots"
+msgstr ""
+
+#: src/help_save_cookies
+msgid "utwget.help_save_cookies"
+msgstr ""
+
+#: src/help_save_headers
+msgid "utwget.help_save_headers"
+msgstr ""
+
+#: src/help_secure_protocol
+msgid "utwget.help_secure_protocol"
+msgstr ""
+
+#: src/help_server_response
+msgid "utwget.help_server_response"
+msgstr ""
+
+#: src/help_show_progress
+msgid "utwget.help_show_progress"
+msgstr ""
+
+#: src/help_span_hosts
+msgid "utwget.help_span_hosts"
+msgstr ""
+
+#: src/help_spider
+msgid "utwget.help_spider"
+msgstr ""
+
+#: src/help_start_pos
+msgid "utwget.help_start_pos"
+msgstr ""
+
+#: src/help_startup
+msgid "utwget.help_startup"
+msgstr ""
+
+#: src/help_strict_comments
+msgid "utwget.help_strict_comments"
+msgstr ""
+
+#: src/help_timeout
+msgid "utwget.help_timeout"
+msgstr ""
+
+#: src/help_timestamping
+msgid "utwget.help_timestamping"
+msgstr ""
+
+#: src/help_tries
+msgid "utwget.help_tries"
+msgstr ""
+
+#: src/help_trust_server_names
+msgid "utwget.help_trust_server_names"
+msgstr ""
+
+#: src/help_unlink
+msgid "utwget.help_unlink"
+msgstr ""
+
+#: src/help_usage
+msgid "utwget.help_usage"
+msgstr ""
+
+#: src/help_use_askpass
+msgid "utwget.help_use_askpass"
+msgstr ""
+
+#: src/help_user
+msgid "utwget.help_user"
+msgstr ""
+
+#: src/help_user_agent
+msgid "utwget.help_user_agent"
+msgstr ""
+
+#: src/help_verbose
+msgid "utwget.help_verbose"
+msgstr ""
+
+#: src/help_version
+msgid "utwget.help_version"
+msgstr ""
+
+#: src/help_wait
+msgid "utwget.help_wait"
+msgstr ""
+
+#: src/help_waitretry
+msgid "utwget.help_waitretry"
+msgstr ""
+
+#: src/help_warc_cdx
+msgid "utwget.help_warc_cdx"
+msgstr ""
+
+#: src/help_warc_compression
+msgid "utwget.help_warc_compression"
+msgstr ""
+
+#: src/help_warc_dedup
+msgid "utwget.help_warc_dedup"
+msgstr ""
+
+#: src/help_warc_digests
+msgid "utwget.help_warc_digests"
+msgstr ""
+
+#: src/help_warc_file
+msgid "utwget.help_warc_file"
+msgstr ""
+
+#: src/help_warc_header
+msgid "utwget.help_warc_header"
+msgstr ""
+
+#: src/help_warc_keep_log
+msgid "utwget.help_warc_keep_log"
+msgstr ""
+
+#: src/help_warc_maxsize
+msgid "utwget.help_warc_maxsize"
+msgstr ""
+
+#: src/help_warc_options
+msgid "utwget.help_warc_options"
+msgstr ""
+
+#: src/help_warc_temp_dir
+msgid "utwget.help_warc_temp_dir"
+msgstr ""
+
+#: src/help_xattr
+msgid "utwget.help_xattr"
+msgstr ""
+
+#: src/locale
+msgid "utwget.locale"
+msgstr ""
+
+#: src/progress_downloaded
+msgid "utwget.progress_downloaded"
+msgstr ""
+
+#: src/progress_elapsed
+msgid "utwget.progress_elapsed"
+msgstr ""
+
+#: src/progress_eta
+msgid "utwget.progress_eta"
+msgstr ""
+
+#: src/progress_finished
+msgid "utwget.progress_finished"
+msgstr ""
+
+#: src/progress_speed
+msgid "utwget.progress_speed"
+msgstr ""
+
+#: src/progress_time
+msgid "utwget.progress_time"
+msgstr ""
+
+#: src/proxy_connecting
+msgid "utwget.proxy_connecting"
+msgstr ""
+
+#: src/proxy_tunnel
+msgid "utwget.proxy_tunnel"
+msgstr ""
+
+#: src/recursive_depth
+msgid "utwget.recursive_depth"
+msgstr ""
+
+#: src/recursive_entering
+msgid "utwget.recursive_entering"
+msgstr ""
+
+#: src/recursive_following
+msgid "utwget.recursive_following"
+msgstr ""
+
+#: src/recursive_leaving
+msgid "utwget.recursive_leaving"
+msgstr ""
+
+#: src/request_sent
+msgid "utwget.request_sent"
+msgstr ""
+
+#: src/response_saved
+msgid "utwget.response_saved"
+msgstr ""
+
+#: src/resume_complete
+msgid "utwget.resume_complete"
+msgstr ""
+
+#: src/resume_partial
+msgid "utwget.resume_partial"
+msgstr ""
+
+#: src/signal_graceful
+msgid "utwget.signal_graceful"
+msgstr ""
+
+#: src/signal_interrupted
+msgid "utwget.signal_interrupted"
+msgstr ""
+
+#: src/spider_broken
+msgid "utwget.spider_broken"
+msgstr ""
+
+#: src/spider_exists
+msgid "utwget.spider_exists"
+msgstr ""
+
+#: src/status_already_exists
+msgid "utwget.status_already_exists"
+msgstr ""
+
+#: src/status_connecting
+msgid "utwget.status_connecting"
+msgstr ""
+
+#: src/status_download_complete
+msgid "utwget.status_download_complete"
+msgstr ""
+
+#: src/status_downloading
+msgid "utwget.status_downloading"
+msgstr ""
+
+#: src/status_fully_retrieved
+msgid "utwget.status_fully_retrieved"
+msgstr ""
+
+#: src/status_not_modified
+msgid "utwget.status_not_modified"
+msgstr ""
+
+#: src/status_redirect
+msgid "utwget.status_redirect"
+msgstr ""
+
+#: src/status_redirected_to
+msgid "utwget.status_redirected_to"
+msgstr ""
+
+#: src/status_resolving
+msgid "utwget.status_resolving"
+msgstr ""
+
+#: src/status_saved
+msgid "utwget.status_saved"
+msgstr ""
+
+#: src/status_saved_to
+msgid "utwget.status_saved_to"
+msgstr ""
+
+#: src/status_skipping
+msgid "utwget.status_skipping"
+msgstr ""
+
+#: src/version
+msgid "utwget.version"
+msgstr ""
+
+#: src/warning_config_error
+msgid "utwget.warning_config_error"
+msgstr ""
+
+#: src/warning_config_read_error
+msgid "utwget.warning_config_read_error"
+msgstr ""
+
+#: src/warning_failed_permissions
+msgid "utwget.warning_failed_permissions"
+msgstr ""
+
+#: src/warning_failed_set_xattr
+msgid "utwget.warning_failed_set_xattr"
+msgstr ""
+
+#: src/warning_partial_download
+msgid "utwget.warning_partial_download"
+msgstr ""
+
+#: src/warning_start_pos_continue
+msgid "utwget.warning_start_pos_continue"
+msgstr ""
+
+#: src/wgetrc_system
+msgid "utwget.wgetrc_system"
+msgstr ""
+
