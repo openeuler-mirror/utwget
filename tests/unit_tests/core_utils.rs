@@ -33,6 +33,27 @@ fn test_safe_filename_no_extension() {
     assert_eq!(safe_filename("filename"), "filename");
 }
 
+// 审查 §3.5：Windows 保留设备名单源化——stem 判定逻辑收敛到 core，
+// URL 派生与 Content-Disposition 派生两条路径统一（前缀仅 cfg(windows)
+// 生效，Linux 无危害不改名）。
+#[test]
+fn test_windows_reserved_stem_detection() {
+    use ut_core::utils::is_windows_reserved_stem;
+    assert!(is_windows_reserved_stem("CON"));
+    assert!(is_windows_reserved_stem("con.txt"));
+    assert!(is_windows_reserved_stem("LPT9"));
+    assert!(!is_windows_reserved_stem("console.txt"));
+    assert!(!is_windows_reserved_stem("connection"));
+}
+
+#[cfg(windows)]
+#[test]
+fn test_safe_filename_windows_reserved_gets_prefix() {
+    assert_eq!(safe_filename("CON"), "_CON");
+    assert_eq!(safe_filename("nul.txt"), "_nul.txt");
+}
+
+
 #[test]
 fn test_safe_filename_dots() {
     assert_eq!(safe_filename(".hidden"), ".hidden");

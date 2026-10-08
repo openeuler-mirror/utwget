@@ -3,6 +3,24 @@
 //! This module provides a connection pool that supports both plain TCP
 //! and TLS connections, allowing reuse of established connections to
 //! improve performance for multiple requests to the same host.
+//!
+//! # 与 H2 连接池的分工（审查 §3.5）
+//!
+//! 同一"连接复用"关注点在本 crate 有两套实现——本模块（HTTP/1.1
+//! keep-alive）与 `h2_integration.rs::ConnectionPool<H2Client>`（HTTP/2
+//! 多路复用）。结构性差异而非疏漏：
+//!
+//! | | 本模块（H1） | H2 池 |
+//! |---|---|---|
+//! | 键 | (host, port, is_tls) | (host, port) |
+//! | 每 key 条目 | Vec（可多条） | 1 条（多路复用） |
+//! | 容量 | 256 key × 5 conn | 全局 8 条 |
+//! | 驱逐 | 空闲 300s + 最旧 key | LRU + in-flight 感知 |
+//! | 存活判定 | MSG_PEEK 探活（take 时） | has_inflight_work（驱逐时） |
+//!
+//! 强行合并需要策略对象参数化驱逐/探活/容量三轴，复杂度超过它消除
+//! 的重复（~百行 map+cap+evict）。合并路径见审查报告 §3.5；在 H2
+//! 使用面扩大前维持两套，各自有单测锚定语义。
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

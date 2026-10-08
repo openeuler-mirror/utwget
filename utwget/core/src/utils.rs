@@ -47,6 +47,15 @@ pub fn safe_filename(name: &str) -> String {
         }
     }
 
+    // Windows 保留设备名（CON/NUL/COM1-9/LPT1-9...）在 Windows 上打开
+    // 即命中设备而非文件（审查 §3.5 单源化：此前仅 retriever 的
+    // Content-Disposition 路径有此防护且跨平台生效——Linux 上的
+    // "CON" 文件并无危害，故随单源化收敛为 cfg!(windows) 门控，
+    // URL 派生与 Content-Disposition 派生两条路径统一）。
+    if cfg!(windows) && is_windows_reserved_stem(&result) {
+        result.insert(0, '_');
+    }
+
     // Defense in depth: a single "." or ".." component must never survive
     // sanitization, as it could enable path traversal when the result is
     // joined into a filesystem path. Replace with a safe placeholder.
@@ -54,6 +63,20 @@ pub fn safe_filename(name: &str) -> String {
         "." | ".." => "_".to_string(),
         _ => result,
     }
+}
+
+/// Whether the name's stem (before the first dot) is a Windows reserved
+/// device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9).
+pub fn is_windows_reserved_stem(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name);
+    matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5"
+            | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5"
+            | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+    )
 }
 
 /// Creates a safe filename with custom restrictions.
