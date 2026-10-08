@@ -35,10 +35,10 @@ impl Retriever {
     /// sharing with other Retrievers.
     pub fn session_context(&self) -> SessionContext {
         SessionContext {
-            cookie_jar: self.cookie_jar.clone(),
-            netrc: self.netrc.clone(),
+            cookie_jar: self.session.cookie_jar.clone(),
+            netrc: self.session.netrc.clone(),
             #[cfg(feature = "hsts")]
-            hsts: self.hsts.clone(),
+            hsts: self.session.hsts.clone(),
         }
     }
 
@@ -46,11 +46,6 @@ impl Retriever {
     /// and writes the SAME cookie jar / netrc / HSTS instances as the
     /// retriever the context was snapshotted from (review bug#4).
     pub fn adopt_session_context(&mut self, ctx: SessionContext) {
-        self.cookie_jar = ctx.cookie_jar;
-        self.netrc = ctx.netrc;
-        #[cfg(feature = "hsts")]
-        {
-            self.hsts = ctx.hsts;
-        }
+        self.session = ctx;
     }
 }
