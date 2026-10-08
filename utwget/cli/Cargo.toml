@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 description = "CLI entry point for utwget: argument parsing, wgetrc config, application orchestration"
 
+# 纯库 crate：二进制入口在根包 src/main.rs（薄壳调用 entry::cli_main）。
+# 此前本包 src/main.rs 被自动发现为 bin 目标，与根包 [[bin]] 把同一
+# 文件编译了两遍（审查 §3.7）——main.rs 已迁移至根包，勿在此回加。
+
 [features]
 # http2 不在 default 里（审查架构6）：should_use_http2 仍要求
 # --http2 显式 force（无 ALPN 协商），默认编译只会白白拖慢构建；

@@ -62,8 +62,11 @@ utwget-cli = { path = "utwget/cli" }
 
 [[bin]]
 name = "utwget"
-path = "utwget/cli/src/main.rs"
+path = "src/main.rs"
 
+# dev-dependencies 服务于根包 tests/ 下的集成/兼容性测试目标（它们
+# 直接 use 各内层 crate 断言行为细节）；正常构建路径（二进制）只经
+# utwget-cli 门面。与 [dependencies] 的"薄壳"约定不冲突。
 [dev-dependencies]
 clap = { version = "=4.4.18", features = ["derive", "wrap_help"] }
 env_logger = "0.11"
