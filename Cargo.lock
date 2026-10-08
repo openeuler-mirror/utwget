@@ -1842,6 +1842,7 @@ dependencies = [
  "terminal_size 0.4.4",
  "unicode-width",
  "ut-core",
+ "ut-retriever",
 ]
 
 [[package]]
@@ -1868,7 +1869,6 @@ dependencies = [
  "ut-http",
  "ut-metalink",
  "ut-net",
- "ut-progress",
  "ut-warc",
  "webpki-roots 0.26.11",
  "zeroize",

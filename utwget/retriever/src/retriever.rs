@@ -14,7 +14,7 @@ use ut_core::{CompositeFilter, Config, CookieJar, NetrcDb, Scheme};
 #[cfg(feature = "hsts")]
 use ut_core::HstsStore;
 use ut_http::auth::AuthDispatcher;
-use ut_progress::ProgressDisplay;
+use crate::ProgressDisplay;
 
 use crate::download_registry::DownloadRegistry;
 use crate::tls_pool::TlsConnectionPool;
@@ -48,7 +48,7 @@ use ut_warc::WarcWriterImpl;
 /// use ut_core::Config;
 ///
 /// let config = Arc::new(Config::default());
-/// let progress = ut_progress::create_progress_display(ut_core::ProgressStyle::Silent, true);
+/// let progress = Box::new(ut_retriever::progress_port::NoopProgress);
 /// let mut retriever = Retriever::new(config, progress);
 /// let result = retriever.retrieve("https://example.com/file.txt");
 /// ```
@@ -880,8 +880,7 @@ mod shared_downloaded_tests {
     use std::sync::Arc;
 
     fn silent_retriever() -> Retriever {
-        let progress =
-            ut_progress::create_progress_display(ut_core::ProgressStyle::Silent, true);
+        let progress = Box::new(crate::progress_port::NoopProgress);
         Retriever::new(Arc::new(ut_core::Config::default()), progress)
     }
 

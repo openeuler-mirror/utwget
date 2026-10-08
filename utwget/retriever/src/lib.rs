@@ -9,6 +9,7 @@
 //! - HTTP/2 support (with `http2` feature)
 //! - TLS connection pooling for connection reuse
 
+pub mod progress_port;
 pub mod types;
 pub mod download_registry;
 pub mod url_queue;
@@ -26,6 +27,7 @@ pub mod response;
 #[cfg(feature = "http2")]
 pub mod h2_integration;
 
+pub use progress_port::{FinishStatus, ProgressDisplay};
 pub use types::{
     RequestOptions, ResponseMeta, BodyResult, ProtocolState, DocumentFlags,
     RetrieveOutcome, RetrieveError,

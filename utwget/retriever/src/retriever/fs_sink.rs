@@ -5,6 +5,7 @@
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
+use crate::FinishStatus;
 use log::{debug, info};
 use std::io;
 use std::fs;
@@ -215,7 +216,7 @@ impl Retriever {
 
         if self.config.noclobber {
             info!("file already exists; not clobbering: {}", path.display());
-            self.progress.finish(ut_progress::FinishStatus::AlreadyExists);
+            self.progress.finish(FinishStatus::AlreadyExists);
             return Ok(true);
         }
 

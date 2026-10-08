@@ -7,6 +7,7 @@
 //! accessible without widening visibility. 上游：wire.rs（请求发送）、
 //! fs_sink.rs（落盘）、ui.rs（日志/输出）、body.rs（InFlightResponse）。
 
+use crate::FinishStatus;
 use std::str::FromStr;
 use log::{debug, info, warn};
 use std::io::{self, Read, Write};
@@ -160,7 +161,7 @@ impl Retriever {
         )?;
 
         let elapsed = start.elapsed();
-        self.progress.finish(ut_progress::FinishStatus::Success {
+        self.progress.finish(FinishStatus::Success {
             downloaded: body_result.bytes,
             elapsed,
         });
@@ -210,7 +211,7 @@ impl Retriever {
         // keep-alive 纪律小 body 排空后连接可复用。
         if response.not_modified() {
             self.discard_pending_body(&response, 64 * 1024);
-            self.progress.finish(ut_progress::FinishStatus::NotModified(None));
+            self.progress.finish(FinishStatus::NotModified(None));
             return Ok(RetrieveOutcome::NotModified);
         }
 
@@ -309,8 +310,8 @@ impl Retriever {
                         );
                         self.discard_pending_body(&response, 64 * 1024);
                         // 架构 #11：-N 跳过用 wget 专属文案（含本地路径）
-                        self.progress.finish(ut_progress::FinishStatus::NotModified(
-                            Some(ut_progress::status::timestamp_skip_line(output_path)),
+                        self.progress.finish(FinishStatus::NotModified(
+                            Some(crate::progress_port::timestamp_skip_line(output_path)),
                         ));
                         return Ok(RetrieveOutcome::NotModified);
                     }
@@ -325,7 +326,7 @@ impl Retriever {
             && response.status_code != 416
             && !opts.content_on_error
         {
-            self.progress.finish(ut_progress::FinishStatus::Error(format!(
+            self.progress.finish(FinishStatus::Error(format!(
                 "错误 {}：{}。",
                 response.status_code,
                 response.reason
@@ -366,7 +367,7 @@ impl Retriever {
             // 416: the local file already covers the requested range —
             // drain the (small) body and keep the connection alive.
             self.discard_pending_body(&response, 64 * 1024);
-            self.progress.finish(ut_progress::FinishStatus::NotModified(None));
+            self.progress.finish(FinishStatus::NotModified(None));
             let result = BodyResult {
                 bytes_read: 0,
                 elapsed: start.elapsed(),
@@ -395,7 +396,7 @@ impl Retriever {
                 effective_resume_pos = 0;
                 state.resume_position = 0;
             } else {
-                self.progress.finish(ut_progress::FinishStatus::AlreadyExists);
+                self.progress.finish(FinishStatus::AlreadyExists);
                 let result = BodyResult {
                     bytes_read: 0,
                     elapsed: start.elapsed(),
