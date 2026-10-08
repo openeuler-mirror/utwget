@@ -11,6 +11,7 @@ pub mod entry;
 pub mod exit_status;
 pub mod i18n;
 pub mod signal;
+pub mod value_parsers;
 pub mod wgetrc;
 
 // Re-export commonly used items

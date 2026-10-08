@@ -35,17 +35,9 @@ fn safe_duration_f64(secs: f64) -> Option<Duration> {
     }
 }
 
-/// Parse a WARC max-size value with wget-compatible suffixes.
-///
-/// Accepts plain byte counts and values with K/M/G/T suffixes (e.g.
-/// "100K", "2.5G"). The special value "inf" means unlimited, which
-/// wget represents as 0.
-pub fn parse_warc_maxsize(s: &str) -> Option<u64> {
-    if s.trim().eq_ignore_ascii_case("inf") {
-        return Some(0);
-    }
-    ut_core::utils::parse_size_string(s)
-}
+/// Shared parser（审查 §3.2）：单源 `value_parsers::parse_warc_maxsize`，
+/// re-export 保持 `crate::config_mapping::parse_warc_maxsize` 调用路径稳定。
+pub use crate::value_parsers::parse_warc_maxsize;
 
 /// * `args` — The parsed command-line arguments.
 ///
@@ -486,7 +478,7 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
     }
 
     if let Some(ref sp) = args.secure_protocol {
-        if let Ok(p) = parse_secure_protocol_arg(sp) {
+        if let Ok(p) = crate::value_parsers::parse_secure_protocol(sp) {
             config.tls.secure_protocol = p;
         } else {
             // wget accepts the legacy values at the CLI and fails at
@@ -718,7 +710,10 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
     }
 
     if let Some(ref family) = args.prefer_family {
-        config.prefer_family = parse_address_family_arg(family);
+        // Shared parser（审查 §3.2）；无法识别的取值保持旧行为
+        // 静默回落 Unspecified（行为对齐见审查 §4.3-M9）。
+        config.prefer_family = crate::value_parsers::parse_address_family(family)
+            .unwrap_or(ut_core::AddressFamily::Unspecified);
     }
 
     // --base: base URL for relative links in -i/-F input files (GNU wget
@@ -901,65 +896,6 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
     if args.remove_listing { config.ftp.remove_listing = true; }
     if args.proxy { config.proxy.use_proxy = true; }
     Ok(())
-}
-
-/// Parse a `--secure-protocol` argument string into a `SecureProtocol` value.
-///
-/// Accepts the following values (case-insensitive):
-/// * `"auto"` — automatically select the best protocol.
-/// * `"pfs"` — automatically select, PFS ciphers only.
-/// * `"tlsv1_2"`, `"tlsv1.2"`, or `"tls1.2"` — TLS 1.2 only.
-/// * `"tlsv1_3"`, `"tlsv1.3"`, or `"tls1.3"` — TLS 1.3 only.
-///
-/// Rejected (caller exits 2):
-/// * `"tlsv1"`, `"tlsv1.1"`, `"tls1.1"` — TLS 1.0/1.1 are unsupported by
-///   rustls; they are NOT silently upgraded to TLS 1.2 (an explicit request
-///   must not be silently re-interpreted).
-/// * `"sslv2"`, `"sslv3"` — deprecated/unsafe, rejected explicitly.
-/// * anything else — unknown value.
-///
-/// # Arguments
-/// * `s` — The protocol string from the command line.
-///
-/// # Returns
-/// `Ok(SecureProtocol)` on a known value, `Err(())` otherwise.
-fn parse_secure_protocol_arg(s: &str) -> Result<ut_core::SecureProtocol, ()> {
-    match s.to_ascii_lowercase().as_str() {
-        "auto" => Ok(ut_core::SecureProtocol::Auto),
-        "pfs" => Ok(ut_core::SecureProtocol::Pfs),
-        "tlsv1_2" | "tlsv1.2" | "tls1.2" => Ok(ut_core::SecureProtocol::TlsV1_2),
-        "tlsv1_3" | "tlsv1.3" | "tls1.3" => Ok(ut_core::SecureProtocol::TlsV1_3),
-        "tlsv1" | "tlsv1.1" | "tls1.1" => Err(()), // 不支持且不静默升级（审查安全2）
-        "sslv2" | "sslv3" => Err(()), // Deprecated/unsafe, reject explicitly
-        _ => Err(()),
-    }
-}
-
-/// Parse a `--prefer-family` argument string into an `AddressFamily` value.
-///
-/// Accepts the following values (case-insensitive):
-/// * `"ipv4"` or `"4"` — IPv4 only.
-/// * `"ipv6"` or `"6"` — IPv6 only.
-/// * `"prefer_ipv4"` or `"prefer-ipv4"` — prefer IPv4, fall back to IPv6.
-/// * `"prefer_ipv6"` or `"prefer-ipv6"` — prefer IPv6, fall back to IPv4.
-///
-/// Any unrecognized value returns `AddressFamily::Unspecified`.
-///
-/// # Arguments
-/// * `s` — The family string from the command line.
-///
-/// # Returns
-/// The resolved `AddressFamily` variant.
-fn parse_address_family_arg(s: &str) -> ut_core::AddressFamily {
-    // GNU wget accepts "IPv4", "IPv6", and "none" (case-insensitive).
-    // "IPv4" means *prefer* IPv4 (not IPv4-only); "IPv6" means *prefer* IPv6.
-    // "none" disables the preference.
-    match s.to_ascii_lowercase().as_str() {
-        "ipv4" | "4" | "ipv4-only" => ut_core::AddressFamily::PreferIpv4,
-        "ipv6" | "6" | "ipv6-only" => ut_core::AddressFamily::PreferIpv6,
-        "none" => ut_core::AddressFamily::Unspecified,
-        _ => ut_core::AddressFamily::Unspecified,
-    }
 }
 
 /// Parse `--progress` values including the colon-parameter forms GNU wget
