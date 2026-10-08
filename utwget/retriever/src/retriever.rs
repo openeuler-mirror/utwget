@@ -4,42 +4,20 @@
 //! from HTTP, HTTPS, FTP, and FTPS URLs.
 
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
-
-use chrono::{Local, Utc};
 use log::{debug, info, warn};
-use rand::Rng;
 use ut_core::url::ParsedUrl;
-use ut_core::{
-    CompositeFilter, Config, CookieJar, NetrcDb, Scheme, WgetError,
-};
+use ut_core::{CompositeFilter, Config, CookieJar, NetrcDb, Scheme};
 #[cfg(feature = "hsts")]
 use ut_core::HstsStore;
-use ut_http::auth::{AuthChallenge, AuthDispatcher, AuthScheme};
-#[cfg(feature = "http2")]
-use ut_http::h2::H2BodyStream;
-use ut_http::request::{build_request, HttpRequest};
-use ut_http::response::{HeaderMap, HttpResponse};
-use ut_net::TlsConnector;
+use ut_http::auth::AuthDispatcher;
 use ut_progress::ProgressDisplay;
 
 use crate::download_registry::DownloadRegistry;
-use crate::protocol::apply_rate_limit;
 use crate::tls_pool::TlsConnectionPool;
-use crate::types::{
-    determine_document_flags,
-    parse_http_date, BodyResult, DocumentFlags, ProtocolState, RequestOptions,
-    ResponseMeta, RetrieveError, RetrieveOutcome,
-};
-use crate::utils::{
-    adjust_file_extension, apply_file_timestamp, base64_encode, build_proxy_request, is_retryable,
-    is_url_proxied, parse_content_disposition, resolve_proxy, rotate_backups, sanitize_filename,
-    serialize_headers,
-};
+use crate::types::{ProtocolState, RetrieveError, RetrieveOutcome};
+use crate::utils::{is_url_proxied, rotate_backups};
 
 #[cfg(feature = "warc")]
 use ut_warc::WarcWriterImpl;
@@ -48,8 +26,6 @@ use ut_warc::WarcWriterImpl;
 ///
 // 2026-09-09: DNS cache + is_private_ip 已抽取到 dns.rs 模块。
 // 原进程级 DNS_CACHE / DNS_CACHE_TTL / dns_cache() / is_private_ip() 已迁移。
-
-use crate::dns::is_private_ip;
 
 /// Main file retriever for downloading URLs.
 ///
@@ -621,13 +597,6 @@ mod retry;
 mod wire;
 mod session;
 mod warc_sink;
-
-use self::connect::{BodySource, OwnedTransportRead, ReturnInfo, TransportRead};
-use crate::response::{
-    IO_BUFFER_SIZE,
-    stream_response_body, read_response_head,
-};
-
 
 /// Whether a URL's file part contains glob metacharacters
 /// (`*`, `?`, `[`), indicating FTP glob expansion is needed.

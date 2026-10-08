@@ -4,9 +4,12 @@
 //! 相对引用按 CSS 目录解析。App 的方法在此以子模块 `impl App` 形式
 //! 实现（child module 可访问 App 私有字段，无需放宽可见性）。
 
-// Inherit the parent module's imports and items (child sees private items).
-#[allow(unused_imports)]
-use super::*;
+use std::collections::HashMap;
+
+use super::App;
+use ut_html::converter::{ConvertOptions, LinkConverter};
+use ut_retriever::RecursiveRetriever;
+
 
 impl App {
     /// Iterates over every URL-to-local-path mapping collected during the

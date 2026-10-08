@@ -6,9 +6,18 @@
 //! when the `warc` feature is enabled (the methods carry their own cfg
 //! gates so the module itself can be unconditional).
 
-// Inherit the parent module's imports and items (child sees private items).
-#[allow(unused_imports)]
-use super::*;
+use log::warn;
+use chrono::{Utc};
+use ut_core::url::ParsedUrl;
+use ut_http::request::{HttpRequest};
+use ut_http::response::{HttpResponse};
+use crate::types::{ResponseMeta};
+use crate::utils::{serialize_headers};
+use crate::download_registry::DownloadRegistry;
+use super::Retriever;
+#[cfg(feature = "warc")]
+use super::split_request_wire;
+
 
 impl Retriever {
     /// Write a WARC record for the downloaded response.

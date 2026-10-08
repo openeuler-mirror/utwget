@@ -7,9 +7,27 @@
 //! accessible without widening visibility. 上游：wire.rs（请求发送）、
 //! fs_sink.rs（落盘）、ui.rs（日志/输出）、body.rs（InFlightResponse）。
 
-// Inherit the parent module's imports and items (child sees private items).
-#[allow(unused_imports)]
-use super::*;
+use std::str::FromStr;
+use log::{debug, info, warn};
+use std::io::{self, Read, Write};
+use std::fs;
+use std::path::{Path};
+use std::time::Instant;
+use ut_core::{Scheme, WgetError};
+use ut_core::url::ParsedUrl;
+use ut_http::auth::{AuthChallenge, AuthScheme};
+use ut_http::request::{build_request, HttpRequest};
+use ut_http::response::{HeaderMap, HttpResponse};
+use crate::types::{BodyResult, DocumentFlags, ProtocolState, RequestOptions, ResponseMeta, RetrieveError, RetrieveOutcome, determine_document_flags, parse_http_date};
+use crate::utils::{resolve_proxy};
+use crate::protocol::apply_rate_limit;
+use crate::dns::is_private_ip;
+use crate::response::{IO_BUFFER_SIZE, stream_response_body, read_response_head};
+use super::body::InFlightResponse;
+use super::connect::{BodySource};
+use super::Retriever;
+use super::basic_auth_host_key;
+
 
 impl Retriever {
     /// Retrieve a URL that has already been parsed, with an optional referer.
