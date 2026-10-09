@@ -1074,9 +1074,8 @@ impl FtpsClient {
     /// EPSV (RFC 2428) is tried first: it is scheme-independent and the
     /// only passive mode that works over IPv6 control connections — PASV
     /// advertises a dotted-quad IPv4 address, which made FTPS over IPv6
-    /// unusable. Fall back to PASV only on explicit "not implemented"
-    /// replies (500-504), mirroring wget's EPSV→PASV attempt order
-    /// (ftp.c).
+    /// unusable. Any non-2xx EPSV reply falls back to PASV（审查
+    /// §4.4-F5：GNU ftp_epsv 对非 2xx 一律 FTPNOPASV → 调用方回退）.
     fn enter_passive(&mut self) -> Result<(String, u16), FtpError> {
         if self.send_cmd("EPSV").is_ok() {
             let resp = self.read_response()?;
@@ -1096,12 +1095,9 @@ impl FtpsClient {
                 log::debug!("FTPS EPSV data port {}", port);
                 return Ok((host, port));
             }
-            if !(500..=504).contains(&resp.code) {
-                return Err(FtpError::DataConnectFailed(format!(
-                    "EPSV failed: {} {}",
-                    resp.code, resp.text
-                )));
-            }
+            // 审查 §4.4-F5：EPSV 任何非 2xx 都回退 PASV（GNU
+            // ftp-basic.c ftp_epsv 对非 2xx 一律返回 FTPNOPASV、调用方
+            // 回退）——此前仅 500-504 回退，425/421 等瞬态码直接报错。
             log::debug!("FTPS EPSV rejected ({}), falling back to PASV", resp.code);
         }
 
