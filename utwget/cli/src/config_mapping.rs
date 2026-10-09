@@ -259,20 +259,46 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
         } else {
             config.http.password = prompt_password("Password: ").map(ut_core::types::Secret::new);
         }
+        // 审查 §4.3-M12：GNU main.c:1920-1922——提示后仍无密码 → 报错。
+        if config.http.password.is_none() {
+            return Err("cannot get password (empty response)".into());
+        }
     }
 
-    // Handle --use-askpass: use an external program to obtain the password.
+    // Handle --use-askpass: use an external program to obtain credentials.
     // The askpass facility is only engaged when the user passes --use-askpass
     // (optionally with an explicit command). GNU wget does NOT consult the
     // WGET_ASKPASS/SSH_ASKPASS environment variables unless --use-askpass is
     // given, so we gate the whole path on the flag's presence.
+    //
+    // 审查 §4.3-M12：GNU use_askpass（main.c:1162-1188）用户名与密码
+    // 都问（缺谁问谁）；程序失败/无输出 → 报错（main.c:1146-1152
+    // "Error reading response from command" exit 1），此前静默继续无
+    // 凭据裸跑。FTP 凭据同样填充（此前只覆盖 HTTP 密码）。
     if config.http.password.is_none() && args.use_askpass.is_some() {
-        if let Some(program) = resolve_askpass(args.use_askpass.as_deref()) {
-            let prompt = match config.http.user {
-                Some(ref user) => format!("Password for {}: ", user),
-                None => "Password: ".to_string(),
-            };
-            config.http.password = run_askpass(&program, &prompt).map(ut_core::types::Secret::new);
+        let program = resolve_askpass(args.use_askpass.as_deref()).ok_or_else(|| {
+            "no askpass program available".to_string()
+        })?;
+        // 先问用户名（GNU use_askpass 顺序）。
+        if config.http.user.is_none() {
+            let name = run_askpass(&program, "Username: ").ok_or_else(|| {
+                "Error reading response from askpass command".to_string()
+            })?;
+            if !name.is_empty() {
+                config.ftp.user = Some(name.clone());
+                config.http.user = Some(name);
+            }
+        }
+        let prompt = match config.http.user {
+            Some(ref user) => format!("Password for {}: ", user),
+            None => "Password: ".to_string(),
+        };
+        let pass = run_askpass(&program, &prompt).ok_or_else(|| {
+            "Error reading response from askpass command".to_string()
+        })?;
+        if !pass.is_empty() {
+            config.ftp.password = Some(ut_core::types::Secret::new(pass.clone()));
+            config.http.password = Some(ut_core::types::Secret::new(pass));
         }
     }
 
