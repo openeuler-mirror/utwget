@@ -27,6 +27,17 @@ use super::Retriever;
 use super::basic_auth_host_key;
 
 
+/// 审查 §4.6-S5：请求写出失败按幂等性归类——幂等方法（GET/HEAD）
+/// 映射 StaleConnection（可重试，GNU http.c:4433 WRITEFAILED 属非
+/// 致命可重试）；非幂等方法维持 RequestWriteFailed 终态（重放可能
+/// 已到达服务器的请求）。
+fn classify_write_failure(method: &str, detail: String) -> WgetError {
+    match method {
+        "GET" | "HEAD" => WgetError::StaleConnection,
+        _ => WgetError::RequestWriteFailed(detail),
+    }
+}
+
 impl Retriever {
     /// Build the set of request options for a given URL.
     ///
@@ -324,9 +335,15 @@ impl Retriever {
                 // record (looping on partial TCP writes). Do NOT "fix" this
                 // to io::Write::write_all — Box<dyn Transport> is not
                 // std::io::Write.
-                // 协议审查 Y2：请求写出后失败是终态（RequestWriteFailed），
-                // 不进入重试——重试会重放可能已到达服务器的非幂等请求。
-                tls_stream.write(&serialized).map_err(|e| RetrieveError::Protocol(WgetError::RequestWriteFailed(e.to_string())))?;
+                // 协议审查 Y2 + §4.6-S5：写出失败按幂等性区分——GET/
+                // HEAD（幂等）映射 StaleConnection 可重试（GNU
+                // http.c:4433 WRITEFAILED 属非致命可重试；池化 keep-
+                // alive 在 is_alive 探测与写出之间被服务器关闭的竞态
+                // 窗口内，幂等请求在新连接重试安全）；非幂等方法维持
+                // 终态（重试会重放可能已到达服务器的请求）。
+                tls_stream.write(&serialized).map_err(|e| RetrieveError::Protocol(
+                    classify_write_failure(request.method.as_str(), e.to_string())
+                ))?;
 
                 let (response, leftover) = {
                     let mut reader = TransportRead::new(&mut tls_stream);
@@ -375,8 +392,10 @@ impl Retriever {
                 let serialized = request.serialize().map_err(RetrieveError::Io)?;
                 debug!("HTTPS request:\n{}", crate::utils::redact_sensitive_headers(&String::from_utf8_lossy(&serialized)));
                 // write-all semantics: see the proxy-tunnel call site above.
-                // 协议审查 Y2：写出后失败终态，不重放（RequestWriteFailed）。
-                tls_stream.write(&serialized).map_err(|e| RetrieveError::Protocol(WgetError::RequestWriteFailed(e.to_string())))?;
+                // 协议审查 Y2 + §4.6-S5：同上——按幂等性区分。
+                tls_stream.write(&serialized).map_err(|e| RetrieveError::Protocol(
+                    classify_write_failure(request.method.as_str(), e.to_string())
+                ))?;
 
                 let (response, leftover) = {
                     let mut reader = TransportRead::new(&mut tls_stream);

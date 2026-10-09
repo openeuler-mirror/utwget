@@ -1,5 +1,10 @@
 //! 审查 §4.2-H2 回归：gzip 流式解压的 CRC/ISIZE 终态校验必须生效。
 //!
+//! 无 compression feature 时 GzDecoder 路径不存在（GNU 对齐的默认
+//! 行为：不解压）——整文件按 feature 门控。
+#![cfg(feature = "compression")]
+
+//!
 //! 此前只调 writer.flush()、从不调 finish()——flate2 GzDecoder 的
 //! 尾部校验只在 finish 时发生，截断/损坏的 gzip 正文静默落盘被当
 //! 成功下载。本测试发送截断的 gzip 响应（无 CRC/ISIZE 尾部），
@@ -59,7 +64,6 @@ fn truncated_gzip_body_fails_instead_of_silent_success() {
         read_timeout: Some(std::time::Duration::from_secs(8)),
         tries: 1,
         quiet: true,
-        #[cfg(feature = "compression")]
         compression: ut_core::types::CompressionMode::Gzip,
         ..Default::default()
     };
