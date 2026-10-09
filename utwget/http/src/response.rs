@@ -659,21 +659,31 @@ pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
 /// assert_eq!(find_header_end(data), Some(19));
 /// ```
 pub fn find_header_end(data: &[u8]) -> Option<usize> {
+    // 审查 §4.6-S3：前导空行与 parse_response_head 的宽容度对齐——
+    // parse_response_head 跳过前导空行（RFC 9110 §2.2 允许、wget
+    // 容忍），而本函数此前不跳过：服务器在状态行前预置 CRLF 空行
+    // （部分代理）时首个 \r\n\r\n 命中前导空行本身 →
+    // parse_response_head 收到纯空行片段返回 None → MalformedResponse
+    // （两处语义矛盾）。
+    let lead = data.iter().take_while(|&&b| b == b'\r' || b == b'\n').count();
+
     // Earliest completion offset of each accepted terminator form.
     let mut earliest: Option<usize> = None;
 
+    let rest = &data[lead..];
+
     // Standard terminator: \r\n\r\n → body starts 4 bytes later.
-    for (i, w) in data.windows(4).enumerate() {
+    for (i, w) in rest.windows(4).enumerate() {
         if w == b"\r\n\r\n" {
-            earliest = Some(i + 4);
+            earliest = Some(lead + i + 4);
             break;
         }
     }
     // Mixed form: header line ends with \n, blank line is \r\n (\n\r\n)
     // → body starts 3 bytes later.
-    for (i, w) in data.windows(3).enumerate() {
+    for (i, w) in rest.windows(3).enumerate() {
         if w == b"\n\r\n" {
-            let end = i + 3;
+            let end = lead + i + 3;
             if earliest.map_or(true, |cur| end < cur) {
                 earliest = Some(end);
             }
@@ -682,9 +692,9 @@ pub fn find_header_end(data: &[u8]) -> Option<usize> {
     }
     // Bare-LF fallback: \n\n (also covers the \r\n\n mixed form)
     // → body starts 2 bytes later.
-    for (i, w) in data.windows(2).enumerate() {
+    for (i, w) in rest.windows(2).enumerate() {
         if w == b"\n\n" {
-            let end = i + 2;
+            let end = lead + i + 2;
             if earliest.map_or(true, |cur| end < cur) {
                 earliest = Some(end);
             }
@@ -694,6 +704,33 @@ pub fn find_header_end(data: &[u8]) -> Option<usize> {
     earliest
 }
 
+
+
+/// 审查 §4.6-S3：前导空行宽容度两处一致回归。
+#[cfg(test)]
+mod leading_crlf_tests {
+    use super::{find_header_end, parse_response_head};
+
+    #[test]
+    fn find_header_end_skips_leading_blank_lines() {
+        // 服务器在状态行前预置 CRLF 空行（部分代理）：find_header_end
+        // 与 parse_response_head 的宽容度必须一致——此前 find 不跳过
+        // 前导空行，首个 \r\n\r\n 命中空行本身 → 纯空行片段无法
+        // 解析 → MalformedResponse。
+        let data = b"\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
+        let body_start = find_header_end(data).expect("terminator found");
+        assert_eq!(&data[body_start..], b"hello");
+        let resp = parse_response_head(&data[..body_start]).expect("head parses");
+        assert_eq!(resp.status_code, 200);
+    }
+
+    #[test]
+    fn no_leading_blanks_unchanged() {
+        let data = b"HTTP/1.1 200 OK\r\n\r\nbody";
+        assert_eq!(find_header_end(data), Some(19));
+        assert_eq!(&data[find_header_end(data).unwrap()..], b"body");
+    }
+}
 
 #[cfg(test)]
 mod redirect_set_tests {

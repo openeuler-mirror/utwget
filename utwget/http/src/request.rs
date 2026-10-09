@@ -173,7 +173,10 @@ impl HttpRequest {
                 .filter(|&c| c != '\r' && c != '\n')
                 .collect();
             if safe_key.len() != key.len() || safe_value.len() != value.len() {
-                debug_assert!(false, "header name/value must not contain CR/LF (rejected)");
+                // 审查 §4.6-S3：丢弃 + warn 即序列化行为——此前的
+                // debug_assert!(false) 与丢弃行为、与断言丢弃语义的
+                // 测试（header_name_crlf_is_dropped_not_merged 等）
+                // 自相矛盾，debug 构建下测试必失败。
                 log::warn!(
                     "dropping header with CR/LF in name/value: {:?}",
                     key
