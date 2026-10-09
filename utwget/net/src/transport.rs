@@ -504,12 +504,30 @@ pub(crate) fn poll_fd(fd: i32, interest: Interest, timeout: Duration) -> io::Res
         timeout.as_millis().min(i32::MAX as u128) as i32
     };
 
-    let ret = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
+    loop {
+        let ret = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
 
-    match ret {
-        -1 => Err(io::Error::last_os_error()),
-        0 => Ok(false),
-        _ => Ok((pfd.revents & (libc::POLLIN | libc::POLLOUT | libc::POLLHUP | libc::POLLERR)) != 0),
+        match ret {
+            -1 => {
+                // 审查 §4.5-A7：EINTR 重试——信号驱动的进程
+                // （SIGCHLD/SIGWINCH/进度条信号）会伪造 poll 失败；
+                // net/tcp.rs 的 connect poll 已做 EINTR 重试，两处不
+                // 一致。与 tcp.rs 相同：重试并按剩余时间继续（简化为
+                // 重启完整 timeout——poll 被信号打断的时间片不可知，
+                // 语义上略放宽）。
+                let errno = io::Error::last_os_error().raw_os_error().unwrap_or(0);
+                if errno == libc::EINTR {
+                    continue;
+                }
+                return Err(io::Error::from_raw_os_error(errno));
+            }
+            0 => return Ok(false),
+            _ => {
+                return Ok(
+                    (pfd.revents & (libc::POLLIN | libc::POLLOUT | libc::POLLHUP | libc::POLLERR)) != 0,
+                );
+            }
+        }
     }
 }
 
