@@ -756,6 +756,13 @@ impl Retriever {
         &self.config
     }
 
+    /// 审查 §4.3-M6：SpiderOnly（-nc 命中已存在文件）时供递归层取
+    /// 最近链首的输出路径下钻（GNU recur.c 对 noclobber 命中的本地
+    /// 文件照常解析入队）。
+    pub(crate) fn chain_output_path(&self) -> Option<std::path::PathBuf> {
+        self.chain_output_path.clone()
+    }
+
     /// Temporarily override `output_document` for an internal sub-fetch
     /// (the robots.txt temp-file download), returning the previous value.
     ///

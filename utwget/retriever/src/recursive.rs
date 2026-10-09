@@ -1300,6 +1300,21 @@ fn run_worker_loop(
                     &mut spider_cb,
                     OutcomeSnapshot { url: url_str.clone(), outcome: OutcomeKind::SpiderOnly },
                 );
+                // 审查 §4.3-M6：-nc 命中已存在文件后仍下钻——GNU
+                // recur.c 对 noclobber 命中的本地文件照常解析入队。
+                // 此前 SpiderOnly 不提取链接，镜像/补抓场景被跳过页面
+                // 的子链接不跟进；304 路径反而正确下钻，行为不对称。
+                if let Some(local) = retriever.chain_output_path() {
+                    if local.exists() {
+                        let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
+                        descend_and_enqueue_into(
+                            Some(&local), None, &url_str, &entry, &mut q,
+                            shared.max_depth, &shared.config, &shared.start_url_parsed,
+                            html_extractor, css_extractor,
+                        );
+                        shared.queue_cv.notify_all();
+                    }
+                }
             }
             Err(e) => {
                 warn!("error retrieving {}: {}", url_str, e);
