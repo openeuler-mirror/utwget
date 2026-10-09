@@ -392,9 +392,12 @@ pub struct FtpConfig {
     pub glob: bool,
     /// Retrieve symbolic links as files (--retr-symlinks).
     ///
-    /// 架构 F1：默认 false 对齐 wget（opt.retr_symlinks 默认 0）——
-    /// 此时对 LIST 中的符号链接在本地创建指向目标的 symlink；
-    /// 显式 --retr-symlinks 时把链接当作普通文件下载。
+    /// GNU wget 1.21.4 默认 **true**（init.c:435-449，2014-09-07 起）：
+    /// 本地符号链接会受恶意 FTP 服务器的 .listing 符号链接攻击
+    /// （攻击者可在目标系统创建任意文件/目录/符号链接甚至设置权限），
+    /// 故默认检索指向的文件、不在本地创建符号链接。关闭（wgetrc
+    /// `retr-symlinks = off`）才恢复本地 symlink 行为。审查 §4.3-M7：
+    /// 此前默认 false 是 2014 年前的不安全默认。
     pub retrieve_symlinks: bool,
     /// Follow FTP links from HTML documents (--follow-ftp)
     pub follow_ftp: bool,
@@ -419,7 +422,7 @@ impl Default for FtpConfig {
             password: None,
             passive: true,
             glob: true,
-            retrieve_symlinks: false,
+            retrieve_symlinks: true,
             follow_ftp: false,
             remove_listing: true,
             htmlify: true,
