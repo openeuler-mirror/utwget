@@ -240,6 +240,16 @@ pub fn read_response_head<R: Read>(
         };
 
         if response.is_informational() {
+            // 审查 §4.6-S2：101 Switching Protocols 只在客户端主动请求
+            // 协议升级时合法（RFC 9110 §15.2.2）——utwget 从不请求升级，
+            // 收到 101 属协议违规，后续字节是另一协议的流（Websocket
+            // 等），当作 informational 跳过会把它们当 HTTP 响应头解析。
+            // wget 按错误处理。
+            if response.status_code == 101 {
+                return Err(RetrieveError::Protocol(WgetError::MalformedResponse(
+                    "unexpected 101 Switching Protocols (client did not request an upgrade)".into(),
+                )));
+            }
             interim_count += 1;
             if interim_count > MAX_INTERIM_RESPONSES {
                 return Err(RetrieveError::Protocol(WgetError::MalformedResponse(format!(
