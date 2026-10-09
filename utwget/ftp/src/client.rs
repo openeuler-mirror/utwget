@@ -380,6 +380,27 @@ impl FtpClient {
         }
 
         if resp.is_positive_intermediate {
+            // 审查 §4.4-F6：OPIE/SKEY 一次性密码质询检测——331 响应
+            // 带 "otp-md4/otp-md5/opiekey/s/key" 字样时，服务器期待
+            // 一次性口令应答，发送静态密码必然失败（GNU
+            // ftp-basic.c:201-238 ENABLE_OPIE 计算一次性口令；utwget
+            // 暂不支持，fail-closed 给出明确错误而非误导性的
+            // "530 login incorrect"）。完整 OPIE 支持见审查报告。
+            let challenge = resp.text.to_ascii_lowercase();
+            if challenge.contains("otp-md5")
+                || challenge.contains("otp-md4")
+                || challenge.contains("opiekey")
+                || challenge.contains("opie-")
+                || challenge.contains("s/key")
+            {
+                return Err(FtpError::CommandFailed {
+                    code: resp.code,
+                    message: format!(
+                        "server requires OPIE/S-KEY one-time password, which is not supported: {}",
+                        resp.text
+                    ),
+                });
+            }
             self.send_cmd(&format!("PASS {}", password))?;
             let pass_resp = self.read_response()?;
 
