@@ -186,6 +186,9 @@ impl Retriever {
             opts.if_none_match.as_deref(),
             cookie_str.as_deref(),
             auth_header.as_deref(),
+            // 审查 §4.3-M5：递归爬取的父页面 Referer（此前在
+            // build_request_options 填充后从未传入，静默丢失）。
+            opts.referer.as_deref(),
             opts.use_proxy,
         );
         (cookie_str, creds, req)
