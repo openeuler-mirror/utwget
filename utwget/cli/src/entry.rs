@@ -598,9 +598,18 @@ fn load_wgetrc_paths(args: &Args) -> Vec<std::path::PathBuf> {
         return paths;
     }
 
-    // System wgetrc: $SYSTEMRC env var overrides the default /etc/wgetrc
-    // (GNU wget init.c:754)
-    let system_rc = std::env::var_os("SYSTEMRC")
+    // 审查 §4.3-M10：--config 是**替换**语义（GNU main.c:1426-1461——
+    // 第一遍 getopt 预解析 --config 后直接生效，一旦给出就跳过整个
+    // initialize()，/etc/wgetrc 与 ~/.wgetrc 都不读）——此前是追加
+    // 语义（三个文件都加载）。
+    if args.config_file.is_some() {
+        return vec![args.config_file.clone().unwrap()];
+    }
+
+    // System wgetrc: $SYSTEM_WGETRC env var overrides the default
+    // /etc/wgetrc (GNU wget init.c:754)。审查 §4.3-M10：此前环境变量
+    // 名用 SYSTEMRC（与原版不符）。
+    let system_rc = std::env::var_os("SYSTEM_WGETRC")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from("/etc/wgetrc"));
     paths.push(system_rc);
@@ -615,10 +624,6 @@ fn load_wgetrc_paths(args: &Args) -> Vec<std::path::PathBuf> {
         paths.push(path);
     } else if let Some(home) = std::env::var_os("HOME") {
         paths.push(std::path::PathBuf::from(home).join(".wgetrc"));
-    }
-
-    if let Some(ref config_file) = args.config_file {
-        paths.push(config_file.clone());
     }
 
     paths
