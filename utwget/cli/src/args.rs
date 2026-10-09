@@ -232,7 +232,10 @@ pub struct Args {
     /// Comma-separated list of HTTP error codes to retry on.
     ///
     /// Example: --retry-on-http-error=404,500
-    #[arg(long = "retry-on-http-error")]
+    ///
+    /// 审查 §4.3-M8：缺 value_delimiter 时逗号串整体 parse 失败
+    /// exit 2——与 preferred-protocols（args.rs:746-747）一致补上。
+    #[arg(long = "retry-on-http-error", value_delimiter = ',')]
     pub retry_on_http_error: Vec<u16>,
 
     /// Retry on host errors (DNS failure, no route to host, etc.).
