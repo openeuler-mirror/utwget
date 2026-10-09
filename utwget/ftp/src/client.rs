@@ -268,6 +268,9 @@ impl FtpClient {
         };
         stream.set_nonblocking(false).ok();
         stream.set_read_timeout(Some(self.timeout)).ok();
+        // 审查 §4.4-F7：控制通道也设写超时——发送缓冲满且对端不读时
+        // 写阻塞无界（TCP 发送缓冲满的场景）。
+        stream.set_write_timeout(Some(self.timeout)).ok();
 
         // Correctly detect IPv6 address:
         // - Starts with '[' (bracketed notation like [::1])
