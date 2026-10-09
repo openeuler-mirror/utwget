@@ -434,3 +434,24 @@ fn retry_on_http_error_accepts_comma_list() {
         .expect("comma list must parse");
     assert_eq!(args.retry_on_http_error, vec![404, 500]);
 }
+
+#[test]
+fn execute_commands_apply_at_position() {
+    // 审查 §4.3-M11：-e 按命令行位置即时生效（GNU getopt 循环内
+    // case 'e' 即时应用）——先前选项 → -e → 后续选项。
+    use utwget_cli::entry::apply_cli_positional;
+
+    // `-e tries=5 --tries=1` → GNU 语义 tries=1（后续选项覆盖）。
+    let argv: Vec<String> = ["utwget", "-e", "tries=5", "--tries=1"]
+        .iter().map(|s| s.to_string()).collect();
+    let mut config = Config::default();
+    apply_cli_positional(&mut config, &argv).unwrap();
+    assert_eq!(config.tries, 1);
+
+    // `--tries=1 -e tries=5` → GNU 语义 tries=5（-e 位置在后）。
+    let argv: Vec<String> = ["utwget", "--tries=1", "-e", "tries=5"]
+        .iter().map(|s| s.to_string()).collect();
+    let mut config = Config::default();
+    apply_cli_positional(&mut config, &argv).unwrap();
+    assert_eq!(config.tries, 5);
+}

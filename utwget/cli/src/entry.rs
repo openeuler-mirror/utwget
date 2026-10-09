@@ -305,6 +305,131 @@ impl log::Log for WarcTeeLogger {
 ///
 /// * `0` - All downloads completed successfully
 /// * `1` - One or more downloads failed, or a configuration/parsing error occurred
+
+/// 审查 §4.3-M11：`-e`/`--execute` 按命令行位置即时生效（GNU main.c
+/// getopt 循环内 case 'e' 即时 setoptval，main.c:1520-1523）——此前
+/// 统一在全部 CLI 参数之后应用，`-e tries=5 --tries=1` 结果 tries=5
+/// （GNU 为 1）。
+///
+/// 分段：在 `-e`/`--execute` 边界切分重排后的 argv（选项相对顺序已被
+/// rearrange_args 稳定保留），逐段解析并应用，段间应用该边界的 -e
+/// 命令——"先前选项 → -e → 后续选项"的位置序复刻。
+///
+/// # Errors
+///
+/// 段内选项解析失败或 -e 命令非法时返回 `Err`（exit 2，与
+/// apply_execute_commands 的语义一致）。
+pub fn apply_cli_positional(config: &mut ut_core::Config, argv: &[String]) -> Result<(), String> {
+    let short_opts_with_value = crate::args::short_options_with_value();
+    let long_opts_with_value: Vec<String> = crate::args::long_options_with_value();
+
+    // 切段：segments[i] = (该段边界前的选项 tokens, 该边界的 -e 命令)。
+    // 每个 -e 命令关闭当前段（"先前选项 → -e → 后续选项"的位置序）；
+    // `--` 之后全部是 positional（与 rearrange_args 一致，不再切段）。
+    let mut segments: Vec<(Vec<String>, Vec<String>)> = vec![(Vec::new(), Vec::new())];
+    let mut end_of_options = false;
+    let mut i = 1; // skip program name
+    while i < argv.len() {
+        let arg = &argv[i];
+        if !end_of_options {
+            if arg == "--" {
+                end_of_options = true;
+                segments.last_mut().unwrap().0.push(arg.clone());
+                i += 1;
+                continue;
+            }
+            let is_execute = arg == "-e" || arg == "--execute" || arg.starts_with("--execute=");
+            if is_execute {
+                let cmd = if let Some(rest) = arg.strip_prefix("--execute=") {
+                    rest.to_string()
+                } else {
+                    // `-e X` / `--execute X`：下一 token 是值。
+                    i += 1;
+                    match argv.get(i) {
+                        Some(v) => v.clone(),
+                        None => return Err(format!("invalid --execute: missing value for {}", arg)),
+                    }
+                };
+                // 关闭当前段：段内选项已应用，随后应用该边界的 -e。
+                segments.last_mut().unwrap().1.push(cmd);
+                segments.push((Vec::new(), Vec::new()));
+                i += 1;
+                continue;
+            }
+            // 带值选项：值 token 随选项留在本段（不误判为 -e）。
+            if let Some(name) = arg.strip_prefix("--") {
+                let name = name.split('=').next().unwrap_or(name);
+                if long_opts_with_value.iter().any(|o| o == name) && !arg.contains('=') {
+                    segments.last_mut().unwrap().0.push(arg.clone());
+                    i += 1;
+                    if i < argv.len() {
+                        segments.last_mut().unwrap().0.push(argv[i].clone());
+                    }
+                    i += 1;
+                    continue;
+                }
+            } else if arg.starts_with('-') && arg.len() > 1 {
+                let opt_char: char = arg[1..2].chars().next().unwrap_or(' ');
+                if short_opts_with_value.contains(&opt_char) && arg.len() == 2 {
+                    segments.last_mut().unwrap().0.push(arg.clone());
+                    i += 1;
+                    if i < argv.len() {
+                        segments.last_mut().unwrap().0.push(argv[i].clone());
+                    }
+                    i += 1;
+                    continue;
+                }
+            }
+        }
+        segments.last_mut().unwrap().0.push(arg.clone());
+        i += 1;
+    }
+
+    // 逐段应用：段内选项 → 段末 -e 命令。
+    for (seg_args, e_cmds) in segments {
+        if !seg_args.is_empty() {
+            let mut seg_argv = vec!["utwget".to_string()];
+            seg_argv.extend(seg_args);
+            let seg_parsed = Args::try_parse_from(&seg_argv);
+            let seg_args = match seg_parsed {
+                Ok(a) => a,
+                Err(e) => {
+                    use clap::error::ErrorKind;
+                    let kind = e.kind();
+                    if matches!(kind, ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) {
+                        continue; // 全量 parse 已处理 --help/--version
+                    }
+                    return Err(e.to_string());
+                }
+            };
+            crate::app::apply_args(config, &seg_args)?;
+        }
+        for cmd in &e_cmds {
+            let parts: Vec<&str> = cmd.splitn(2, '=').collect();
+            if parts.len() != 2 {
+                return Err(format!(
+                    "invalid --execute command \"{}\" (expected key=value)",
+                    cmd
+                ));
+            }
+            let key = parts[0].trim();
+            let value = parts[1].trim();
+            let v = value.trim();
+            let is_true = v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("yes") || v == "1";
+            let is_false = v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("no") || v == "0";
+            let result = if is_true || is_false {
+                crate::wgetrc::WgetrcParser::apply_onoff(key, is_true, config)
+            } else {
+                crate::wgetrc::WgetrcParser::apply_set(key, value, config)
+            };
+            if let Err(e) = result {
+                return Err(e.to_string());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn cli_main() -> ExitCode {
     // Initialize locale based on system language
     crate::i18n::init_locale();
@@ -449,7 +574,10 @@ pub fn cli_main() -> ExitCode {
     // Then apply command-line arguments (they override wgetrc).
     // 审查 §3.3：非法取值由 apply_args 返回 Err，在此统一打印并
     // exit(2)——库层不再散布 std::process::exit（跳过 Drop、不可测试）。
-    if let Err(e) = crate::app::apply_args(&mut config, &args) {
+    // 审查 §4.3-M11：-e/--execute 按命令行位置即时生效（GNU getopt
+    // 循环内 case 'e' 即时应用）——分段应用覆盖先前选项 → -e →
+    // 后续选项的位置序。
+    if let Err(e) = apply_cli_positional(&mut config, &rearranged) {
         safe_eprintln!("utwget: {}", e);
         return ExitCode::from(2); // PARSE_ERROR
     }
@@ -480,13 +608,6 @@ pub fn cli_main() -> ExitCode {
         if let Err(e) = redirect_log_output(target, log_append) {
             safe_eprintln!("utwget: {}", e);
             return ExitCode::from(1);
-        }
-    }
-
-    if !args.execute.is_empty() {
-        if let Err(e) = crate::app::apply_execute_commands(&mut config, &args.execute) {
-            safe_eprintln!("{}", e);
-            return ExitCode::from(2); // PARSE_ERROR
         }
     }
 
