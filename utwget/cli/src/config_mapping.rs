@@ -358,9 +358,12 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Resu
     }
 
     if let Some(ref method) = args.method {
-        if let Ok(m) = method.parse() {
-            config.http.method = Some(m);
-        }
+        // 审查 §4.3-M9：非法方法报错（此前 if let Ok 静默丢弃 → 按
+        // GET 发出；wgetrc 路径同一选项却报错）。
+        let m = method.parse().map_err(|_| {
+            format!("Invalid method '{}' (expected GET, POST, PUT, PATCH, DELETE or HEAD)", method)
+        })?;
+        config.http.method = Some(m);
     }
 
     // --post-data / --post-file and --body-data / --body-file validation
@@ -491,19 +494,21 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
 
     // Apply certificate/private-key type options
     if let Some(ref ct) = args.certificate_type {
+        // 审查 §4.3-M9：非法取值报错（此前静默回落 Pem）。
         config.tls.cert_type = match ct.to_ascii_lowercase().as_str() {
             "pem" => ut_core::types::KeyFileType::Pem,
             "asn1" => ut_core::types::KeyFileType::Asn1,
             "der" => ut_core::types::KeyFileType::Der,
-            _ => ut_core::types::KeyFileType::Pem,
+            _ => return Err(format!("Invalid certificate type '{}' (expected pem, asn1 or der)", ct)),
         };
     }
     if let Some(ref pt) = args.private_key_type {
+        // 审查 §4.3-M9：非法取值报错（此前静默回落 Pem）。
         config.tls.private_key_type = match pt.to_ascii_lowercase().as_str() {
             "pem" => ut_core::types::KeyFileType::Pem,
             "asn1" => ut_core::types::KeyFileType::Asn1,
             "der" => ut_core::types::KeyFileType::Der,
-            _ => ut_core::types::KeyFileType::Pem,
+            _ => return Err(format!("Invalid private-key type '{}' (expected pem, asn1 or der)", pt)),
         };
     }
 
@@ -750,10 +755,9 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
     }
 
     if let Some(ref family) = args.prefer_family {
-        // Shared parser（审查 §3.2）；无法识别的取值保持旧行为
-        // 静默回落 Unspecified（行为对齐见审查 §4.3-M9）。
-        config.prefer_family = crate::value_parsers::parse_address_family(family)
-            .unwrap_or(ut_core::AddressFamily::Unspecified);
+        // Shared parser（审查 §3.2）；审查 §4.3-M9：非法取值报错
+        // （此前 unwrap_or 静默回落 Unspecified，用户以为偏好生效）。
+        config.prefer_family = crate::value_parsers::parse_address_family(family)?;
     }
 
     // --base: base URL for relative links in -i/-F input files (GNU wget
@@ -825,9 +829,9 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
     let force_override = args
         .progress
         .as_ref()
-        .and_then(|p| parse_progress_style_full(p).1);
+        .and_then(|p| parse_progress_style_full(p).ok().and_then(|r| r.1));
     if let Some(ref p) = args.progress {
-        config.progress.style = parse_progress_style_full(p).0;
+        config.progress.style = parse_progress_style_full(p)?.0;
     }
     // 8.3-4: `bar:force` 等显式 force 参数优先于 tty 探测；未给出时
     // 默认按 --show-progress 与 tty 状态决定。
@@ -841,7 +845,12 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
 
     // Apply --report-speed
     if let Some(ref rs) = args.report_speed {
-        config.report_bps = rs.eq_ignore_ascii_case("bits");
+        // GNU cmd_spec_report_speed（init.c）：只接受 bits，其余报错
+        // （此前任意非 bits 值静默按 bytes）。
+        if !rs.eq_ignore_ascii_case("bits") {
+            return Err(format!("Invalid report-speed value '{}' (expected bits)", rs));
+        }
+        config.report_bps = true;
     }
 
     // Apply --trust-server-names
@@ -952,7 +961,10 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
 ///
 /// Returns the style plus a `force_noscroll` override (`None` = leave the
 /// tty-based default).
-pub fn parse_progress_style_full(s: &str) -> (ut_core::ProgressStyle, Option<bool>) {
+///
+/// 审查 §4.3-M9：非法类型报错（GNU cmd_spec_progress init.c:1628
+/// "Invalid progress type" → exit 2）——此前未知值静默回落 Bar。
+pub fn parse_progress_style_full(s: &str) -> Result<(ut_core::ProgressStyle, Option<bool>), String> {
     let lowered = s.to_ascii_lowercase();
     let (kind, params) = match lowered.split_once(':') {
         Some((k, p)) => (k, Some(p)),
@@ -964,7 +976,7 @@ pub fn parse_progress_style_full(s: &str) -> (ut_core::ProgressStyle, Option<boo
             // bar:force → draw even on non-tty (override = Some(false):
             // force_noscroll cleared); bar:noscroll → Some(true).
             let force = params.map(|p| !p.split(',').any(|t| t.trim() == "force"));
-            (ut_core::ProgressStyle::Bar, force)
+            Ok((ut_core::ProgressStyle::Bar, force))
         }
         "dot" | "d" => {
             let mut style = ut_core::ProgressStyle::Dot {
@@ -1000,11 +1012,11 @@ pub fn parse_progress_style_full(s: &str) -> (ut_core::ProgressStyle, Option<boo
                 }
                 // dot:default and anything else keep the defaults.
             }
-            (style, None)
+            Ok((style, None))
         }
-        "none" | "silent" => (ut_core::ProgressStyle::Silent, None),
-        "verbose" | "v" => (ut_core::ProgressStyle::Verbose, None),
-        _ => (ut_core::ProgressStyle::Bar, None),
+        "none" | "silent" => Ok((ut_core::ProgressStyle::Silent, None)),
+        "verbose" | "v" => Ok((ut_core::ProgressStyle::Verbose, None)),
+        other => Err(format!("Invalid progress type: {}", other)),
     }
 }
 
