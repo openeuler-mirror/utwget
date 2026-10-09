@@ -228,12 +228,16 @@ pub fn enter_pasv(
             }
         }
 
-        let stream = TcpStream::connect(addr).map_err(FtpCommandError::Io)?;
-        stream.set_nonblocking(false).ok();
         // Timeout to prevent an indefinite hang if the server stops
         // mid-transfer. Honors --timeout/--read-timeout via data_timeout;
         // defaults to 60s when no configuration reached us (M14).
         let dt = data_timeout.unwrap_or(std::time::Duration::from_secs(60));
+        // 审查 §4.4-F4：数据连接也带 connect 超时——bounce/NAT 场景
+        // advertise 不可达地址时挂起至 OS 默认超时（约 2 分钟）；此前
+        // 只有读写超时、连接本身无超时（FTPS 侧有 data_timeout，
+        // plain FTP 侧没有）。
+        let stream = TcpStream::connect_timeout(&addr, dt).map_err(FtpCommandError::Io)?;
+        stream.set_nonblocking(false).ok();
         stream.set_read_timeout(Some(dt)).ok();
         stream.set_write_timeout(Some(dt)).ok();
         log::debug!("FTP PASV data connection to {} (timeout {:?})", addr, dt);
@@ -298,12 +302,13 @@ pub fn enter_epsv(
                 sa
             }
         };
-        let stream = TcpStream::connect(addr).map_err(FtpCommandError::Io)?;
-        stream.set_nonblocking(false).ok();
         // Timeout to prevent an indefinite hang if the server stops
         // mid-transfer. Honors --timeout/--read-timeout via data_timeout;
         // defaults to 60s when no configuration reached us (M14).
         let dt = data_timeout.unwrap_or(std::time::Duration::from_secs(60));
+        // 审查 §4.4-F4：同 PASV——数据连接带 connect 超时。
+        let stream = TcpStream::connect_timeout(&addr, dt).map_err(FtpCommandError::Io)?;
+        stream.set_nonblocking(false).ok();
         stream.set_read_timeout(Some(dt)).ok();
         stream.set_write_timeout(Some(dt)).ok();
         log::debug!("FTP EPSV data connection to {} (timeout {:?})", addr, dt);
