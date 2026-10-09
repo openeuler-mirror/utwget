@@ -529,6 +529,20 @@ impl Retriever {
                 Gzip(flate2::write::GzDecoder<Box<dyn io::Write>>),
             }
             let encoding = response.headers.get("Content-Encoding");
+            // 审查 §4.3-M1：记录本次传输是否解压（重试续传的门控）。
+            #[cfg(feature = "compression")]
+            {
+                self.transfer_was_decompressed = matches!(encoding, Some(e)
+                    if crate::utils::should_decompress_gzip(
+                        Some(e),
+                        self.config.compression,
+                        &url.file,
+                    ));
+            }
+            #[cfg(not(feature = "compression"))]
+            {
+                self.transfer_was_decompressed = false;
+            }
             let mut sink = match encoding {
                 #[cfg(feature = "compression")]
                 Some(e) if crate::utils::should_decompress_gzip(
