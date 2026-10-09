@@ -25,6 +25,7 @@ fn serve(total: usize, counter: Arc<AtomicUsize>) -> u16 {
             let _ = stream.read(&mut buf);
             let req = String::from_utf8_lossy(&buf);
             let path = req.split(' ').nth(1).unwrap_or("/");
+            let is_head = req.to_ascii_uppercase().starts_with("HEAD");
             let (code, body): (&str, &[u8]) = match path {
                 "/page" => ("200", b"<html><a href=\"/good\">g</a><a href=\"/bad\">b</a></html>"),
                 "/good" => ("200", b"<html>ok</html>"),
@@ -36,7 +37,11 @@ fn serve(total: usize, counter: Arc<AtomicUsize>) -> u16 {
                 body.len()
             );
             let _ = stream.write_all(head.as_bytes());
-            let _ = stream.write_all(body);
+            // RFC 9110 §9.3.2：HEAD 响应不携带 body——此前测试服务器对
+            // HEAD 也回 body，掩盖了 spider 从 HEAD 响应读 body 的 P0。
+            if !is_head {
+                let _ = stream.write_all(body);
+            }
             let _ = stream.flush();
             let _ = stream.shutdown(std::net::Shutdown::Both);
             counter.fetch_add(1, Ordering::SeqCst);
