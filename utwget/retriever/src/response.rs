@@ -46,6 +46,9 @@ pub(crate) fn classify_read_error(e: &std::io::Error, context: &str) -> WgetErro
 pub(crate) struct BodyReadResult {
     /// Number of bytes written (after de-chunking / decompression where applicable).
     pub bytes: u64,
+    /// CL 分支置 true：连接按 CL 定界读满但未做超发探测（探测需
+    /// socket 访问，见 BodySource::probe_over_send）。其余分支 false。
+    pub over_send_unverified: bool,
     /// Whether the connection was fully drained and is safe to reuse.
     ///
     /// This is `false` for close-delimited bodies (EOF terminated), where the
@@ -92,6 +95,7 @@ pub(crate) fn stream_response_body<R: Read, W: Write>(
         return Ok(BodyReadResult {
             bytes: 0,
             connection_reusable: true,
+            over_send_unverified: false,
         });
     }
 
@@ -111,6 +115,7 @@ pub(crate) fn stream_response_body<R: Read, W: Write>(
         Ok(BodyReadResult {
             bytes: received,
             connection_reusable: true,
+            over_send_unverified: false,
         })
     } else if !ignore_length {
         if let Some(len) = response.content_length() {
@@ -135,23 +140,18 @@ pub(crate) fn stream_response_body<R: Read, W: Write>(
                 received += n as u64;
                 progress.update(resume_from + received, start.elapsed());
             }
-            // 审查 §4.6-L22：读满即回池——服务器超发（多写的尾部
-            // 字节）滞留 socket，连接带脏数据回池污染下一次请求。
-            // 非阻塞多读一字节探测：读到数据 = 超发 → 弃连；EOF/
-            // WouldBlock = 干净 → 回池。
-            let over_sent = {
-                let probe = |r: &mut dyn std::io::Read| -> Option<u8> {
-                    let mut b = [0u8; 1];
-                    match r.read(&mut b) {
-                        Ok(1) => Some(b[0]),
-                        _ => None,
-                    }
-                };
-                probe(reader)
-            };
+            // 审查 §4.6-L22 + §4.2-H1：读满即回池——服务器超发（多写
+            // 的尾部字节）滞留 socket，连接带脏数据回池污染下一次请求。
+            // 超发探测移出本函数（H1）：此前的"非阻塞多读一字节"实际
+            // 是阻塞 read——reader 落在 SO_RCVTIMEO（默认 900s）的
+            // socket 上，keep-alive 服务器发完恰好 CL 字节后不再发送
+            // → 每次下载尾部挂起至 read-timeout。现标记
+            // `over_send_unverified`，由持有 BodySource 的调用方以
+            // socket 级 MSG_PEEK 非阻塞探测（不消费数据，S4）。
             Ok(BodyReadResult {
                 bytes: received,
-                connection_reusable: over_sent.is_none(),
+                connection_reusable: true,
+                over_send_unverified: true,
             })
         } else {
             read_until_eof(reader, writer, progress, resume_from)
@@ -189,6 +189,7 @@ fn read_until_eof<R: Read, W: Write>(
         bytes: received,
         // EOF-terminated bodies mean the server closed the connection.
         connection_reusable: false,
+        over_send_unverified: false,
     })
 }
 
@@ -308,4 +309,46 @@ fn read_one_response_head<R: Read>(
     // (arch 3.3.4: the two were near-identical copies).
     let mut buf = Vec::new();
     read_one_response_head_with_prefix(reader, &mut buf)
+}
+
+/// spider 模式的内存写入器（审查 §4.2-H1）：流式写入 `Vec<u8>` 并在
+/// 防御上限处报错——配合 stream_response_body 的 CL/chunked 定界，
+/// spider body 读不再读至 EOF（keep-alive 上阻塞至 read-timeout），
+/// chunked 响应也正确去块（旧循环读原始 wire 字节）。
+pub(crate) struct CappedBodyWriter<'a> {
+    buf: &'a mut Vec<u8>,
+    cap: usize,
+    hit_cap: bool,
+}
+
+impl<'a> CappedBodyWriter<'a> {
+    pub(crate) fn new(buf: &'a mut Vec<u8>, cap: usize) -> Self {
+        CappedBodyWriter { buf, cap, hit_cap: false }
+    }
+
+    pub(crate) fn hit_cap(&self) -> bool {
+        self.hit_cap
+    }
+}
+
+impl std::io::Write for CappedBodyWriter<'_> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        let remaining = self.cap.saturating_sub(self.buf.len());
+        if remaining == 0 {
+            self.hit_cap = true;
+            // 丢弃超出上限的字节（防御行为：解析已有内容），按全部
+            // 消费返回避免上层误判 EOF/错误。
+            return Ok(data.len());
+        }
+        let take = data.len().min(remaining);
+        self.buf.extend_from_slice(&data[..take]);
+        if take < data.len() {
+            self.hit_cap = true;
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
