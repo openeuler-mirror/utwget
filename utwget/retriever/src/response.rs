@@ -65,7 +65,7 @@ pub(crate) struct BodyReadResult {
 ///
 /// When `ignore_length` is `true` (set by `--ignore-length`), the
 /// Content-Length header is ignored and the body is read until EOF.
-pub(crate) fn stream_response_body<R: Read, W: Write>(
+pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
     reader: &mut R,
     writer: &mut W,
     response: &HttpResponse,
@@ -165,7 +165,7 @@ pub(crate) fn stream_response_body<R: Read, W: Write>(
 ///
 /// The body is terminated by the connection closing (close-delimited body),
 /// so the connection can never be reused afterwards.
-fn read_until_eof<R: Read, W: Write>(
+fn read_until_eof<R: Read, W: Write + ?Sized>(
     reader: &mut R,
     writer: &mut W,
     progress: &mut dyn ProgressDisplay,

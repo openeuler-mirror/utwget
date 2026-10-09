@@ -520,8 +520,16 @@ impl Retriever {
             // This must happen AFTER de-chunking (handled inside stream_response_body),
             // since Content-Encoding applies to the entity body, not the transfer.
             // 决策三重门控见 should_decompress_gzip（架构 H-5）。
+            // 审查 §4.2-H2：sink 收敛为枚举持有（原 Box<dyn Write> 无法
+            // 回调 GzDecoder::finish——CRC/ISIZE 尾部校验只在 finish 时
+            // 发生，截断/损坏的 gzip 正文此前静默落盘被当成功下载）。
+            enum BodySink {
+                Plain(Box<dyn io::Write>),
+                #[cfg(feature = "compression")]
+                Gzip(flate2::write::GzDecoder<Box<dyn io::Write>>),
+            }
             let encoding = response.headers.get("Content-Encoding");
-            let mut writer: Box<dyn io::Write> = match encoding {
+            let mut sink = match encoding {
                 #[cfg(feature = "compression")]
                 Some(e) if crate::utils::should_decompress_gzip(
                     Some(e),
@@ -529,9 +537,14 @@ impl Retriever {
                     &url.file,
                 ) => {
                     debug!("decompressing gzip response body");
-                    Box::new(flate2::write::GzDecoder::new(file))
+                    BodySink::Gzip(flate2::write::GzDecoder::new(file))
                 }
-                _ => Box::new(file),
+                _ => BodySink::Plain(file),
+            };
+            let writer: &mut dyn io::Write = match &mut sink {
+                BodySink::Plain(f) => f,
+                #[cfg(feature = "compression")]
+                BodySink::Gzip(d) => d,
             };
 
             // 限速（审查 §4.6-M15）：包在**读侧**（socket/source 外），
@@ -545,7 +558,7 @@ impl Retriever {
 
             let stream_result = stream_response_body(
                 &mut rate_reader,
-                &mut writer,
+                writer,
                 &response,
                 &mut *self.progress,
                 state.resume_position,
@@ -560,6 +573,16 @@ impl Retriever {
                 log::warn!("flush error after body write: {}", e);
                 // 取走的 inflight 直接丢弃：连接不回池（状态不可信）。
                 return Err(RetrieveError::Io(e));
+            }
+            // 审查 §4.2-H2：gzip 终态校验——flate2 GzDecoder 的 CRC/ISIZE
+            // 尾部校验只在 finish() 时发生，drop 时忽略；不调用 finish
+            // 会让截断/损坏的 gzip 正文静默落盘被当成功下载。
+            #[cfg(feature = "compression")]
+            if let BodySink::Gzip(d) = sink {
+                if let Err(e) = d.finish() {
+                    log::warn!("gzip trailer validation failed: {}", e);
+                    return Err(RetrieveError::Io(e));
+                }
             }
             // On success, try to return the connection to the pool for Keep-Alive.
             // On error, drop the connection (do not reuse potentially-broken connections).
