@@ -6,6 +6,25 @@
 
 use std::io;
 
+/// 审查 §4.4-F2：多行应答终行判定——RFC 959 要求 `NNN<SP>text`，
+/// 但现实服务器存在裸码终行（"226\r\n" 无尾随空格+文本）。两种
+/// 形态都识别；此前三处实现（command.rs / ftps.rs ×2）只认 "NNN "，
+/// 裸码终行导致解析循环挂起至超时（wget 按"行首 code+空格或 EOL"
+/// 判定）。
+///
+/// 返回 `Some(rest)` = 终行（rest 为 code 之后的文本）；
+/// `None` = 继续行。
+pub(crate) fn is_multiline_terminal(line: &str, code: u16) -> Option<&str> {
+    let digits = code.to_string();
+    if line.len() == 3 && line == digits {
+        return Some("");
+    }
+    if line.len() > 3 && line[..3] == digits && line.as_bytes()[3] == b' ' {
+        return Some(&line[4..]);
+    }
+    None
+}
+
 /// Trait for transport layers that can send and receive FTP commands.
 ///
 /// This abstraction allows the FTP client to work with different
@@ -328,7 +347,6 @@ impl FtpResponse {
 
         if trimmed.len() >= 4 && trimmed.as_bytes()[3] == b'-' {
             let mut all_lines = vec![trimmed[4..].to_string()];
-            let end_marker = format!("{} ", code);
             const MAX_FTP_RESPONSE_SIZE: usize = 64 * 1024; // 64 KB total (DoS guard)
             let mut total_size = first_line.len();
             loop {
@@ -340,8 +358,9 @@ impl FtpResponse {
                     ));
                 }
                 let t = line.trim_end();
-                if t.len() >= 4 && t[..4] == end_marker {
-                    all_lines.push(t[4..].to_string());
+                // 审查 §4.4-F2：裸码终行（"226"）与 "NNN " 两种形态。
+                if let Some(rest) = is_multiline_terminal(t, code) {
+                    all_lines.push(rest.to_string());
                     break;
                 }
                 all_lines.push(t.to_string());

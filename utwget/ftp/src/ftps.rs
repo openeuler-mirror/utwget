@@ -157,15 +157,15 @@ pub fn parse_complete_response(data: &[u8]) -> Option<(FtpResponse, usize)> {
 
     // Multi-line response: first line is "NNN-..."
     let mut lines = vec![first_line[4..].to_string()];
-    let end_marker = format!("{} ", code);
     let mut pos = first_line_end + 1;
     loop {
         let rest = &s[pos..];
         let line_end = rest.find('\n')?;
         let line = rest[..line_end].trim_end_matches('\r');
         pos += line_end + 1;
-        if line.len() >= 4 && line[..4] == end_marker {
-            lines.push(line[4..].to_string());
+        // 审查 §4.4-F2：裸码终行（"226"）与 "NNN " 两种形态。
+        if let Some(rest) = crate::command::is_multiline_terminal(line, code) {
+            lines.push(rest.to_string());
             break;
         }
         lines.push(line.to_string());
@@ -590,14 +590,13 @@ impl FtpsClient {
         // Multi-line response: first line is "NNN-..."
         if trimmed.len() >= 4 && trimmed.as_bytes()[3] == b'-' {
             let mut lines = vec![trimmed[4..].to_string()];
-            let end_marker = format!("{} ", code);
             loop {
                 let line = read_line(stream)?;
                 let t = line.trim_end_matches(['\r', '\n']);
                 log::debug!("FTPS < {}", t);
-                // Final line starts with "<code> "
-                if t.len() >= 4 && t[..4] == end_marker {
-                    lines.push(t[4..].to_string());
+                // 审查 §4.4-F2：裸码终行（"226"）与 "NNN " 两种形态。
+                if let Some(rest) = crate::command::is_multiline_terminal(t, code) {
+                    lines.push(rest.to_string());
                     break;
                 }
                 lines.push(t.to_string());
