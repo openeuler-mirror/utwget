@@ -364,8 +364,11 @@ impl H2Retriever {
                 )))?,
         };
 
-        // Set connection timeout
-        if let Some(timeout) = config.connect_timeout {
+        // CONNECT 握手阶段的读超时上界（审查 §4.5-A6：connect_timeout
+        // 只约束 CONNECT 响应读取——此前残留到 TLS/H2 阶段；隧道建立
+        // 后显式恢复，socket 随后转 nonblocking + tokio（tokio 用自身
+        // 定时器，SO_RCVTIMEO 对其 inert，恢复仅为卫生）。
+        if let Some(timeout) = config.connect_timeout.or(config.timeout) {
             stream.set_read_timeout(Some(timeout))
                 .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
                     format!("failed to set timeout: {}", e)
@@ -398,6 +401,10 @@ impl H2Retriever {
         }
 
         debug!("CONNECT tunnel established, performing TLS handshake");
+
+        // 审查 §4.5-A6：CONNECT 阶段结束，恢复读超时（残留的
+        // connect_timeout 不带入 TLS/H2 阶段）。
+        stream.set_read_timeout(None).ok();
 
         // Convert std TcpStream to tokio TcpStream for async HTTP/2
         stream.set_nonblocking(true)
