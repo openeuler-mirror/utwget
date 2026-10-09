@@ -1824,7 +1824,6 @@ dependencies = [
  "sha2",
  "thiserror 2.0.18",
  "ut-core",
- "webpki-roots 0.26.11",
 ]
 
 [[package]]
@@ -1863,7 +1862,6 @@ dependencies = [
  "ut-metalink",
  "ut-net",
  "ut-warc",
- "webpki-roots 0.26.11",
  "zeroize",
 ]
 
