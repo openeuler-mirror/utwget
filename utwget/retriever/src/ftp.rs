@@ -799,6 +799,9 @@ impl Retriever {
             };
             let mut ftps = ut_ftp::FtpsClient::with_config(ftps_cfg)
                 .with_timeout(self.config.read_timeout.or(self.config.timeout).unwrap_or(std::time::Duration::from_secs(60)))
+                // 审查 §4.4-F3：控制通道超时（--timeout/--read-timeout
+                // 覆盖此前硬编码的 30s）。
+                .with_control_timeout(self.config.read_timeout.or(self.config.timeout).unwrap_or(std::time::Duration::from_secs(30)))
                 .with_tcp_connector(build_ftps_connector(&self.config));
             // 协议审查 F6：glob 的 FTPS 分支此前完全绕过连接期 SSRF
             // 检查（明文分支有 ssrf_pinned_host），此处补齐。

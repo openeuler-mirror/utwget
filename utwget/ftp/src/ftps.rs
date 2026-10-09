@@ -247,6 +247,9 @@ pub struct FtpsClient {
     /// `with_timeout` from --timeout/--read-timeout (M14: was hardcoded
     /// 60s regardless of configuration).
     data_timeout: Duration,
+    /// 审查 §4.4-F3：控制通道超时（此前硬编码 30s，--timeout/
+    /// --read-timeout 对控制连接无效；慢服务器/代理场景 30s 即断）。
+    control_timeout: Duration,
 }
 
 /// Wrapper for TLS connection
@@ -343,6 +346,7 @@ impl FtpsClient {
             tls_config_cache: None,
             tcp_connector: None,
             data_timeout: Duration::from_secs(60),
+            control_timeout: Duration::from_secs(30),
         }
     }
 
@@ -363,6 +367,7 @@ impl FtpsClient {
             tls_config_cache: None,
             tcp_connector: None,
             data_timeout: Duration::from_secs(60),
+            control_timeout: Duration::from_secs(30),
         }
     }
 
@@ -486,17 +491,24 @@ impl FtpsClient {
     }
 
     /// Set the data-connection timeout (M14: honors --timeout/--read-timeout
-    /// instead of a hardcoded 60s). The control connection keeps its own
-    /// 30s timeout set at connect time.
+    /// instead of a hardcoded 60s).
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.data_timeout = timeout;
         self
     }
 
+    /// Set the CONTROL-channel timeout（审查 §4.4-F3：--timeout/
+    /// --read-timeout 覆盖此前硬编码的 30s）。
+    pub fn with_control_timeout(mut self, timeout: Duration) -> Self {
+        self.control_timeout = timeout;
+        self
+    }
+
     /// Connect using implicit FTPS (direct TLS to port 990)
     pub fn connect_implicit(&mut self, host: &str, port: u16) -> Result<FtpResponse, FtpError> {
-        let stream = self.open_tcp(host, port, Duration::from_secs(30))?;
-        stream.set_read_timeout(Some(Duration::from_secs(30))).ok();
+        // 审查 §4.4-F3：控制通道超时来自 --timeout/--read-timeout。
+        let stream = self.open_tcp(host, port, self.control_timeout)?;
+        stream.set_read_timeout(Some(self.control_timeout)).ok();
 
         // Perform TLS handshake immediately
         let tls_conn = self.wrap_tls(stream, host)?;
@@ -515,8 +527,9 @@ impl FtpsClient {
     /// Connect using explicit FTPS (connect to port 21, then upgrade with AUTH TLS)
     pub fn connect_explicit(&mut self, host: &str, port: u16) -> Result<FtpResponse, FtpError> {
         // First connect as plain FTP
-        let mut stream = self.open_tcp(host, port, Duration::from_secs(30))?;
-        stream.set_read_timeout(Some(Duration::from_secs(30))).ok();
+        // 审查 §4.4-F3：控制通道超时来自 --timeout/--read-timeout。
+        let mut stream = self.open_tcp(host, port, self.control_timeout)?;
+        stream.set_read_timeout(Some(self.control_timeout)).ok();
 
         // Read welcome message
         let welcome = self.read_response_from_stream(&mut stream)?;
