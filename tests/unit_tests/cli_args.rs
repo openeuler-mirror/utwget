@@ -353,3 +353,74 @@ fn positive_flags_are_consumed_into_config() {
     assert_eq!(config.tls.check_certificate, ut_core::types::CheckCertMode::On);
     assert!(!config.no_dns_cache);
 }
+
+// ============================================================================
+// 审查 §4.2-H6：互斥/组合 sanity check（GNU main.c:1600-1930）
+// ============================================================================
+
+#[test]
+fn sanity_timestamping_with_noclobber_is_fatal() {
+    let mut config = Config::default();
+    let args = Args::try_parse_from(["utwget", "-N", "--no-clobber", "http://example.com/"]).unwrap();
+    config.timestamping = true;
+    config.noclobber = true;
+    let err = utwget_cli::app::sanity_checks(&mut config, &args);
+    assert!(err.is_err(), "-N + -nc must be rejected (GNU main.c:1646)");
+}
+
+#[test]
+fn sanity_inet4_with_inet6_is_fatal() {
+    let mut config = Config::default();
+    let args =
+        Args::try_parse_from(["utwget", "-4", "-6", "http://example.com/"]).unwrap();
+    let err = utwget_cli::app::sanity_checks(&mut config, &args);
+    assert!(err.is_err(), "-4 + -6 must be rejected (GNU main.c:1653)");
+}
+
+#[test]
+fn sanity_noclobber_with_convert_links_disables_nc() {
+    let mut config = Config::default();
+    config.noclobber = true;
+    config.convert_links = true;
+    let args = Args::try_parse_from(["utwget", "--no-clobber", "-k", "http://example.com/"]).unwrap();
+    let _ = utwget_cli::app::sanity_checks(&mut config, &args);
+    assert!(
+        !config.noclobber,
+        "-nc + -k must disable -nc with a warning (GNU main.c:1603)"
+    );
+}
+
+#[test]
+fn sanity_spider_forces_no_dirstruct() {
+    let mut config = Config::default();
+    config.recursive.spider = true;
+    let args = Args::try_parse_from(["utwget", "--spider", "http://example.com/"]).unwrap();
+    let _ = utwget_cli::app::sanity_checks(&mut config, &args);
+    assert!(
+        config.no_directories,
+        "--spider must force no-dirstruct (GNU main.c:1617)"
+    );
+}
+
+#[test]
+fn sanity_method_head_enables_spider() {
+    let mut config = Config::default();
+    config.http.method = Some(ut_core::types::HttpMethod::Head);
+    let args =
+        Args::try_parse_from(["utwget", "--method=HEAD", "http://example.com/"]).unwrap();
+    let _ = utwget_cli::app::sanity_checks(&mut config, &args);
+    assert!(
+        config.recursive.spider,
+        "--method=HEAD must enable spider mode (GNU main.c:1866)"
+    );
+}
+
+#[test]
+fn sanity_output_document_with_convert_and_recursive_is_fatal() {
+    let mut config = Config::default();
+    config.output_document = Some(std::path::PathBuf::from("out.bin"));
+    config.convert_links = true;
+    let args = Args::try_parse_from(["utwget", "-k", "-r", "-O", "out.bin", "http://a/", "http://b/"]).unwrap();
+    let err = utwget_cli::app::sanity_checks(&mut config, &args);
+    assert!(err.is_err(), "-O + -k + -r must be rejected (GNU main.c:1662)");
+}
