@@ -118,8 +118,10 @@ pub struct Args {
     pub recursive: bool,
 
     /// Maximum recursion depth (0 or 'inf' for infinite).
-    #[arg(short = 'l', long = "level", default_value = "5", value_parser = parse_level)]
-    pub level: u32,
+    /// 审查 §4.2-H4：Option 化（默认 5 由 Config 提供，wgetrc 的
+    /// level 设置不再被 clap 默认值冲掉）。
+    #[arg(short = 'l', long = "level", value_parser = parse_level_opt)]
+    pub level: Option<u32>,
 
     /// Download all page requisites (images, stylesheets, etc.).
     #[arg(short = 'p', long = "page-requisites")]
@@ -218,8 +220,10 @@ pub struct Args {
     pub random_wait: bool,
 
     /// Set number of retries to NUMBER (0 for unlimited).
-    #[arg(short = 't', long = "tries", default_value = "20")]
-    pub tries: u32,
+    /// 审查 §4.2-H4：Option 化——仅当 CLI 显式给值时覆盖 Config（此前
+    /// clap 默认 20 无条件冲掉 wgetrc 的 tries 设置）。
+    #[arg(short = 't', long = "tries")]
+    pub tries: Option<u32>,
 
     /// Retry even if connection is refused.
     #[arg(long = "retry-connrefused")]
@@ -384,8 +388,9 @@ pub struct Args {
     pub body_file: Option<PathBuf>,
 
     /// Maximum number of redirections allowed per page.
-    #[arg(long = "max-redirect", default_value = "20")]
-    pub max_redirect: u32,
+    /// 审查 §4.2-H4：Option 化（默认 20 由 Config 提供）。
+    #[arg(long = "max-redirect")]
+    pub max_redirect: Option<u32>,
 
     /// Comma-separated list of HTML tags to follow when recursing.
     #[arg(long = "follow-tags")]
@@ -751,8 +756,10 @@ pub struct Args {
     pub metalink: bool,
 
     /// Progress indicator style: bar, dot, none.
-    #[arg(long = "progress", default_value = "bar")]
-    pub progress: String,
+    /// 审查 §4.2-H4：Option 化——未给出时不覆盖 wgetrc 的 progress
+    /// 样式（此前默认 "bar" 无条件冲掉 wgetrc 的 progress = dot）。
+    #[arg(long = "progress")]
+    pub progress: Option<String>,
 
     /// Display progress bar in any verbosity mode.
     #[arg(long = "show-progress")]
@@ -959,7 +966,10 @@ pub struct Args {
 
 /// Parse the `--level` argument: accepts a number or "inf" (which maps to 0
 /// for unlimited depth, matching GNU wget's `cmd_number_inf`).
-fn parse_level(input: &str) -> Result<u32, String> {
+fn parse_level_opt(input: &str) -> Result<u32, String> {
+    // clap 对 Option<u32> 字段要求 value parser 产出内层类型 u32；
+    // "inf" → 0 哨兵（config_mapping 把 0 换算为 None=无限），缺省
+    // 才是真正的 None（不覆盖 Config/wgetrc 默认值，H4）。
     if input.eq_ignore_ascii_case("inf") {
         return Ok(0);
     }

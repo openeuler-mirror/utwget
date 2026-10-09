@@ -48,7 +48,10 @@ fn test_cli_args_recursive_defaults() {
     use utwget_cli::args::Args;
     let args = Args::try_parse_from(["utwget", "-r", "http://example.com/"]).unwrap();
     assert!(args.recursive);
-    assert_eq!(args.level, 5);
+    // 审查 §4.2-H4：level Option 化，缺省为 None（不覆盖 Config 默认 5）。
+    assert_eq!(args.level, None);
+    let args = Args::try_parse_from(["utwget", "-r", "-l", "3", "http://example.com/"]).unwrap();
+    assert_eq!(args.level, Some(3));
 }
 
 #[test]
