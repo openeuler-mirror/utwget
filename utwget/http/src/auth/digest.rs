@@ -373,7 +373,10 @@ impl Authenticator for DigestAuthenticator {
         }
 
         parts.push(format!("nonce=\"{}\"", escape_quoted(nonce)));
-        parts.push(format!("uri=\"{}\"", request_uri));
+        // 审查 §4.5-A3：uri 值同样做 quoted-pair 转义——URL 合法含 `"`
+// 时此前未转义会破坏 Authorization 头结构（与 realm/nonce 的
+// escape_quoted 防线不对称的残余通道）。
+        parts.push(format!("uri=\"{}\"", escape_quoted(request_uri)));
         parts.push(format!("response=\"{}\"", response));
         parts.push(format!("algorithm={}", algorithm_str));
 
