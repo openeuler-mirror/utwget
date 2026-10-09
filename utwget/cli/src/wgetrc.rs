@@ -124,7 +124,8 @@ impl WgetrcParser {
         Ok(commands)
     }
 
-    pub fn parse(path: &Path) -> Result<Vec<WgetrcCommand>, WgetError> {
+    /// 审查 §4.2-H5：带行号的解析（GNU run_wgetrc 逐行报"文件+行号"）。
+    pub fn parse_numbered(path: &Path) -> Result<Vec<(usize, WgetrcCommand)>, WgetError> {
         // Size cap (arch L3): a multi-gigabyte config is corrupt or hostile.
         const MAX_WGETRC_SIZE: u64 = 16 * 1024 * 1024;
         if let Ok(md) = fs::metadata(path) {
@@ -144,7 +145,7 @@ impl WgetrcParser {
         let reader = BufReader::new(file);
         let mut commands = Vec::new();
 
-        for line in reader.lines() {
+        for (ln, line) in reader.lines().enumerate() {
             let line = line.map_err(|e| WgetError::Config(ConfigError::FileError {
                 path: path.to_path_buf(),
                 reason: e.to_string(),
@@ -156,11 +157,20 @@ impl WgetrcParser {
             }
 
             if let Some(cmd) = Self::parse_line(trimmed, path) {
-                commands.push(cmd);
+                commands.push((ln + 1, cmd));
             }
         }
 
         Ok(commands)
+    }
+
+    /// Parse a wgetrc file (line numbers stripped; kept for
+    /// compat/test usage — the error path uses [`Self::parse_numbered`]).
+    pub fn parse(path: &Path) -> Result<Vec<WgetrcCommand>, WgetError> {
+        Ok(Self::parse_numbered(path)?
+            .into_iter()
+            .map(|(_, cmd)| cmd)
+            .collect())
     }
 
     /// Parse a single line from a wgetrc file.
@@ -230,10 +240,37 @@ impl WgetrcParser {
     ///
     /// Returns `ConfigError` if any command fails to apply.
     pub fn apply(commands: &[WgetrcCommand], config: &mut ut_core::Config) -> Result<(), ConfigError> {
+        // 审查 §4.2-H5：GNU 语义是逐行统计错误、**继续应用其余行**
+        // （init.c:706-731）——此前 `?` 遇到第一个错误行即中止，其后
+        // 所有合法配置全部不生效。
+        let mut first_err = None;
         for cmd in commands {
-            Self::apply_command(cmd, config)?;
+            if let Err(e) = Self::apply_command(cmd, config) {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
         }
-        Ok(())
+        match first_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// 审查 §4.2-H5：带行号的错误收集（GNU run_wgetrc 语义）：应用
+    /// 全部命令、返回每个失败行 (行号, 错误)——调用方逐条打印
+    /// "文件:行号: 错误" 并在存在错误时 exit 2（init.c:806-808）。
+    pub fn apply_numbered(
+        commands: &[(usize, WgetrcCommand)],
+        config: &mut ut_core::Config,
+    ) -> Vec<(usize, ConfigError)> {
+        let mut errors = Vec::new();
+        for (ln, cmd) in commands {
+            if let Err(e) = Self::apply_command(cmd, config) {
+                errors.push((*ln, e));
+            }
+        }
+        errors
     }
 
     /// Apply a single command to the configuration.
