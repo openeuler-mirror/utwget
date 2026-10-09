@@ -677,6 +677,8 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
     }
     if let Some(s) = args.connect_timeout {
         config.connect_timeout = safe_duration_f64(s);
+        // 审查 §4.5-A5：同步 TLS 握手同样以 --connect-timeout 兜底。
+        config.tls.connect_timeout = config.connect_timeout;
     }
     if let Some(s) = args.read_timeout {
         config.read_timeout = safe_duration_f64(s);

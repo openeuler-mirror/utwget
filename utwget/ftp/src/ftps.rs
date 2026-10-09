@@ -779,6 +779,7 @@ impl FtpsClient {
             pinned_pubkey: self.config.pinned_pubkey.clone(),
             cert_type: ut_core::types::KeyFileType::Pem,
             private_key_type: ut_core::types::KeyFileType::Pem,
+            connect_timeout: Some(self.control_timeout),
         };
 
         let built = ut_net::tls::RustlsConnector::build_config(&tls_config)

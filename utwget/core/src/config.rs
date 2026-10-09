@@ -463,6 +463,10 @@ pub struct TlsConfig {
     pub pinned_pubkey: Option<String>,
     /// Cipher suite specification (--ciphers)
     pub ciphers: Option<String>,
+    /// TLS 握手超时上界（审查 §4.5-A5：--connect-timeout 传播到同步
+    /// TLS 握手——此前握手靠 socket SO_RCVTIMEO 兜底，read-timeout
+    /// 默认 900s；H2 路径已套 connect_timeout，两路径语义不一致）。
+    pub connect_timeout: Option<std::time::Duration>,
 }
 
 impl Default for TlsConfig {
@@ -470,6 +474,7 @@ impl Default for TlsConfig {
         TlsConfig {
             secure_protocol: SecureProtocol::Auto,
             check_certificate: CheckCertMode::On,
+            connect_timeout: None,
             cert_file: None,
             private_key: None,
             cert_type: KeyFileType::Pem,
