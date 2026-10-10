@@ -45,5 +45,10 @@ fn bench_parse_wgetrc(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, bench_parse_url, bench_parse_response_head, bench_parse_wgetrc);
+criterion_group!(
+    benches,
+    bench_parse_url,
+    bench_parse_response_head,
+    bench_parse_wgetrc
+);
 criterion_main!(benches);

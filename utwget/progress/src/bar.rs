@@ -411,7 +411,9 @@ impl ProgressDisplay for BarProgress {
 
         // GNU REFRESH_INTERVAL 0.2s（progress.c:584）——此前 50ms 且
         // tick_count % 10 旁路使节流不彻底。
-        if since_last < Duration::from_millis(200) {
+        // 审查 §6-I7：SIGWINCH 的 resize 请求绕过节流立即重绘
+        // （终端宽度在每次重绘时重查）。
+        if since_last < Duration::from_millis(200) && !crate::take_resize_request() {
             return;
         }
         self.last_update = now;
