@@ -764,6 +764,9 @@ fn extract_links_from_file(
 
     let base = parsed_url.display();
     let opts = ExtractOptions {
+        // 审查 §5.1-高2：--remote-encoding 消费（此前死配置——全库
+        // 无消费者；非 UTF-8 页面的 URL 提取损坏）。
+        default_encoding: config.iri.remote_encoding.clone(),
         follow_tags: config.recursive.follow_tags.clone(),
         ignore_tags: config.recursive.ignore_tags.clone(),
         strict_comments: config.recursive.strict_comments,
@@ -798,6 +801,9 @@ fn extract_links_from_bytes(
 
     let base = parsed_url.display();
     let opts = ExtractOptions {
+        // 审查 §5.1-高2：--remote-encoding 消费（此前死配置——全库
+        // 无消费者；非 UTF-8 页面的 URL 提取损坏）。
+        default_encoding: config.iri.remote_encoding.clone(),
         follow_tags: config.recursive.follow_tags.clone(),
         ignore_tags: config.recursive.ignore_tags.clone(),
         strict_comments: config.recursive.strict_comments,

@@ -89,6 +89,9 @@ fn default_follow_tags() -> Vec<String> {
 /// from HTML documents.
 #[derive(Debug, Clone)]
 pub struct ExtractOptions {
+    /// 页面默认编码标签（审查 §5.1-高2：--remote-encoding 消费）。
+    /// meta charset 检测优先于该默认；都未设置时 utf-8。
+    pub default_encoding: Option<String>,
     /// Whether to follow URLs in `<base>` elements.
     pub follow_base: bool,
     /// Tags to ignore during extraction.
@@ -113,6 +116,7 @@ pub struct ExtractOptions {
 impl Default for ExtractOptions {
     fn default() -> Self {
         Self {
+            default_encoding: None,
             follow_base: true,
             ignore_tags: Vec::new(),
             follow_tags: default_follow_tags(),

@@ -1914,6 +1914,7 @@ name = "utwget-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "encoding_rs",
  "env_logger",
  "libc",
  "log",

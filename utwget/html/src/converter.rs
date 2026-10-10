@@ -479,7 +479,7 @@ impl LinkConverter {
 /// 审查 §5.1-高1：扫描文档头部（前 2KB）检测 `<meta charset=X>` 或
 /// `<meta http-equiv="content-type" content="...; charset=X">` 声明
 /// 的编码标签。未声明返回 None（utf-8 默认）。
-fn detect_charset_from_meta(bytes: &[u8]) -> Option<String> {
+pub(crate) fn detect_charset_from_meta(bytes: &[u8]) -> Option<String> {
     let head = &bytes[..bytes.len().min(2048)];
     let text = String::from_utf8_lossy(head).to_ascii_lowercase();
     // <meta charset="X"> / <meta charset=X>

@@ -35,6 +35,7 @@ env_logger = "0.11"
 libc = "0.2"
 zeroize = "1.8"
 log = "0.4"
+encoding_rs = "0.8"
 num_cpus = "1"
 
 [build-dependencies]

@@ -268,3 +268,54 @@ fn query_containing_scheme_is_relative() {
     assert_eq!(classify_link_public("/redirect?u=http://x"), LinkType::Relative);
     assert_eq!(classify_link_public("http://x/"), LinkType::Absolute);
 }
+
+// ============================================================================
+// 审查 §5.1-高2（编码链路）：提取路径的 meta charset / --remote-encoding
+// ============================================================================
+
+#[test]
+fn extract_latin1_page_urls_via_meta_charset() {
+    use ut_html::url_position::{ExtractOptions, LinkType};
+    use ut_html::HtmlExtractor;
+
+    // latin-1 页面（meta charset 声明）内含链接：属性值非 UTF-8 字节
+    // 不再损坏——提取的 URL 正确。
+    let mut html = b"<html><head><meta charset=\"iso-8859-1\"></head><body>"
+        .to_vec();
+    html.extend_from_slice(&[0xC9]); // É
+    html.extend_from_slice(b"<a href=\"sub/page.html\">l</a></body></html>");
+
+    let extractor = HtmlExtractor;
+    let opts = ExtractOptions::default();
+    let mut reader = std::io::Cursor::new(html);
+    let results = extractor.extract_urls(&mut reader, "http://x.com/", &opts).unwrap();
+    assert!(
+        results.iter().any(|u| u.url == "sub/page.html"),
+        "latin-1 page URL must be extracted: {:?}",
+        results.iter().map(|u| (u.url.clone(), u.link_type.clone())).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn extract_respects_remote_encoding_option() {
+    use ut_html::url_position::{ExtractOptions, LinkType};
+    use ut_html::HtmlExtractor;
+
+    // --remote-encoding（default_encoding）优先于缺失的 meta charset。
+    let mut html = b"<html><body>".to_vec();
+    html.extend_from_slice(&[0xC9]); // latin-1 É
+    html.extend_from_slice(b"<a href=\"p.html\">l</a></body></html>");
+
+    let extractor = HtmlExtractor;
+    let opts = ExtractOptions {
+        default_encoding: Some("windows-1252".to_string()),
+        ..Default::default()
+    };
+    let mut reader = std::io::Cursor::new(html);
+    let results = extractor.extract_urls(&mut reader, "http://x.com/", &opts).unwrap();
+    assert!(
+        results.iter().any(|u| u.url == "p.html"),
+        "URL extraction must work with remote-encoding set: {:?}",
+        results
+    );
+}
