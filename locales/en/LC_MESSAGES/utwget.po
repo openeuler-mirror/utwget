@@ -1035,3 +1035,83 @@ msgstr "Originally written by Hrvoje Nikšić <hniksic@xemacs.org>."
 msgid "utwget.version_bugs"
 msgstr "Please send bug reports and questions to the utwget maintainers."
 
+#: src/cli/strings
+msgid "utwget.error_post_data_and_file"
+msgstr "Cannot specify both --post-data and --post-file"
+
+#: src/cli/strings
+msgid "utwget.error_post_and_method"
+msgstr "Cannot specify both --post-data/--post-file and --method. --method sends data via --body-data and --body-file"
+
+#: src/cli/strings
+msgid "utwget.error_body_requires_method"
+msgstr "A method must be specified via --method=METHOD to use --body-data or --body-file"
+
+#: src/cli/strings
+msgid "utwget.error_body_data_and_file"
+msgstr "Cannot specify both --body-data and --body-file"
+
+#: src/cli/strings
+msgid "utwget.starting_recursive"
+msgstr "Starting recursive download from: %{url}"
+
+#: src/cli/strings
+msgid "utwget.recursive_done"
+msgstr "Recursive download completed successfully"
+
+#: src/cli/strings
+msgid "utwget.no_urls_found"
+msgstr "No URLs found to download"
+
+#: src/cli/strings
+msgid "utwget.starting_parallel"
+msgstr "Starting parallel recursive download (%{workers} workers) from: %{url}"
+
+#: src/cli/strings
+msgid "utwget.parallel_done"
+msgstr "Parallel recursive download completed successfully"
+
+#: src/cli/strings
+msgid "utwget.metalink_http_info"
+msgstr "Metalink/HTTP: %{mirrors} mirror(s), %{digests} digest(s) advertised"
+
+#: src/cli/strings
+msgid "utwget.processing_metalink"
+msgstr "Processing Metalink file: %{path}"
+
+#: src/cli/strings
+msgid "utwget.removing"
+msgstr "Removing %{path}."
+
+#: src/cli/strings
+msgid "utwget.failed_unlink"
+msgstr "Failed to unlink %{path}: %{error}"
+
+#: src/cli/strings
+msgid "utwget.found_files_in_metalink"
+msgstr "Found %{count} file(s) in Metalink"
+
+#: src/cli/strings
+msgid "utwget.convert_no_files"
+msgstr "No files to convert links in"
+
+#: src/cli/strings
+msgid "utwget.convert_converting"
+msgstr "Converting links in: %{path}"
+
+#: src/cli/strings
+msgid "utwget.convert_converted"
+msgstr "Converted %{count} links in %{path}"
+
+#: src/cli/strings
+msgid "utwget.convert_css_failed"
+msgstr "utwget: warning: failed to convert CSS links in %{path}: %{error}"
+
+#: src/cli/strings
+msgid "utwget.convert_failed"
+msgstr "utwget: warning: failed to convert links in %{path}: %{error}"
+
+#: src/cli/strings
+msgid "utwget.convert_complete"
+msgstr "Link conversion complete: %{count} links converted, %{files} files failed"
+

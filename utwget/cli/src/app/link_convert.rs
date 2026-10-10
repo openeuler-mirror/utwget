@@ -26,7 +26,7 @@ impl App {
 
         if url_to_local.is_empty() {
             if self.config.verbose >= 1 {
-                eprintln!("No files to convert links in");
+                eprintln!("{}", crate::i18n::translate("utwget.convert_no_files"));
             }
             return;
         }
@@ -77,7 +77,7 @@ impl App {
             }
 
             if self.config.debug {
-                eprintln!("Converting links in: {}", local_path);
+                eprintln!("{}", crate::i18n::translate_with_args("utwget.convert_converting", &[("path", local_path.clone())]));
             }
 
             if is_css {
@@ -86,13 +86,19 @@ impl App {
                     Ok(n) => {
                         converted_count += n;
                         if self.config.verbose >= 1 {
-                            eprintln!("Converted {} links in {}", n, local_path);
+                            eprintln!("{}", crate::i18n::translate_with_args("utwget.convert_converted", &[
+                                ("count", n.to_string()),
+                                ("path", local_path.clone()),
+                            ]));
                         }
                     }
                     Err(e) => {
                         failed_count += 1;
                         if self.config.verbose >= 1 || self.config.debug {
-                            eprintln!("utwget: warning: failed to convert CSS links in {}: {}", local_path, e);
+                            eprintln!("{}", crate::i18n::translate_with_args("utwget.convert_css_failed", &[
+                                ("path", local_path.clone()),
+                                ("error", e.to_string()),
+                            ]));
                         }
                     }
                 }
@@ -102,13 +108,19 @@ impl App {
                     Ok(stats) => {
                         converted_count += stats.converted;
                         if self.config.verbose >= 1 {
-                            eprintln!("Converted {} links in {}", stats.converted, local_path);
+                            eprintln!("{}", crate::i18n::translate_with_args("utwget.convert_converted", &[
+                                ("count", stats.converted.to_string()),
+                                ("path", local_path.clone()),
+                            ]));
                         }
                     }
                     Err(e) => {
                         failed_count += 1;
                         if self.config.verbose >= 1 || self.config.debug {
-                            eprintln!("utwget: warning: failed to convert links in {}: {}", local_path, e);
+                            eprintln!("{}", crate::i18n::translate_with_args("utwget.convert_failed", &[
+                                ("path", local_path.clone()),
+                                ("error", e.to_string()),
+                            ]));
                         }
                     }
                 }
@@ -116,8 +128,10 @@ impl App {
         }
 
         if self.config.verbose >= 1 {
-            eprintln!("Link conversion complete: {} links converted, {} files failed",
-                converted_count, failed_count);
+            eprintln!("{}", crate::i18n::translate_with_args("utwget.convert_complete", &[
+                ("count", converted_count.to_string()),
+                ("files", failed_count.to_string()),
+            ]));
         }
     }
 
