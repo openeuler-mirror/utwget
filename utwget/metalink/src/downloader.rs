@@ -144,7 +144,24 @@ impl MetalinkDownloader {
     /// * `MetalinkError::Io` - An I/O error occurred during verification.
     pub fn download(&self, file: &MetalinkFile, output_dir: &Path) -> Result<DownloadResult, MetalinkError> {
         let safe_name = sanitize_metalink_filename(&file.name);
-        let output_path = output_dir.join(&safe_name);
+        let mut output_path = output_dir.join(&safe_name);
+        // 审查 §5.2-c：rename 防覆盖——GNU metalink.c:453 用
+        // unique_create 创建不冲突的唯一名（safe.1、safe.2...；-c 才
+        // 续传已有文件，本管线不支持续传）——此前直接覆盖已存在目标。
+        if output_path.exists() {
+            let mut n = 1;
+            loop {
+                let candidate = output_dir.join(format!("{}.{}", safe_name, n));
+                if !candidate.exists() {
+                    output_path = candidate;
+                    break;
+                }
+                n += 1;
+                if n > 1000 {
+                    break; // 防御：放弃唯一化，回退原名
+                }
+            }
+        }
         // 架构 SS-5：下载写入同目录临时文件，校验（哈希+大小）通过后
         // rename 原子提交——未校验内容不再以正式文件名暴露（TOCTOU
         // 窗口），校验失败时正式路径从未被触碰。多个镜像复用同一
@@ -268,19 +285,31 @@ impl MetalinkDownloader {
     ) -> Result<Vec<&'a MetalinkResource>, MetalinkError> {
         let mut indices: Vec<usize> = (0..resources.len()).collect();
 
-        if !self.allowed_protocols.is_empty() {
+        // 审查 §5.2-c：协议白名单——未配置时用 GNU 默认
+        // RES_TYPE_SUPPORTED（metalink.h:37-42 仅 http/https/ftp/ftps）：
+        // 此前 sftp/magnet 等资源 URL 也进入下载尝试、失败后才回退。
+        // type_ 缺省时按 URL scheme 判定。
+        let effective_allowed: Vec<String> = if self.allowed_protocols.is_empty() {
+            vec!["http".into(), "https".into(), "ftp".into(), "ftps".into()]
+        } else {
+            self.allowed_protocols.clone()
+        };
+        let scheme_of = |r: &MetalinkResource| -> Option<String> {
+            r.type_
+                .as_ref()
+                .map(|t| t.to_ascii_lowercase())
+                .or_else(|| {
+                    r.url.split("://").next()
+                        .map(|s| s.to_ascii_lowercase())
+                })
+        };
+        {
             let allowed: Vec<usize> = indices
                 .iter()
                 .filter(|&&i| {
-                    resources[i]
-                        .type_
-                        .as_ref()
-                        .map(|t| {
-                            self.allowed_protocols
-                                .iter()
-                                .any(|p| t.eq_ignore_ascii_case(p))
-                        })
-                        .unwrap_or(true)
+                    scheme_of(&resources[i])
+                        .map(|t| effective_allowed.iter().any(|p| t.eq_ignore_ascii_case(p)))
+                        .unwrap_or(false)
                 })
                 .copied()
                 .collect();
