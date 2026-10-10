@@ -57,6 +57,7 @@ fn weak_hash_pass_never_overrides_strong_hash_fail() {
         identity: None,
         version: None,
         description: None,
+        signature: None,
     };
     let path = temp_file(forged, "weak_pass_strong_fail");
     let dl = MetalinkDownloader::new(|_url: &str, _out: &std::path::Path| Ok(()));
@@ -84,6 +85,7 @@ fn strong_hash_pass_accepts_despite_weak_hash_fail() {
         identity: None,
         version: None,
         description: None,
+        signature: None,
     };
     let path = temp_file(real, "weak_fail_strong_pass");
     let dl = MetalinkDownloader::new(|_url: &str, _out: &std::path::Path| Ok(()));
@@ -107,6 +109,7 @@ fn weak_only_mismatch_still_fails() {
         identity: None,
         version: None,
         description: None,
+        signature: None,
     };
     let path = temp_file(b"actual", "weak_only_fail");
     let dl = MetalinkDownloader::new(|_url: &str, _out: &std::path::Path| Ok(()));
@@ -132,6 +135,7 @@ fn no_checksums_means_accepted() {
         identity: None,
         version: None,
         description: None,
+        signature: None,
     };
     let path = temp_file(b"content", "no_checksums");
     let dl = MetalinkDownloader::new(|_url: &str, _out: &std::path::Path| Ok(()));
@@ -151,6 +155,7 @@ fn size_mismatch_is_detected() {
         identity: None,
         version: None,
         description: None,
+        signature: None,
     };
     let path = temp_file(b"short", "size_mismatch");
     let dl = MetalinkDownloader::new(|_url: &str, _out: &std::path::Path| Ok(()));
@@ -170,6 +175,7 @@ fn size_match_passes_and_missing_size_is_ok() {
         identity: None,
         version: None,
         description: None,
+        signature: None,
     };
     let path = temp_file(b"short", "size_match");
     let dl = MetalinkDownloader::new(|_url: &str, _out: &std::path::Path| Ok(()));

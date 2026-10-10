@@ -264,3 +264,31 @@ fn self_closing_hash_element_does_not_swallow_next_element() {
     assert_eq!(files[0].resources.len(), 1, "url element must survive a self-closing <hash/>");
     assert_eq!(files[0].resources[0].url, "http://example.com/f.iso");
 }
+
+// ============================================================================
+// 审查 §5.2-b：<signature> 元素解析（此前静默丢弃）
+// ============================================================================
+
+#[test]
+fn signature_element_is_parsed() {
+    use ut_metalink::MetalinkParser;
+
+    let xml = r#"<?xml version="1.0"?>
+<metalink version="4.0">
+  <file name="example.iso">
+    <hash type="sha-256">deadbeef</hash>
+    <url>http://mirror.example/example.iso</url>
+    <signature mediatype="application/pgp-signature">
+-----BEGIN PGP SIGNATURE-----
+fake
+-----END PGP SIGNATURE-----
+    </signature>
+  </file>
+</metalink>"#;
+
+    let files = MetalinkParser::parse(std::io::Cursor::new(xml)).unwrap();
+    assert_eq!(files.len(), 1);
+    let sig = files[0].signature.as_ref().expect("signature must be parsed (was silently dropped)");
+    assert_eq!(sig.mediatype, "application/pgp-signature");
+    assert!(sig.content.contains("PGP SIGNATURE"));
+}

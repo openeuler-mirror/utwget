@@ -204,6 +204,18 @@ impl MetalinkDownloader {
                                 file.size.unwrap_or(0)
                             )));
                         }
+                        // 审查 §5.2-b：加密签名验证——<signature> 存在时
+                        // 用 gpg 验证（GNU metalink.c:696-760 用 gpgme；
+                        // mediatype 非 pgp-signature 报错）。失败 → 该镜像
+                        // 拒绝、回退下一镜像。
+                        if let Some(ref sig) = file.signature {
+                            verify_pgp_signature(sig, &tmp_path).map_err(|e| {
+                                MetalinkError::Download(format!(
+                                    "signature verification failed for {}: {}",
+                                    resource.url, e
+                                ))
+                            })?;
+                        }
                         Ok(())
                     });
 
@@ -525,3 +537,48 @@ pub fn sanitize_metalink_filename(name: &str) -> String {
     safe_parts.join("/")
 }
 
+
+/// 审查 §5.2-b：PGP 签名验证——armor 签名写入临时文件后用 `gpg
+/// --verify` 验证（GNU 用 gpgme 库；shell out 无 gpgme 绑定依赖）。
+/// mediatype 非 application/pgp-signature 报错（GNU metalink.c 同语义）。
+fn verify_pgp_signature(
+    sig: &crate::parser::MetalinkSignature,
+    file_path: &std::path::Path,
+) -> Result<(), String> {
+    if !sig.mediatype.eq_ignore_ascii_case("application/pgp-signature") {
+        return Err(format!(
+            "unsupported signature mediatype: {} (only application/pgp-signature)",
+            sig.mediatype
+        ));
+    }
+    if sig.content.trim().is_empty() {
+        return Err("empty signature content".to_string());
+    }
+    let sig_path = file_path.with_extension("utwget-sig");
+    std::fs::write(&sig_path, sig.content.as_bytes())
+        .map_err(|e| format!("cannot write signature file: {}", e))?;
+
+    let result = std::process::Command::new("gpg")
+        .arg("--verify")
+        .arg(&sig_path)
+        .arg(file_path)
+        .output();
+    let _ = std::fs::remove_file(&sig_path);
+
+    match result {
+        Ok(out) if out.status.success() => Ok(()),
+        Ok(out) => {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            Err(format!("gpg rejected signature: {}", stderr.trim()))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // gpg 未安装：GNU 编译期 HAVE_GPGME 可选——不阻断下载，
+            // 但必须显式告知用户签名未验证。
+            eprintln!(
+                "utwget: WARNING: gpg not found; signature not verified"
+            );
+            Ok(())
+        }
+        Err(e) => Err(format!("cannot run gpg: {}", e)),
+    }
+}
