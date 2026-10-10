@@ -6,8 +6,8 @@
 //! request 与 response 记录，且 request 载荷为 HTTP/1.1 请求行。
 
 use std::io::{Read, Write};
-use std::path::PathBuf;
 use std::net::TcpListener;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -50,8 +50,7 @@ fn warc_contains_request_record() {
     let counter = Arc::new(AtomicUsize::new(0));
     let port = one_shot_http_server(counter.clone());
 
-    let out_dir = std::env::temp_dir()
-        .join(format!("utwget-warc-request-{}", std::process::id()));
+    let out_dir = std::env::temp_dir().join(format!("utwget-warc-request-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out_dir);
     std::fs::create_dir_all(&out_dir).unwrap();
     let warc_path = out_dir.join("test.warc");
@@ -79,8 +78,14 @@ fn warc_contains_request_record() {
 
     let warc_bytes = std::fs::read(&warc_path).expect("WARC file must exist");
     let warc_text = String::from_utf8_lossy(&warc_bytes);
-    assert!(warc_text.contains("WARC-Type: request"), "request record missing");
-    assert!(warc_text.contains("WARC-Type: response"), "response record missing");
+    assert!(
+        warc_text.contains("WARC-Type: request"),
+        "request record missing"
+    );
+    assert!(
+        warc_text.contains("WARC-Type: response"),
+        "response record missing"
+    );
     // 请求载荷以 HTTP/1.1 请求行开始（write_request 重建）
     assert!(
         warc_text.contains(&format!("GET http://127.0.0.1:{port}/req HTTP/1.1")),
@@ -97,8 +102,7 @@ fn warc_contains_request_record() {
 #[test]
 fn warc_keep_log_archives_actual_log() {
     use std::process::Command;
-    let out_dir = std::env::temp_dir()
-        .join(format!("utwget-warc-keeplog-{}", std::process::id()));
+    let out_dir = std::env::temp_dir().join(format!("utwget-warc-keeplog-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out_dir);
     std::fs::create_dir_all(&out_dir).unwrap();
     let warc_path = out_dir.join("keep.warc");

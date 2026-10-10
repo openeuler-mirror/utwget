@@ -53,7 +53,8 @@ pub enum ListingFormat {
 /// # Returns
 /// A vector of parsed [`FtpEntry`] values for all recognized lines.
 pub fn parse_listing(raw: &str) -> Vec<FtpEntry> {
-    let lines: Vec<&str> = raw.lines()
+    let lines: Vec<&str> = raw
+        .lines()
         .map(|l| l.trim_end())
         .filter(|l| !l.is_empty())
         .collect();
@@ -66,18 +67,25 @@ pub fn parse_listing(raw: &str) -> Vec<FtpEntry> {
 
     match format {
         ListingFormat::Unix => lines.iter().filter_map(|l| parse_unix_entry(l)).collect(),
-        ListingFormat::Windows => lines.iter().filter_map(|l| parse_windows_entry(l)).collect(),
+        ListingFormat::Windows => lines
+            .iter()
+            .filter_map(|l| parse_windows_entry(l))
+            .collect(),
         ListingFormat::Vms => lines.iter().filter_map(|l| parse_vms_entry(l)).collect(),
         // 审查 §4.4：Unknown 格式的三连兜底此前把 banner/垃圾行也当
         // 条目（"Welcome to VMS FTP server" → unix 解析出 name="FTP
         // server"）。加结构判据：unix 行必须有权限串（真实 LIST 行以
         // "-rw-r--r--" 开头）、windows 行必须有日期、VMS 行必须有
         // ";version"（parse_vms_entry 内已强制）。
-        ListingFormat::Unknown => lines.iter().filter_map(|l| {
-            parse_unix_entry(l).filter(|e| e.perms.is_some())
-                .or_else(|| parse_windows_entry(l).filter(|e| e.date.is_some()))
-                .or_else(|| parse_vms_entry(l))
-        }).collect(),
+        ListingFormat::Unknown => lines
+            .iter()
+            .filter_map(|l| {
+                parse_unix_entry(l)
+                    .filter(|e| e.perms.is_some())
+                    .or_else(|| parse_windows_entry(l).filter(|e| e.date.is_some()))
+                    .or_else(|| parse_vms_entry(l))
+            })
+            .collect(),
     }
 }
 
@@ -98,18 +106,28 @@ fn detect_format(lines: &[&str]) -> ListingFormat {
     let mut vms = 0usize;
 
     for line in &lines[..sample_size] {
-        if looks_like_unix(line) { unix += 1; }
-        if looks_like_windows(line) { windows += 1; }
-        if looks_like_vms(line) { vms += 1; }
+        if looks_like_unix(line) {
+            unix += 1;
+        }
+        if looks_like_windows(line) {
+            windows += 1;
+        }
+        if looks_like_vms(line) {
+            vms += 1;
+        }
     }
 
     let max = unix.max(windows).max(vms);
     if max == 0 {
         return ListingFormat::Unknown;
     }
-    if unix == max { ListingFormat::Unix }
-    else if windows == max { ListingFormat::Windows }
-    else { ListingFormat::Vms }
+    if unix == max {
+        ListingFormat::Unix
+    } else if windows == max {
+        ListingFormat::Windows
+    } else {
+        ListingFormat::Vms
+    }
 }
 
 /// Check whether a line appears to be from a Unix-style FTP listing.
@@ -132,7 +150,10 @@ fn looks_like_unix(line: &str) -> bool {
     if perms.len() < 10 {
         return false;
     }
-    matches!(perms.as_bytes()[0], b'-' | b'd' | b'l' | b'c' | b'b' | b'p' | b's')
+    matches!(
+        perms.as_bytes()[0],
+        b'-' | b'd' | b'l' | b'c' | b'b' | b'p' | b's'
+    )
 }
 
 /// Check whether a line appears to be from a Windows-style FTP listing.
@@ -151,8 +172,7 @@ fn looks_like_windows(line: &str) -> bool {
         return false;
     }
     let bytes = trimmed.as_bytes();
-    (bytes[2] == b'-' || bytes[5] == b'-')
-        && (bytes[10] == b' ' || bytes[11] == b' ')
+    (bytes[2] == b'-' || bytes[5] == b'-') && (bytes[10] == b' ' || bytes[11] == b' ')
 }
 
 /// Check whether a line appears to be from a VMS-style FTP listing.
@@ -222,19 +242,19 @@ fn parse_unix_entry(line: &str) -> Option<FtpEntry> {
     // the owner/group columns (present or absent) shift the month position,
     // and a naive "first month-like token" scan would trip over users or
     // groups literally named "mar"/"may".
-    let month_idx = parts.iter().enumerate()
-        .filter(|(i, p)| {
-            *i >= 4
-                && p.len() == 3
-                && month_to_num(p).is_some()
-        })
+    let month_idx = parts
+        .iter()
+        .enumerate()
+        .filter(|(i, p)| *i >= 4 && p.len() == 3 && month_to_num(p).is_some())
         .map(|(i, _)| i)
         .find(|&i| {
             i + 2 < parts.len()
                 && parts[i - 1].parse::<u64>().is_ok()
-                && parts[i + 1].parse::<u32>().map(|d| (1..=31).contains(&d)).unwrap_or(false)
-                && (parts[i + 2].parse::<i32>().is_ok()
-                    || parts[i + 2].split(':').count() == 2)
+                && parts[i + 1]
+                    .parse::<u32>()
+                    .map(|d| (1..=31).contains(&d))
+                    .unwrap_or(false)
+                && (parts[i + 2].parse::<i32>().is_ok() || parts[i + 2].split(':').count() == 2)
         })?;
 
     let size: u64 = parts[month_idx - 1].parse().ok()?;
@@ -248,7 +268,12 @@ fn parse_unix_entry(line: &str) -> Option<FtpEntry> {
         None
     };
 
-    let date_str = format!("{} {} {}", parts[month_idx], parts[month_idx + 1], parts[month_idx + 2]);
+    let date_str = format!(
+        "{} {} {}",
+        parts[month_idx],
+        parts[month_idx + 1],
+        parts[month_idx + 2]
+    );
     let date = parse_unix_date(&date_str);
 
     // Reconstruct the remainder of the line after the date triple. This
@@ -342,11 +367,14 @@ fn parse_unix_date(s: &str) -> Option<DateTime<Utc>> {
 
     let now = Utc::now();
     let mut year = now.year();
-    let file_date = Utc.with_ymd_and_hms(year, month, day, hour, minute, 0).single()?;
+    let file_date = Utc
+        .with_ymd_and_hms(year, month, day, hour, minute, 0)
+        .single()?;
 
     if file_date > now {
         year -= 1;
-        Utc.with_ymd_and_hms(year, month, day, hour, minute, 0).single()
+        Utc.with_ymd_and_hms(year, month, day, hour, minute, 0)
+            .single()
     } else {
         Some(file_date)
     }
@@ -361,10 +389,18 @@ fn parse_unix_date(s: &str) -> Option<DateTime<Utc>> {
 /// `Some(u32)` between 1 and 12, or `None` if the abbreviation is not recognised.
 fn month_to_num(s: &str) -> Option<u32> {
     match s.to_ascii_lowercase().as_str() {
-        "jan" => Some(1), "feb" => Some(2), "mar" => Some(3),
-        "apr" => Some(4), "may" => Some(5), "jun" => Some(6),
-        "jul" => Some(7), "aug" => Some(8), "sep" => Some(9),
-        "oct" => Some(10), "nov" => Some(11), "dec" => Some(12),
+        "jan" => Some(1),
+        "feb" => Some(2),
+        "mar" => Some(3),
+        "apr" => Some(4),
+        "may" => Some(5),
+        "jun" => Some(6),
+        "jul" => Some(7),
+        "aug" => Some(8),
+        "sep" => Some(9),
+        "oct" => Some(10),
+        "nov" => Some(11),
+        "dec" => Some(12),
         _ => None,
     }
 }
@@ -497,7 +533,8 @@ fn parse_windows_datetime(date_str: &str, time_str: &str) -> Option<DateTime<Utc
         hour_raw
     };
 
-    Utc.with_ymd_and_hms(year, month, day, hour, minute, 0).single()
+    Utc.with_ymd_and_hms(year, month, day, hour, minute, 0)
+        .single()
 }
 
 /// Parse a VMS-style FTP directory listing and return a vector of [`FtpEntry`] items.
@@ -553,10 +590,7 @@ fn parse_vms_entry(line: &str) -> Option<FtpEntry> {
         };
 
         let rest = &trimmed[idx..];
-        let size: Option<u64> = rest
-            .split_whitespace()
-            .nth(1)
-            .and_then(|s| s.parse().ok());
+        let size: Option<u64> = rest.split_whitespace().nth(1).and_then(|s| s.parse().ok());
 
         let date = parse_vms_date(rest);
 
@@ -610,7 +644,9 @@ fn parse_vms_date(s: &str) -> Option<DateTime<Utc>> {
                 None
             };
             let (hour, minute) = time_opt.unwrap_or((0, 0));
-            return Utc.with_ymd_and_hms(year, month, day, hour, minute, 0).single();
+            return Utc
+                .with_ymd_and_hms(year, month, day, hour, minute, 0)
+                .single();
         }
     }
 
@@ -665,14 +701,21 @@ fn parse_vms_time_token(s: &str) -> Option<(u32, u32)> {
 /// `Some(u32)` between 1 and 12, or `None` if the abbreviation is not recognised.
 fn month_abbrev_to_num(s: &str) -> Option<u32> {
     match s.to_ascii_lowercase().as_str() {
-        "jan" => Some(1), "feb" => Some(2), "mar" => Some(3),
-        "apr" => Some(4), "may" => Some(5), "jun" => Some(6),
-        "jul" => Some(7), "aug" => Some(8), "sep" => Some(9),
-        "oct" => Some(10), "nov" => Some(11), "dec" => Some(12),
+        "jan" => Some(1),
+        "feb" => Some(2),
+        "mar" => Some(3),
+        "apr" => Some(4),
+        "may" => Some(5),
+        "jun" => Some(6),
+        "jul" => Some(7),
+        "aug" => Some(8),
+        "sep" => Some(9),
+        "oct" => Some(10),
+        "nov" => Some(11),
+        "dec" => Some(12),
         _ => None,
     }
 }
-
 
 /// Parse a Unix permission string (`rwxr-xr-x`, the 9 chars after the
 /// type char) into mode bits (架构 F12)。
@@ -718,7 +761,6 @@ pub fn parse_permission_string(s: &str) -> Option<u32> {
     }
     Some(mode)
 }
-
 
 #[cfg(test)]
 mod perm_string_tests {

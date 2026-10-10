@@ -222,4 +222,3 @@ pub fn format_header_line(key: &str, value: &str) -> String {
     let clean_value: String = value.chars().filter(|c| *c != '\r' && *c != '\n').collect();
     format!("{}: {}\r\n", clean_key, clean_value)
 }
-

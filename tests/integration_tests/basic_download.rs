@@ -57,8 +57,8 @@ fn test_cli_args_recursive_defaults() {
 #[test]
 fn test_cli_build_config_default() {
     use clap::Parser;
-    use utwget_cli::args::Args;
     use utwget_cli::app::build_config;
+    use utwget_cli::args::Args;
     let args = Args::try_parse_from(["utwget", "http://example.com/"]).unwrap();
     let config = build_config(&args);
     assert!(!config.quiet);
@@ -70,8 +70,8 @@ fn test_cli_build_config_default() {
 #[test]
 fn test_cli_build_config_quiet() {
     use clap::Parser;
-    use utwget_cli::args::Args;
     use utwget_cli::app::build_config;
+    use utwget_cli::args::Args;
     let args = Args::try_parse_from(["utwget", "-q", "http://example.com/"]).unwrap();
     let config = build_config(&args);
     assert!(config.quiet);
@@ -224,7 +224,12 @@ fn test_config_http_defaults() {
 fn test_cookie_jar_parse_set_cookie_basic() {
     use ut_core::CookieJar;
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("session=abc123; Path=/; Domain=example.com", "example.com", "/page", true);
+    jar.parse_set_cookie(
+        "session=abc123; Path=/; Domain=example.com",
+        "example.com",
+        "/page",
+        true,
+    );
     assert_eq!(jar.len(), 1);
 }
 
@@ -232,7 +237,12 @@ fn test_cookie_jar_parse_set_cookie_basic() {
 fn test_cookie_jar_match_request() {
     use ut_core::{CookieJar, Scheme};
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("lang=zh; Path=/; Domain=example.com", "example.com", "/", true);
+    jar.parse_set_cookie(
+        "lang=zh; Path=/; Domain=example.com",
+        "example.com",
+        "/",
+        true,
+    );
     let cookies = jar.match_request("example.com", "/index.html", Scheme::Http);
     assert_eq!(cookies.len(), 1);
     assert_eq!(cookies[0].name, "lang");
@@ -274,7 +284,8 @@ fn test_cookie_jar_path_match() {
 #[test]
 fn test_cookie_jar_load_from_netscape_format() {
     use ut_core::CookieJar;
-    let data = "# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tFALSE\t9999999999\tname\tvalue\n";
+    let data =
+        "# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tFALSE\t9999999999\tname\tvalue\n";
     let mut jar = CookieJar::new();
     jar.load_from_reader(data.as_bytes()).unwrap();
     assert_eq!(jar.len(), 1);
@@ -288,7 +299,8 @@ fn test_cookie_jar_save_to_writer() {
         "name=value; Domain=example.com; Path=/; Expires=Wed, 09 Jun 2100 00:00:00 GMT",
         "example.com",
         "/",
-     true,);
+        true,
+    );
     let mut output = Vec::new();
     jar.save_to_writer(&mut output, false).unwrap();
     let text = String::from_utf8(output).unwrap();
@@ -302,7 +314,12 @@ fn test_cookie_jar_save_to_writer() {
 fn test_cookie_jar_remove_expired() {
     use ut_core::CookieJar;
     let mut jar = CookieJar::new();
-    jar.parse_set_cookie("old=1; Max-Age=0; Domain=example.com", "example.com", "/", true);
+    jar.parse_set_cookie(
+        "old=1; Max-Age=0; Domain=example.com",
+        "example.com",
+        "/",
+        true,
+    );
     jar.remove_expired();
     assert_eq!(jar.len(), 0);
 }
@@ -319,10 +336,19 @@ Allow: /private/public/
 "#;
     let mut parser = RobotParser::new("utwget");
     parser.load("example.com", content);
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/page"), Some(true));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/private/secret"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/page"),
+        Some(true)
+    );
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/private/secret"),
+        Some(false)
+    );
     // B1：首匹配——/private/public/ok 的第一条匹配是 Disallow: /private/
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/private/public/ok"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/private/public/ok"),
+        Some(false)
+    );
 }
 
 #[test]
@@ -340,8 +366,14 @@ Allow: /search/
     parser.load("example.com", content);
     // B1：首匹配——Googlebot 组内 Disallow: / 在 Allow: /search/ 之前，
     // 一切路径皆禁
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/search/results?q=test"), Some(false));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/other"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/search/results?q=test"),
+        Some(false)
+    );
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/other"),
+        Some(false)
+    );
 }
 
 #[test]
@@ -376,7 +408,10 @@ fn test_robot_parser_empty_disallow_allows_all() {
     let content = "User-agent: *\nDisallow:\n";
     let mut parser = RobotParser::new("utwget");
     parser.load("example.com", content);
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/anything"), Some(true));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/anything"),
+        Some(true)
+    );
 }
 
 // ========== UrlFilter 测试 ==========
@@ -407,8 +442,6 @@ fn test_domain_filter_exclude() {
     assert!(!filter.is_accepted("http://bad.example.com/", ""));
     assert!(filter.is_accepted("http://good.example.com/", ""));
 }
-
-
 
 // ========== HstsStore 测试 ==========
 
@@ -458,8 +491,8 @@ fn test_hsts_include_subdomains() {
 
 #[test]
 fn test_hsts_save_and_load() {
-    use ut_core::HstsStore;
     use std::path::PathBuf;
+    use ut_core::HstsStore;
     let path = PathBuf::from("/tmp/wget_test_hsts.json");
     let mut store = HstsStore::new();
     store.add("example.com", 443, true, 31536000);
@@ -476,11 +509,13 @@ fn test_hsts_save_and_load() {
 fn test_netrc_lookup_specific_host() {
     use ut_core::NetrcDb;
     let mut db = NetrcDb::new();
-    db.load_from_str(r#"
+    db.load_from_str(
+        r#"
 machine ftp.example.com
 login myuser
 password mypass
-"#);
+"#,
+    );
     let creds = db.lookup("ftp.example.com").unwrap();
     assert_eq!(creds.username, "myuser");
     assert_eq!(creds.password_str(), "mypass");
@@ -490,11 +525,13 @@ password mypass
 fn test_netrc_default_fallback() {
     use ut_core::NetrcDb;
     let mut db = NetrcDb::new();
-    db.load_from_str(r#"
+    db.load_from_str(
+        r#"
 default
 login anonymous
 password user@example.com
-"#);
+"#,
+    );
     let creds = db.lookup("unknown.host").unwrap();
     assert_eq!(creds.username, "anonymous");
 }
@@ -511,14 +548,16 @@ fn test_netrc_empty_db() {
 fn test_netrc_multiple_machines() {
     use ut_core::NetrcDb;
     let mut db = NetrcDb::new();
-    db.load_from_str(r#"
+    db.load_from_str(
+        r#"
 machine host1.com
 login user1
 password pass1
 machine host2.com
 login user2
 password pass2
-"#);
+"#,
+    );
     let c1 = db.lookup("host1.com").unwrap();
     assert_eq!(c1.username, "user1");
     let c2 = db.lookup("host2.com").unwrap();
@@ -576,8 +615,8 @@ fn test_format_timestamp() {
 
 #[test]
 fn test_html_extractor_simple_links() {
-    use ut_html::{HtmlExtractor, ContentExtractor};
     use ut_html::ExtractOptions;
+    use ut_html::{ContentExtractor, HtmlExtractor};
     let html = r#"<html><body>
 <a href="http://example.com/page1">Link1</a>
 <img src="/images/logo.png">
@@ -586,16 +625,20 @@ fn test_html_extractor_simple_links() {
     let extractor = HtmlExtractor;
     let opts = ExtractOptions::default();
     let mut cursor = Cursor::new(html.as_bytes());
-    let results = extractor.extract_urls(&mut cursor, "http://example.com/", &opts).unwrap();
+    let results = extractor
+        .extract_urls(&mut cursor, "http://example.com/", &opts)
+        .unwrap();
     assert!(results.len() >= 3);
     assert!(results.iter().any(|p| p.url == "http://example.com/page1"));
-    assert!(results.iter().any(|p| p.url == "/images/logo.png" && p.inline));
+    assert!(results
+        .iter()
+        .any(|p| p.url == "/images/logo.png" && p.inline));
 }
 
 #[test]
 fn test_html_extractor_skip_javascript_data() {
-    use ut_html::{HtmlExtractor, ContentExtractor};
     use ut_html::ExtractOptions;
+    use ut_html::{ContentExtractor, HtmlExtractor};
     let html = r#"<html><body>
 <a href="javascript:void(0)">JS</a>
 <a href="data:text/html,test">Data</a>
@@ -604,29 +647,36 @@ fn test_html_extractor_skip_javascript_data() {
     let extractor = HtmlExtractor;
     let opts = ExtractOptions::default();
     let mut cursor = Cursor::new(html.as_bytes());
-    let results = extractor.extract_urls(&mut cursor, "http://example.com/", &opts).unwrap();
+    let results = extractor
+        .extract_urls(&mut cursor, "http://example.com/", &opts)
+        .unwrap();
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].url, "http://example.com/real");
 }
 
 #[test]
 fn test_html_extractor_meta_refresh() {
-    use ut_html::{HtmlExtractor, ContentExtractor};
     use ut_html::ExtractOptions;
+    use ut_html::{ContentExtractor, HtmlExtractor};
     let html = r#"<html><head>
 <meta http-equiv="refresh" content="5;url=http://example.com/redirect">
 </head></html>"#;
     let extractor = HtmlExtractor;
     let opts = ExtractOptions::default();
     let mut cursor = Cursor::new(html.as_bytes());
-    let results = extractor.extract_urls(&mut cursor, "http://example.com/", &opts).unwrap();
-    assert!(results.iter().any(|p| matches!(p.link_type, ut_html::url_position::LinkType::RefreshRedirect)));
+    let results = extractor
+        .extract_urls(&mut cursor, "http://example.com/", &opts)
+        .unwrap();
+    assert!(results.iter().any(|p| matches!(
+        p.link_type,
+        ut_html::url_position::LinkType::RefreshRedirect
+    )));
 }
 
 #[test]
 fn test_html_extractor_ignore_tags() {
-    use ut_html::{HtmlExtractor, ContentExtractor};
     use ut_html::ExtractOptions;
+    use ut_html::{ContentExtractor, HtmlExtractor};
     let html = r#"<html><body>
 <a href="http://example.com/a">Link</a>
 <img src="http://example.com/img.png">
@@ -637,24 +687,33 @@ fn test_html_extractor_ignore_tags() {
     };
     let extractor = HtmlExtractor;
     let mut cursor = Cursor::new(html.as_bytes());
-    let results = extractor.extract_urls(&mut cursor, "http://example.com/", &opts).unwrap();
-    assert!(results.iter().any(|p| p.attr_name.as_deref() == Some("src")));
-    assert!(!results.iter().any(|p| p.attr_name.as_deref() == Some("href")));
+    let results = extractor
+        .extract_urls(&mut cursor, "http://example.com/", &opts)
+        .unwrap();
+    assert!(results
+        .iter()
+        .any(|p| p.attr_name.as_deref() == Some("src")));
+    assert!(!results
+        .iter()
+        .any(|p| p.attr_name.as_deref() == Some("href")));
 }
 
 #[test]
 fn test_html_extractor_content_kind() {
-    use ut_html::{HtmlExtractor, ContentExtractor};
+    use ut_html::{ContentExtractor, HtmlExtractor};
     let extractor = HtmlExtractor;
-    assert!(matches!(extractor.content_kind(), ut_html::types::ContentKind::Html));
+    assert!(matches!(
+        extractor.content_kind(),
+        ut_html::types::ContentKind::Html
+    ));
 }
 
 // ========== CssExtractor 测试 ==========
 
 #[test]
 fn test_css_extractor_url_tokens() {
-    use ut_html::{CssExtractor, ContentExtractor};
     use ut_html::ExtractOptions;
+    use ut_html::{ContentExtractor, CssExtractor};
     let css = r#"
 body { background: url(http://example.com/bg.png); }
 .logo { content: url('/images/logo.svg'); }
@@ -662,15 +721,17 @@ body { background: url(http://example.com/bg.png); }
     let extractor = CssExtractor;
     let opts = ExtractOptions::default();
     let mut cursor = Cursor::new(css.as_bytes());
-    let results = extractor.extract_urls(&mut cursor, "http://example.com/", &opts).unwrap();
+    let results = extractor
+        .extract_urls(&mut cursor, "http://example.com/", &opts)
+        .unwrap();
     assert!(results.iter().any(|p| p.url == "http://example.com/bg.png"));
     assert!(results.iter().any(|p| p.url == "/images/logo.svg"));
 }
 
 #[test]
 fn test_css_extractor_import() {
-    use ut_html::{CssExtractor, ContentExtractor};
     use ut_html::ExtractOptions;
+    use ut_html::{ContentExtractor, CssExtractor};
     let css = r#"
 @import url("http://example.com/styles/reset.css");
 body { background: url(/bg.png); }
@@ -678,15 +739,20 @@ body { background: url(/bg.png); }
     let extractor = CssExtractor;
     let opts = ExtractOptions::default();
     let mut cursor = Cursor::new(css.as_bytes());
-    let results = extractor.extract_urls(&mut cursor, "http://example.com/", &opts).unwrap();
-    let imports: Vec<_> = results.iter().filter(|p| matches!(p.link_type, ut_html::url_position::LinkType::CssImport)).collect();
+    let results = extractor
+        .extract_urls(&mut cursor, "http://example.com/", &opts)
+        .unwrap();
+    let imports: Vec<_> = results
+        .iter()
+        .filter(|p| matches!(p.link_type, ut_html::url_position::LinkType::CssImport))
+        .collect();
     assert_eq!(imports.len(), 1);
 }
 
 #[test]
 fn test_css_extractor_skip_data_urls() {
-    use ut_html::{CssExtractor, ContentExtractor};
     use ut_html::ExtractOptions;
+    use ut_html::{ContentExtractor, CssExtractor};
     let css = r#"
 .icon { background: url(data:image/png;base64,ABC); }
 .link { background: url(http://example.com/img.png); }
@@ -694,30 +760,39 @@ fn test_css_extractor_skip_data_urls() {
     let extractor = CssExtractor;
     let opts = ExtractOptions::default();
     let mut cursor = Cursor::new(css.as_bytes());
-    let results = extractor.extract_urls(&mut cursor, "http://example.com/", &opts).unwrap();
+    let results = extractor
+        .extract_urls(&mut cursor, "http://example.com/", &opts)
+        .unwrap();
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].url, "http://example.com/img.png");
 }
 
 #[test]
 fn test_css_extractor_content_kind() {
-    use ut_html::{CssExtractor, ContentExtractor};
+    use ut_html::{ContentExtractor, CssExtractor};
     let extractor = CssExtractor;
-    assert!(matches!(extractor.content_kind(), ut_html::types::ContentKind::Css));
+    assert!(matches!(
+        extractor.content_kind(),
+        ut_html::types::ContentKind::Css
+    ));
 }
 
 // ========== ContentExtractor trait 接口一致性 ==========
 
 #[test]
 fn test_extractors_implement_content_extractor() {
-    use ut_html::{ContentExtractor, HtmlExtractor, CssExtractor};
     use ut_html::ExtractOptions;
+    use ut_html::{ContentExtractor, CssExtractor, HtmlExtractor};
     let html = b"<html><body><a href='/'>home</a></body></html>";
     let opts = ExtractOptions::default();
     let mut html_cursor = Cursor::new(html.as_slice());
-    let _ = HtmlExtractor.extract_urls(&mut html_cursor, "", &opts).unwrap();
+    let _ = HtmlExtractor
+        .extract_urls(&mut html_cursor, "", &opts)
+        .unwrap();
     let mut css_cursor = Cursor::new(b"body { background: url(/bg.png); }".as_slice());
-    let _ = CssExtractor.extract_urls(&mut css_cursor, "", &opts).unwrap();
+    let _ = CssExtractor
+        .extract_urls(&mut css_cursor, "", &opts)
+        .unwrap();
 }
 
 // ========== HttpRequest 序列化测试 ==========
@@ -820,18 +895,27 @@ fn test_header_map_is_chunked() {
 
 #[test]
 fn test_basic_auth_encode() {
-    use ut_http::auth::basic::BasicAuthenticator;
-    use ut_http::auth::{Authenticator, AuthChallenge, AuthScheme};
     use ut_core::types::Credentials;
+    use ut_http::auth::basic::BasicAuthenticator;
+    use ut_http::auth::{AuthChallenge, AuthScheme, Authenticator};
     let mut auth = BasicAuthenticator;
     let challenge = AuthChallenge {
         scheme: AuthScheme::Basic,
-        realm: None, nonce: None, opaque: None, qop: None,
-        algorithm: None, charset: None, userhash: None,
-        stale: None, domain: None, ntlm_type2_msg: None,
+        realm: None,
+        nonce: None,
+        opaque: None,
+        qop: None,
+        algorithm: None,
+        charset: None,
+        userhash: None,
+        stale: None,
+        domain: None,
+        ntlm_type2_msg: None,
     };
     let creds = Credentials::new("alice", "secret");
-    let result = auth.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
+    let result = auth
+        .authenticate(&challenge, &creds, "GET", "/", None)
+        .unwrap();
     let header = result.unwrap();
     assert!(header.starts_with("Basic "));
 }
@@ -848,9 +932,9 @@ fn test_basic_auth_supports_preemptive() {
 
 #[test]
 fn test_digest_auth_md5_known_vector() {
-    use ut_http::auth::digest::DigestAuthenticator;
-    use ut_http::auth::{Authenticator, AuthChallenge, AuthScheme};
     use ut_core::types::Credentials;
+    use ut_http::auth::digest::DigestAuthenticator;
+    use ut_http::auth::{AuthChallenge, AuthScheme, Authenticator};
     let mut auth = DigestAuthenticator::new();
     let challenge = AuthChallenge {
         scheme: AuthScheme::Digest,
@@ -859,11 +943,16 @@ fn test_digest_auth_md5_known_vector() {
         opaque: Some("5ccc069c403ebaf9f0171e9517a40e".into()),
         qop: Some("auth".into()),
         algorithm: Some("MD5".into()),
-        charset: None, userhash: None, stale: None,
-        domain: None, ntlm_type2_msg: None,
+        charset: None,
+        userhash: None,
+        stale: None,
+        domain: None,
+        ntlm_type2_msg: None,
     };
     let creds = Credentials::new("Mufasa", "Circle Of Life");
-    let result = auth.authenticate(&challenge, &creds, "GET", "/dir/index.html", None).unwrap();
+    let result = auth
+        .authenticate(&challenge, &creds, "GET", "/dir/index.html", None)
+        .unwrap();
     assert!(result.is_some());
     let header = result.unwrap();
     assert!(header.starts_with("Digest "));
@@ -873,9 +962,9 @@ fn test_digest_auth_md5_known_vector() {
 
 #[test]
 fn test_digest_auth_sha256() {
-    use ut_http::auth::digest::DigestAuthenticator;
-    use ut_http::auth::{Authenticator, AuthChallenge, AuthScheme};
     use ut_core::types::Credentials;
+    use ut_http::auth::digest::DigestAuthenticator;
+    use ut_http::auth::{AuthChallenge, AuthScheme, Authenticator};
     let mut auth = DigestAuthenticator::new();
     let challenge = AuthChallenge {
         scheme: AuthScheme::Digest,
@@ -884,25 +973,37 @@ fn test_digest_auth_sha256() {
         opaque: None,
         qop: Some("auth".into()),
         algorithm: Some("SHA-256".into()),
-        charset: None, userhash: None, stale: None,
-        domain: None, ntlm_type2_msg: None,
+        charset: None,
+        userhash: None,
+        stale: None,
+        domain: None,
+        ntlm_type2_msg: None,
     };
     let creds = Credentials::new("user", "pass");
-    let result = auth.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
+    let result = auth
+        .authenticate(&challenge, &creds, "GET", "/", None)
+        .unwrap();
     assert!(result.is_some());
 }
 
 #[test]
 fn test_digest_auth_missing_nonce_error() {
-    use ut_http::auth::digest::DigestAuthenticator;
-    use ut_http::auth::{Authenticator, AuthChallenge, AuthScheme};
     use ut_core::types::Credentials;
+    use ut_http::auth::digest::DigestAuthenticator;
+    use ut_http::auth::{AuthChallenge, AuthScheme, Authenticator};
     let mut auth = DigestAuthenticator::new();
     let challenge = AuthChallenge {
         scheme: AuthScheme::Digest,
-        realm: None, nonce: None, opaque: None, qop: None,
-        algorithm: None, charset: None, userhash: None,
-        stale: None, domain: None, ntlm_type2_msg: None,
+        realm: None,
+        nonce: None,
+        opaque: None,
+        qop: None,
+        algorithm: None,
+        charset: None,
+        userhash: None,
+        stale: None,
+        domain: None,
+        ntlm_type2_msg: None,
     };
     let creds = Credentials::new("u", "p");
     let result = auth.authenticate(&challenge, &creds, "GET", "/", None);
@@ -911,9 +1012,9 @@ fn test_digest_auth_missing_nonce_error() {
 
 #[test]
 fn test_digest_nonce_count_increments() {
-    use ut_http::auth::digest::DigestAuthenticator;
-    use ut_http::auth::{Authenticator, AuthChallenge, AuthScheme};
     use ut_core::types::Credentials;
+    use ut_http::auth::digest::DigestAuthenticator;
+    use ut_http::auth::{AuthChallenge, AuthScheme, Authenticator};
     let mut auth = DigestAuthenticator::new();
     let challenge = AuthChallenge {
         scheme: AuthScheme::Digest,
@@ -922,20 +1023,25 @@ fn test_digest_nonce_count_increments() {
         opaque: None,
         qop: Some("auth".into()),
         algorithm: Some("MD5".into()),
-        charset: None, userhash: None, stale: None,
-        domain: None, ntlm_type2_msg: None,
+        charset: None,
+        userhash: None,
+        stale: None,
+        domain: None,
+        ntlm_type2_msg: None,
     };
     let creds = Credentials::new("u", "p");
-    auth.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
-    auth.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
+    auth.authenticate(&challenge, &creds, "GET", "/", None)
+        .unwrap();
+    auth.authenticate(&challenge, &creds, "GET", "/", None)
+        .unwrap();
 }
 
 // ========== ChunkedReader 测试 ==========
 
 #[test]
 fn test_chunked_reader_single_chunk() {
-    use ut_http::chunked::ChunkedReader;
     use std::io::Cursor;
+    use ut_http::chunked::ChunkedReader;
     let data = b"5\r\nhello\r\n0\r\n\r\n";
     let mut cursor = Cursor::new(&data[..]);
     let mut reader = ChunkedReader::new(&mut cursor);
@@ -946,8 +1052,8 @@ fn test_chunked_reader_single_chunk() {
 
 #[test]
 fn test_chunked_reader_multiple_chunks() {
-    use ut_http::chunked::ChunkedReader;
     use std::io::Cursor;
+    use ut_http::chunked::ChunkedReader;
     let data = b"3\r\nhel\r\n4\r\nlo w\r\n5\r\norld!\r\n0\r\n\r\n";
     let mut cursor = Cursor::new(&data[..]);
     let mut reader = ChunkedReader::new(&mut cursor);
@@ -960,8 +1066,8 @@ fn test_chunked_reader_multiple_chunks() {
 
 #[test]
 fn test_chunked_reader_empty_body() {
-    use ut_http::chunked::ChunkedReader;
     use std::io::Cursor;
+    use ut_http::chunked::ChunkedReader;
     let data = b"0\r\n\r\n";
     let mut cursor = Cursor::new(&data[..]);
     let mut reader = ChunkedReader::new(&mut cursor);
@@ -970,8 +1076,8 @@ fn test_chunked_reader_empty_body() {
 
 #[test]
 fn test_chunked_reader_read_to_end() {
-    use ut_http::chunked::ChunkedReader;
     use std::io::Cursor;
+    use ut_http::chunked::ChunkedReader;
     let data = b"3\r\nfoo\r\n3\r\nbar\r\n0\r\n\r\n";
     let mut cursor = Cursor::new(&data[..]);
     let mut reader = ChunkedReader::new(&mut cursor);
@@ -985,8 +1091,8 @@ fn test_chunked_reader_read_to_end() {
 
 #[test]
 fn test_decompressor_gzip_roundtrip() {
+    use flate2::{read::GzDecoder, write::GzEncoder, Compression};
     use std::io::{Cursor, Read, Write};
-    use flate2::{Compression, write::GzEncoder, read::GzDecoder};
     let original = b"hello world, this is a gzip compression test";
     let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
     encoder.write_all(original).unwrap();
@@ -1072,7 +1178,7 @@ fn test_ftp_listing_empty() {
 #[test]
 fn test_warc_writer_create_and_close() {
     use ut_warc::WarcWriterImpl;
-    
+
     let dir = std::env::temp_dir().join("wget_test_warc");
     std::fs::create_dir_all(&dir).ok();
     let path = dir.join("test.warc");
@@ -1090,14 +1196,21 @@ fn test_warc_writer_create_and_close() {
 #[test]
 fn test_warc_writer_write_resource() {
     use ut_warc::WarcWriterImpl;
-    
+
     let dir = std::env::temp_dir().join("wget_test_warc_res");
     std::fs::create_dir_all(&dir).ok();
     let path = dir.join("resource.warc");
     {
         let mut writer = WarcWriterImpl::new(path.clone(), false, false, None, false).unwrap();
         let now = chrono::Utc::now();
-        writer.write_resource("http://example.com/index.html", "text/html", b"<html></html>", now).unwrap();
+        writer
+            .write_resource(
+                "http://example.com/index.html",
+                "text/html",
+                b"<html></html>",
+                now,
+            )
+            .unwrap();
     }
     let content = std::fs::read_to_string(&path).unwrap();
     assert!(content.contains("WARC-Target-URI: http://example.com/index.html"));
@@ -1129,9 +1242,9 @@ fn test_warc_sha1_nonempty() {
 fn test_warc_header_serialize() {
     use ut_warc::format::{WarcHeader, WarcRecordType};
     let header = WarcHeader {
-            ip_address: None,
-            warcinfo_id: None,
-            warc_filename: None,
+        ip_address: None,
+        warcinfo_id: None,
+        warc_filename: None,
         record_type: WarcRecordType::Response,
         record_id: "<urn:uuid:test-id>".into(),
         date: "2025-01-01T00:00:00Z".into(),
@@ -1144,8 +1257,8 @@ fn test_warc_header_serialize() {
         refers_to: None,
         profile: None,
         wagon: None,
-            payload_digest: None,
-            block_digest: None,
+        payload_digest: None,
+        block_digest: None,
     };
     let bytes = header.serialize();
     let text = String::from_utf8(bytes).unwrap();
@@ -1171,7 +1284,7 @@ fn test_warc_record_type_display() {
 #[test]
 fn test_warc_cdx_entries() {
     use ut_warc::WarcWriterImpl;
-    
+
     let dir = std::env::temp_dir().join("wget_test_warc_cdx");
     std::fs::create_dir_all(&dir).ok();
     let path = dir.join("test_cdx.warc");
@@ -1179,7 +1292,18 @@ fn test_warc_cdx_entries() {
         let mut writer = WarcWriterImpl::new(path.clone(), false, false, None, true).unwrap();
         let now = chrono::Utc::now();
         // GNU wget only indexes response records in the CDX (warc.c:1563).
-        writer.write_response("http://example.com/index.html", "HTTP/1.1", 200, b"", b"<html></html>", "text/html", now, None).unwrap();
+        writer
+            .write_response(
+                "http://example.com/index.html",
+                "HTTP/1.1",
+                200,
+                b"",
+                b"<html></html>",
+                "text/html",
+                now,
+                None,
+            )
+            .unwrap();
     }
     let cdx_path = dir.join("test_cdx.warc.cdx");
     assert!(cdx_path.exists());
@@ -1188,7 +1312,10 @@ fn test_warc_cdx_entries() {
     assert!(!lines.is_empty());
     // First line is the CDX header, second line is the response record entry
     assert_eq!(lines[0], " CDX a b a m s k r M V g u");
-    let resource_line = lines.iter().find(|l| l.starts_with("http://")).expect("should have response entry");
+    let resource_line = lines
+        .iter()
+        .find(|l| l.starts_with("http://"))
+        .expect("should have response entry");
     let fields: Vec<&str> = resource_line.split(' ').collect();
     // wget CDX line: url ts url mime response_code checksum redirect - offset filename uuid
     assert_eq!(fields.len(), 11);
@@ -1219,7 +1346,10 @@ fn test_metalink_parser_basic() {
     assert_eq!(files[0].name, "package.zip");
     assert_eq!(files[0].size, Some(1234567));
     assert_eq!(files[0].resources.len(), 2);
-    assert_eq!(files[0].resources[0].url, "http://mirror1.example.com/package.zip");
+    assert_eq!(
+        files[0].resources[0].url,
+        "http://mirror1.example.com/package.zip"
+    );
 }
 
 #[test]
@@ -1270,7 +1400,7 @@ fn test_parse_content_disposition_filename() {
 
 #[test]
 fn test_content_type_checks() {
-    use ut_retriever::types::{content_type_is_html, content_type_is_css, content_type_is_xml};
+    use ut_retriever::types::{content_type_is_css, content_type_is_html, content_type_is_xml};
     assert!(content_type_is_html(Some("text/html")));
     assert!(content_type_is_html(Some("text/html; charset=utf-8")));
     assert!(!content_type_is_html(Some("application/json")));
@@ -1314,6 +1444,7 @@ fn test_parse_www_authenticate_digest() {
 #[test]
 fn test_parse_www_authenticate_multiple() {
     use ut_http::auth::AuthChallenge;
-    let challenges = AuthChallenge::from_www_authenticate(r#"Basic realm="foo", Digest realm="bar", nonce="x""#);
+    let challenges =
+        AuthChallenge::from_www_authenticate(r#"Basic realm="foo", Digest realm="bar", nonce="x""#);
     assert_eq!(challenges.len(), 2);
 }

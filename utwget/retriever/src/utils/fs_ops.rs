@@ -82,8 +82,7 @@ fn compute_adjusted_path(path: &Path, desired_ext: &str) -> Option<PathBuf> {
         Some(idx) => {
             let existing = &file_stem[idx..]; // includes the leading '.'
             let existing_lower = existing.to_ascii_lowercase();
-            existing_lower == desired_ext
-                || (desired_ext == ".html" && existing_lower == ".htm")
+            existing_lower == desired_ext || (desired_ext == ".html" && existing_lower == ".htm")
         }
         None => false,
     };
@@ -117,7 +116,6 @@ pub(crate) fn adjust_file_extension(path: &Path, content_type: Option<&str>) -> 
 
     new_path
 }
-
 
 #[cfg(test)]
 mod adjust_ext_tests {
@@ -172,7 +170,6 @@ mod adjust_ext_tests {
         );
     }
 }
-
 
 /// Apply file timestamp from server response.
 pub(crate) fn apply_file_timestamp(path: &Path, dt: chrono::DateTime<chrono::Utc>) {
@@ -285,7 +282,6 @@ pub(crate) fn url_decode(s: &str) -> String {
     ut_core::url::decode_iri(s)
 }
 
-
 /// Open (create/truncate-or-append) an output file WITHOUT following a
 /// symlink at the final path component (arch M1).
 ///
@@ -343,8 +339,6 @@ pub(crate) fn map_nofollow_error(err: std::io::Error, path: &Path) -> std::io::E
     err
 }
 
-
-
 /// Create `dir` and missing parents, refusing to traverse any symlink
 /// component already present in the path (架构 SS-3)。
 ///
@@ -397,7 +391,10 @@ pub(crate) fn create_dir_all_nofollow(dir: &Path) -> io::Result<()> {
                         // 并发创建：复核非符号链接
                         match fs::symlink_metadata(&path) {
                             Ok(md) if md.is_dir() && !md.file_type().is_symlink() => {
-                                io::Error::new(io::ErrorKind::AlreadyExists, "concurrent dir creation".to_string())
+                                io::Error::new(
+                                    io::ErrorKind::AlreadyExists,
+                                    "concurrent dir creation".to_string(),
+                                )
                             }
                             _ => e,
                         }
@@ -410,8 +407,6 @@ pub(crate) fn create_dir_all_nofollow(dir: &Path) -> io::Result<()> {
     }
     Ok(())
 }
-
-
 
 /// 审查 §3.5：文件名消毒单源化回归——Content-Disposition 路径与
 /// URL 派生路径统一走 `ut_core::utils::safe_filename` 语义。
@@ -431,4 +426,3 @@ mod sanitize_filename_tests {
         assert_eq!(sanitize_filename(""), "download");
     }
 }
-

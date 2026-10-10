@@ -23,7 +23,11 @@ fn test_plus_signed_chunk_size_is_rejected() {
     // '+' 号此前被 usize::from_str_radix 宽松接受（RFC 只允许 HEXDIG）。
     let err = read_all(b"+5\r\nhello\r\n0\r\n\r\n").unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
-    assert!(err.to_string().contains("invalid chunk size"), "got: {}", err);
+    assert!(
+        err.to_string().contains("invalid chunk size"),
+        "got: {}",
+        err
+    );
 }
 
 #[test]
@@ -33,17 +37,31 @@ fn test_whitespace_padded_chunk_size_is_rejected() {
         b"5 \r\nhello\r\n0\r\n\r\n",
     ] {
         let err = read_all(padded).unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData, "input: {:?}", padded);
-        assert!(err.to_string().contains("invalid chunk size"), "got: {}", err);
+        assert_eq!(
+            err.kind(),
+            std::io::ErrorKind::InvalidData,
+            "input: {:?}",
+            padded
+        );
+        assert!(
+            err.to_string().contains("invalid chunk size"),
+            "got: {}",
+            err
+        );
     }
 }
 
 #[test]
 fn test_valid_hex_sizes_still_accepted() {
     // 大小写十六进制与 chunk 扩展不受严格校验影响。
-    assert_eq!(read_all(b"1A\r\n0123456789ABCDEFGHIJKLMNOP\r\n0\r\n\r\n").unwrap(),
-               b"0123456789ABCDEFGHIJKLMNOP");
-    assert_eq!(read_all(b"5;name=value\r\nhello\r\n0\r\n\r\n").unwrap(), b"hello");
+    assert_eq!(
+        read_all(b"1A\r\n0123456789ABCDEFGHIJKLMNOP\r\n0\r\n\r\n").unwrap(),
+        b"0123456789ABCDEFGHIJKLMNOP"
+    );
+    assert_eq!(
+        read_all(b"5;name=value\r\nhello\r\n0\r\n\r\n").unwrap(),
+        b"hello"
+    );
 }
 
 // =============================================================================
@@ -57,7 +75,10 @@ fn test_bare_lf_chunk_frames_are_tolerated() {
 
 #[test]
 fn test_mixed_crlf_and_lf_frames_are_tolerated() {
-    assert_eq!(read_all(b"4\r\nWiki\n5\npedia\r\n0\r\n\r\n").unwrap(), b"Wikipedia");
+    assert_eq!(
+        read_all(b"4\r\nWiki\n5\npedia\r\n0\r\n\r\n").unwrap(),
+        b"Wikipedia"
+    );
 }
 
 #[test]

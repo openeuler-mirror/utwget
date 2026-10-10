@@ -101,7 +101,11 @@ fn build_connect_request_strips_control_chars() {
     // text at most corrupts the target, which the proxy will refuse to
     // resolve; connect_via_proxy additionally hard-rejects CRLF upfront).
     let req = build_connect_request("evil\r\nX-Injected: 1", 443, None, None);
-    assert!(!req.contains("\r\nX-Injected"), "line injection, got: {}", req);
+    assert!(
+        !req.contains("\r\nX-Injected"),
+        "line injection, got: {}",
+        req
+    );
     assert_eq!(req.lines().count(), 3, "request line + Host + empty line");
 }
 
@@ -117,7 +121,10 @@ fn build_connect_request_includes_basic_auth() {
 fn parse_connect_status_extracts_code_precisely() {
     use ut_net::proxy::parse_connect_status;
 
-    assert_eq!(parse_connect_status("HTTP/1.1 200 Connection Established"), Some(200));
+    assert_eq!(
+        parse_connect_status("HTTP/1.1 200 Connection Established"),
+        Some(200)
+    );
     assert_eq!(parse_connect_status("HTTP/1.0 403 Forbidden"), Some(403));
     // Substring match would falsely accept "1200"; token parsing must not.
     assert_eq!(parse_connect_status("HTTP/1.1 1200 Weird"), Some(1200));
@@ -198,7 +205,8 @@ fn connect_via_proxy_returns_leftover_bytes() {
     )
     .expect("connect_via_proxy");
     assert_eq!(leftover, b"EARLY-DATA");
-    assert!(!stream.peer_addr().is_err() || true); // stream 仍存活
+    // stream 仍存活（peer_addr 只读本地元数据恒成功，不构成探活）。
+    let _ = stream.peer_addr();
 }
 
 #[test]

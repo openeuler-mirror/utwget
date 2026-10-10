@@ -4,9 +4,9 @@
 //! --tries 重试（ftp.c:1627-1664）；此前 4yz 落入 FtpProtocol 且不可
 //! 重试，瞬时数据连接失败没有第二次机会。
 
-use ut_ftp::FtpError;
-use ut_ftp::command::FtpCommandError;
 use ut_core::WgetError;
+use ut_ftp::command::FtpCommandError;
+use ut_ftp::FtpError;
 
 #[test]
 fn test_four_yz_command_failures_map_to_transient() {
@@ -16,7 +16,10 @@ fn test_four_yz_command_failures_map_to_transient() {
     }
     .into();
     assert!(matches!(err, WgetError::FtpTransient(_)), "got: {}", err);
-    assert!(err.is_retryable(), "4yz must be retryable per wget FTPRETRINT");
+    assert!(
+        err.is_retryable(),
+        "4yz must be retryable per wget FTPRETRINT"
+    );
     assert!(err.to_string().contains("425"));
 }
 

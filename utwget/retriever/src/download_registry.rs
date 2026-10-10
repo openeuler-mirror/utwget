@@ -85,8 +85,10 @@ impl DownloadRegistry {
     /// * `local_file` - The local filesystem path where the file was saved.
     pub fn register_download(&mut self, url: &str, local_file: &Path) {
         let normalized = normalize_url(url);
-        self.downloads.insert(normalized.clone(), local_file.to_path_buf());
-        self.url_to_local.insert(normalized.clone(), local_file.to_path_buf());
+        self.downloads
+            .insert(normalized.clone(), local_file.to_path_buf());
+        self.url_to_local
+            .insert(normalized.clone(), local_file.to_path_buf());
         // Review bug#3: backfill url_to_local for every redirect source
         // whose chain terminates at this (newly) downloaded URL. wget
         // registers redirections after the target download completes
@@ -108,7 +110,8 @@ impl DownloadRegistry {
                 continue;
             };
             for src in sources.clone() {
-                self.url_to_local.insert(src.clone(), local_file.to_path_buf());
+                self.url_to_local
+                    .insert(src.clone(), local_file.to_path_buf());
                 if seen.insert(src.clone()) {
                     // Other sources redirect into this source: propagate.
                     stack.push(src);
@@ -172,7 +175,8 @@ impl DownloadRegistry {
         if let Some(local) = self.downloads.get(&normalized_to).cloned() {
             self.url_to_local.insert(normalized_from.clone(), local);
         }
-        self.redirections.insert(normalized_from.clone(), normalized_to.clone());
+        self.redirections
+            .insert(normalized_from.clone(), normalized_to.clone());
         self.redirect_sources
             .entry(normalized_to)
             .or_default()
@@ -223,8 +227,7 @@ impl DownloadRegistry {
     /// `true` if the URL has been visited, `false` otherwise.
     pub fn is_visited(&self, url: &str) -> bool {
         let normalized = normalize_url(url);
-        self.downloads.contains_key(&normalized)
-            || self.redirections.contains_key(&normalized)
+        self.downloads.contains_key(&normalized) || self.redirections.contains_key(&normalized)
     }
 
     /// Get a reference to the URL-to-local-path mapping.

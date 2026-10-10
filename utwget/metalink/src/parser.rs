@@ -202,7 +202,11 @@ impl MetalinkParser {
                         "file" => {
                             let name = e
                                 .attributes()
-                                .find(|a| a.as_ref().map(|a| a.key.as_ref() == b"name").unwrap_or(false))
+                                .find(|a| {
+                                    a.as_ref()
+                                        .map(|a| a.key.as_ref() == b"name")
+                                        .unwrap_or(false)
+                                })
                                 .and_then(|a| a.ok())
                                 .and_then(|a| String::from_utf8(a.value.to_vec()).ok())
                                 .unwrap_or_default();
@@ -237,7 +241,11 @@ impl MetalinkParser {
                             // gpgme 验证）。
                             let mediatype = e
                                 .attributes()
-                                .find(|a| a.as_ref().map(|a| a.key.as_ref() == b"mediatype").unwrap_or(false))
+                                .find(|a| {
+                                    a.as_ref()
+                                        .map(|a| a.key.as_ref() == b"mediatype")
+                                        .unwrap_or(false)
+                                })
                                 .and_then(|a| a.ok())
                                 .and_then(|a| String::from_utf8(a.value.to_vec()).ok())
                                 .unwrap_or_default();
@@ -254,7 +262,11 @@ impl MetalinkParser {
                         "hash" => {
                             let hash_type = e
                                 .attributes()
-                                .find(|a| a.as_ref().map(|a| a.key.as_ref() == b"type").unwrap_or(false))
+                                .find(|a| {
+                                    a.as_ref()
+                                        .map(|a| a.key.as_ref() == b"type")
+                                        .unwrap_or(false)
+                                })
                                 .and_then(|a| a.ok())
                                 .and_then(|a| String::from_utf8(a.value.to_vec()).ok())
                                 .and_then(|t| t.parse::<ChecksumType>().ok());
@@ -288,13 +300,21 @@ impl MetalinkParser {
                             // child <hash> elements hold per-piece hashes.
                             let piece_length = e
                                 .attributes()
-                                .find(|a| a.as_ref().map(|a| a.key.as_ref() == b"length").unwrap_or(false))
+                                .find(|a| {
+                                    a.as_ref()
+                                        .map(|a| a.key.as_ref() == b"length")
+                                        .unwrap_or(false)
+                                })
                                 .and_then(|a| a.ok())
                                 .and_then(|a| String::from_utf8(a.value.to_vec()).ok())
                                 .and_then(|v| v.parse::<u64>().ok());
                             let piece_hash_type = e
                                 .attributes()
-                                .find(|a| a.as_ref().map(|a| a.key.as_ref() == b"type").unwrap_or(false))
+                                .find(|a| {
+                                    a.as_ref()
+                                        .map(|a| a.key.as_ref() == b"type")
+                                        .unwrap_or(false)
+                                })
                                 .and_then(|a| a.ok())
                                 .and_then(|a| String::from_utf8(a.value.to_vec()).ok())
                                 .and_then(|t| t.parse::<ChecksumType>().ok());
@@ -335,10 +355,11 @@ impl MetalinkParser {
                                 let value = String::from_utf8(attr.value.to_vec()).ok();
                                 match key.as_str() {
                                     "type" => type_ = value,
-                                    "preference" => preference = value.and_then(|v| v.parse::<i32>().ok()),
+                                    "preference" => {
+                                        preference = value.and_then(|v| v.parse::<i32>().ok())
+                                    }
                                     "maxconnections" => {
-                                        max_connections =
-                                            value.and_then(|v| v.parse::<u32>().ok())
+                                        max_connections = value.and_then(|v| v.parse::<u32>().ok())
                                     }
                                     "location" => location = value,
                                     _ => {}
@@ -423,7 +444,9 @@ impl MetalinkParser {
         }
 
         if files.is_empty() {
-            return Err(MetalinkError::Parse("no files found in metalink document".into()));
+            return Err(MetalinkError::Parse(
+                "no files found in metalink document".into(),
+            ));
         }
 
         Ok(files)

@@ -48,14 +48,18 @@ impl ServerCertVerifier for PinnedPubKeyVerifier {
     ) -> Result<ServerCertVerified, rustls::Error> {
         // First, let the inner verifier do its job (chain validation, etc.)
         let verified = self.inner.verify_server_cert(
-            end_entity, intermediates, server_name, ocsp_response, now,
+            end_entity,
+            intermediates,
+            server_name,
+            ocsp_response,
+            now,
         )?;
 
         // Then, check public key pinning.
         let spki = extract_spki(end_entity.as_ref()).ok_or_else(|| {
             rustls::Error::General("pinnedpubkey: failed to extract SubjectPublicKeyInfo".into())
         })?;
-        use sha2::{Sha256, Digest};
+        use sha2::{Digest, Sha256};
         let hash = Sha256::digest(spki);
 
         for pin in &self.pins {
@@ -166,19 +170,16 @@ fn spki_hash_from_file(path: &str) -> Result<Vec<u8>, String> {
         // DER: tried as a certificate first, else accepted as a raw SPKI
         // (must at least be a well-formed DER SEQUENCE — garbage fails
         // closed).
-        extract_spki(&data)
-            .map(|s| s.to_vec())
-            .or_else(|| {
-                if data.first() == Some(&0x30) && data.len() > 2 {
-                    Some(data.clone())
-                } else {
-                    None
-                }
-            })
+        extract_spki(&data).map(|s| s.to_vec()).or_else(|| {
+            if data.first() == Some(&0x30) && data.len() > 2 {
+                Some(data.clone())
+            } else {
+                None
+            }
+        })
     };
 
-    let spki = spki
-        .ok_or_else(|| format!("--pinnedpubkey: no public key found in '{}'", path))?;
+    let spki = spki.ok_or_else(|| format!("--pinnedpubkey: no public key found in '{}'", path))?;
     let mut hasher = Sha256::new();
     hasher.update(&spki);
     Ok(hasher.finalize().to_vec())
@@ -231,8 +232,10 @@ fn extract_spki(cert_der: &[u8]) -> Option<&[u8]> {
     // Inner SEQUENCE (TBSCertificate)
     let mut tbs_pos = 0;
     let (tbs_tag, tbs_body) = read_der_tlv(body, &mut tbs_pos)?;
-    if tbs_tag != 0x30 { return None; } // must be SEQUENCE
-    // Now walk through TBSCertificate fields:
+    if tbs_tag != 0x30 {
+        return None;
+    } // must be SEQUENCE
+      // Now walk through TBSCertificate fields:
     let mut field_pos = 0;
     // 1. version: [0] EXPLICIT (optional, context-specific tag 0xA0)
     let (_, _) = read_der_tlv(tbs_body, &mut field_pos)?;
@@ -258,7 +261,9 @@ fn extract_spki(cert_der: &[u8]) -> Option<&[u8]> {
     // Next field: SubjectPublicKeyInfo (SEQUENCE) - this is what we want
     let spki_start = fp;
     let (spki_tag, _) = read_der_tlv(tbs_body, &mut fp)?;
-    if spki_tag != 0x30 { return None; } // must be SEQUENCE
+    if spki_tag != 0x30 {
+        return None;
+    } // must be SEQUENCE
     let spki_end = fp;
     Some(&tbs_body[spki_start..spki_end])
 }
@@ -266,10 +271,14 @@ fn extract_spki(cert_der: &[u8]) -> Option<&[u8]> {
 /// Read a DER Tag-Length-Value element, returning (tag_byte, value_slice)
 /// and advancing `pos` past the entire TLV.
 fn read_der_tlv<'a>(buf: &'a [u8], pos: &mut usize) -> Option<(u8, &'a [u8])> {
-    if *pos >= buf.len() { return None; }
+    if *pos >= buf.len() {
+        return None;
+    }
     let tag = buf[*pos];
     *pos += 1;
-    if *pos >= buf.len() { return None; }
+    if *pos >= buf.len() {
+        return None;
+    }
     let first_len_byte = buf[*pos];
     *pos += 1;
     let len = if first_len_byte & 0x80 == 0 {
@@ -278,7 +287,9 @@ fn read_der_tlv<'a>(buf: &'a [u8], pos: &mut usize) -> Option<(u8, &'a [u8])> {
     } else {
         // Long form: lower 7 bits give number of subsequent length bytes
         let num_bytes = (first_len_byte & 0x7F) as usize;
-        if num_bytes > 4 || *pos + num_bytes > buf.len() { return None; }
+        if num_bytes > 4 || *pos + num_bytes > buf.len() {
+            return None;
+        }
         let mut l = 0usize;
         for i in 0..num_bytes {
             l = (l << 8) | (buf[*pos + i] as usize);
@@ -286,7 +297,9 @@ fn read_der_tlv<'a>(buf: &'a [u8], pos: &mut usize) -> Option<(u8, &'a [u8])> {
         *pos += num_bytes;
         l
     };
-    if *pos + len > buf.len() { return None; }
+    if *pos + len > buf.len() {
+        return None;
+    }
     let value = &buf[*pos..*pos + len];
     *pos += len;
     Some((tag, value))
@@ -305,7 +318,9 @@ fn read_der_tlv<'a>(buf: &'a [u8], pos: &mut usize) -> Option<(u8, &'a [u8])> {
 ///
 /// The returned list preserves the order of the input, matching the
 /// server's preference.
-pub(super) fn parse_cipher_list(ciphers: &str) -> Result<Vec<rustls::SupportedCipherSuite>, String> {
+pub(super) fn parse_cipher_list(
+    ciphers: &str,
+) -> Result<Vec<rustls::SupportedCipherSuite>, String> {
     use rustls::crypto::ring;
 
     // Build a lookup table mapping various cipher names to rustls suites.
@@ -394,9 +409,14 @@ fn iana_to_openssl(iana: &str) -> String {
     // Common mappings: TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 -> AES256-GCM-SHA384
     // This is a simplified mapping for the most common suites.
     match iana {
-        "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384" | "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384" => "AES256-GCM-SHA384".into(),
-        "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256" | "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256" => "AES128-GCM-SHA256".into(),
-        "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256" | "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256" => "CHACHA20-POLY1305".into(),
+        "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384" | "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384" => {
+            "AES256-GCM-SHA384".into()
+        }
+        "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256" | "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256" => {
+            "AES128-GCM-SHA256".into()
+        }
+        "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256"
+        | "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256" => "CHACHA20-POLY1305".into(),
         "TLS13_AES_256_GCM_SHA384" => "TLS_AES_256_GCM_SHA384".into(),
         "TLS13_AES_128_GCM_SHA256" => "TLS_AES_128_GCM_SHA256".into(),
         "TLS13_CHACHA20_POLY1305_SHA256" => "TLS_CHACHA20_POLY1305_SHA256".into(),
@@ -416,7 +436,9 @@ fn iana_to_openssl(iana: &str) -> String {
 /// # Returns
 ///
 /// A vector of `CertificateRevocationListDer` on success.
-pub(super) fn load_crls_from_file(path: &std::path::Path) -> Result<Vec<rustls::pki_types::CertificateRevocationListDer<'static>>, String> {
+pub(super) fn load_crls_from_file(
+    path: &std::path::Path,
+) -> Result<Vec<rustls::pki_types::CertificateRevocationListDer<'static>>, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
 
     // Check if the file is PEM (ASCII armor) or DER (binary).
@@ -430,17 +452,26 @@ pub(super) fn load_crls_from_file(path: &std::path::Path) -> Result<Vec<rustls::
             match item {
                 Ok(crl) => crls.push(crl),
                 Err(e) => {
-                    log::warn!("skipping unparseable CRL block in {}: {}", path.display(), e);
+                    log::warn!(
+                        "skipping unparseable CRL block in {}: {}",
+                        path.display(),
+                        e
+                    );
                 }
             }
         }
         if crls.is_empty() {
-            return Err(format!("no valid CRLs found in PEM file {}", path.display()));
+            return Err(format!(
+                "no valid CRLs found in PEM file {}",
+                path.display()
+            ));
         }
         Ok(crls)
     } else {
         // DER format: single CRL
-        Ok(vec![rustls::pki_types::CertificateRevocationListDer::from(data)])
+        Ok(vec![rustls::pki_types::CertificateRevocationListDer::from(
+            data,
+        )])
     }
 }
 
@@ -460,7 +491,8 @@ mod cipher_parse_tests {
     fn iana_names_resolve_to_suites() {
         let suites = parse_cipher_list("TLS_AES_128_GCM_SHA256").unwrap();
         assert_eq!(suites.len(), 1);
-        let suites = parse_cipher_list("TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256").unwrap();
+        let suites =
+            parse_cipher_list("TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256").unwrap();
         assert_eq!(suites.len(), 2);
     }
 

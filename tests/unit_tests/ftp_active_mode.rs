@@ -28,8 +28,8 @@ fn advertised_ip_is_control_local_ip() {
     let ctrl = TcpStream::connect(("127.0.0.1", ctrl_port)).expect("connect");
     let ctrl_local_ip = ctrl.local_addr().unwrap().ip();
 
-    let (_data_listener, advertise_ip, _port) = bind_active_listener(Some(ctrl_local_ip))
-        .expect("bind active listener");
+    let (_data_listener, advertise_ip, _port) =
+        bind_active_listener(Some(ctrl_local_ip)).expect("bind active listener");
     assert_eq!(
         advertise_ip, ctrl_local_ip,
         "PORT must advertise the control connection's local IP"
@@ -59,8 +59,8 @@ fn ipv6_control_connection_gets_ipv6_listener() {
     let ctrl = TcpStream::connect(ctrl_addr).expect("connect");
     let ctrl_local_ip = ctrl.local_addr().unwrap().ip();
 
-    let (data_listener, advertise_ip, _port) = bind_active_listener(Some(ctrl_local_ip))
-        .expect("bind active listener");
+    let (data_listener, advertise_ip, _port) =
+        bind_active_listener(Some(ctrl_local_ip)).expect("bind active listener");
     assert!(advertise_ip.is_ipv6(), "must advertise IPv6");
     assert!(
         data_listener.local_addr().unwrap().is_ipv6(),
@@ -92,7 +92,8 @@ fn ftp_active_mode_port_command_advertises_control_ip() {
 
     let server = std::thread::spawn(move || {
         let (mut s, _) = listener.accept().unwrap();
-        s.set_read_timeout(Some(std::time::Duration::from_secs(10))).ok();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .ok();
         let mut port_cmd: Option<String> = None;
 
         s.write_all(b"220 mock ready\r\n").unwrap();
@@ -109,7 +110,9 @@ fn ftp_active_mode_port_command_advertises_control_ip() {
                     break;
                 }
             }
-            let line = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
+            let line = String::from_utf8_lossy(&buf)
+                .trim_end_matches(['\r', '\n'])
+                .to_string();
             let upper = line.split(' ').next().unwrap_or("").to_uppercase();
             match upper.as_str() {
                 "USER" => s.write_all(b"331 need pass\r\n").unwrap(),
@@ -120,7 +123,8 @@ fn ftp_active_mode_port_command_advertises_control_ip() {
                     s.write_all(b"200 ok\r\n").unwrap();
                 }
                 "RETR" => {
-                    s.write_all(b"550 not sent (active mode rejected)\r\n").unwrap();
+                    s.write_all(b"550 not sent (active mode rejected)\r\n")
+                        .unwrap();
                     return port_cmd;
                 }
                 "QUIT" => {

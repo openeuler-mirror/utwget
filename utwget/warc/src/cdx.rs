@@ -8,7 +8,10 @@ use std::path::Path;
 use crate::{Result, WarcError};
 
 /// Dedup maps: (record-id -> (digest, date)), digest -> record-id.
-type CdxDedupMaps = (std::collections::HashMap<String, (String, String)>, std::collections::HashMap<String, String>);
+type CdxDedupMaps = (
+    std::collections::HashMap<String, (String, String)>,
+    std::collections::HashMap<String, String>,
+);
 
 /// CDX header line, matching GNU wget (warc.c:938).
 pub(crate) const CDX_HEADER: &str = " CDX a b a m s k r M V g u\n";
@@ -18,9 +21,7 @@ pub(crate) const CDX_HEADER: &str = " CDX a b a m s k r M V g u\n";
 ///
 /// Field layout (11 fields): url ts url mime response_code checksum
 /// redirect - offset filename record_uuid.
-pub(crate) fn parse_cdx_dedup(
-    path: &Path,
-) -> Result<CdxDedupMaps> {
+pub(crate) fn parse_cdx_dedup(path: &Path) -> Result<CdxDedupMaps> {
     let data = std::fs::read_to_string(path).map_err(WarcError::Io)?;
     let mut table = std::collections::HashMap::new();
     let mut urls = std::collections::HashMap::new();
@@ -48,7 +49,11 @@ pub(crate) fn parse_cdx_dedup(
         // Keep the target URI for revisit WARC-Target-URI.
         urls.insert(key, url.to_string());
     }
-    log::info!("CDX dedup table loaded: {} entries from {}", table.len(), path.display());
+    log::info!(
+        "CDX dedup table loaded: {} entries from {}",
+        table.len(),
+        path.display()
+    );
     Ok((table, urls))
 }
 
@@ -67,28 +72,22 @@ pub(crate) fn cdx_line(
 ) -> String {
     format!(
         "{} {} {} {} {} {} {} - {} {} {}",
-        url,
-        ts,
-        url,
-        mime,
-        response_code,
-        checksum,
-        redirect,
-        offset,
-        filename,
-        record_id,
+        url, ts, url, mime, response_code, checksum, redirect, offset, filename, record_id,
     )
 }
 
 /// Write the accumulated CDX entries to `<warc-file>.cdx`.
 pub(crate) fn write_cdx_file(warc_filename: &str, entries: &[String]) -> Result<()> {
     let cdx_name = format!("{}.cdx", warc_filename);
-    let mut cdx_file = super::writer::create_restricted_file(Path::new(&cdx_name)).map_err(WarcError::Io)?;
+    let mut cdx_file =
+        super::writer::create_restricted_file(Path::new(&cdx_name)).map_err(WarcError::Io)?;
     cdx_file
         .write_all(CDX_HEADER.as_bytes())
         .map_err(WarcError::Io)?;
     for entry in entries {
-        cdx_file.write_all(entry.as_bytes()).map_err(WarcError::Io)?;
+        cdx_file
+            .write_all(entry.as_bytes())
+            .map_err(WarcError::Io)?;
         cdx_file.write_all(b"\n").map_err(WarcError::Io)?;
     }
     Ok(())

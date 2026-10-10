@@ -8,7 +8,6 @@
 
 use std::time::Duration;
 
-
 /// Filter C0/C1 control characters out of a server-controlled string
 /// before it reaches the terminal (架构 SS-7：ESC/CSI 可污染终端标题
 /// 或伪造输出；URL/reason 等不可信输入统一经此净化)。
@@ -72,7 +71,10 @@ pub fn timestamp_skip_line(local_path: &std::path::Path) -> String {
         .to_ascii_lowercase()
         .starts_with("zh");
     if zh {
-        format!("远程文件比本地文件 {} 更老 -- 不获取。", local_path.display())
+        format!(
+            "远程文件比本地文件 {} 更老 -- 不获取。",
+            local_path.display()
+        )
     } else {
         format!(
             "Server file no newer than local file {} -- not retrieving.",
@@ -83,14 +85,21 @@ pub fn timestamp_skip_line(local_path: &std::path::Path) -> String {
 
 /// The "redirected to" note printed when a download follows a redirect.
 pub fn redirected_line(new_url: &str) -> String {
-    ut_core::i18n::translate_with_args("utwget.status_redirected_to", &[("url", sanitize_terminal(new_url))])
+    ut_core::i18n::translate_with_args(
+        "utwget.status_redirected_to",
+        &[("url", sanitize_terminal(new_url))],
+    )
 }
 
 // ---- dot-mode lines (plain ASCII, GNU wget dot progress style) ----
 
 /// The "saved [..]" summary line after a successful download (dot mode).
 pub fn dot_success_line(downloaded: u64, total_downloaded: u64) -> String {
-    format!("  {:>12} saved [{}]", crate::format_size(downloaded), total_downloaded)
+    format!(
+        "  {:>12} saved [{}]",
+        crate::format_size(downloaded),
+        total_downloaded
+    )
 }
 
 /// The error line (dot mode).
@@ -134,7 +143,10 @@ mod tests {
 
     #[test]
     fn dot_static_lines() {
-        assert_eq!(dot_already_exists_line(), "File already exists; not retrieving.");
+        assert_eq!(
+            dot_already_exists_line(),
+            "File already exists; not retrieving."
+        );
         assert_eq!(
             dot_not_modified_line(),
             "The file is already fully retrieved; nothing to do."
@@ -167,6 +179,10 @@ mod tests {
     fn bar_success_line_reports_bits_when_requested() {
         // P-1：report-speed=bits → ×8 比特显示（5 B/s = 40 b/s）
         let line = bar_success_line("f", 10, Some(10), Duration::from_secs(2), 5.0, true);
-        assert!(line.contains("40.0 b/s"), "expected 40.0 b/s, got: {}", line);
+        assert!(
+            line.contains("40.0 b/s"),
+            "expected 40.0 b/s, got: {}",
+            line
+        );
     }
 }

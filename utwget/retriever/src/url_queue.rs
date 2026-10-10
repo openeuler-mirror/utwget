@@ -130,8 +130,7 @@ impl UrlQueue {
             // depth==reclevel+2 才不下钻——即 -p 的第二个 pseudo-level。
             // 此前只放行 md+1，md+2 直接丢弃。inline 入队判定
             //（dash_p_leaf）已在递归循环限制下钻，队列侧放宽到 md+2。
-            let requisite_overstep = entry.inline_requisite
-                && entry.depth <= md.saturating_add(2);
+            let requisite_overstep = entry.inline_requisite && entry.depth <= md.saturating_add(2);
             if entry.depth > md && !requisite_overstep {
                 return;
             }
@@ -305,7 +304,6 @@ fn normalize(url: &str) -> String {
 mod normalize_tests {
     use super::*;
 
-
     /// 回归：有端口分支此前丢掉路径——带端口号站点的 URL 全部被归一
     /// 化成裸 host，递归爬取种子下载后子链接全部被 is_visited 误判
     /// 拒绝（端到端测试 serial_recursive_unify_check 揪出）。
@@ -329,7 +327,10 @@ mod normalize_tests {
             normalize("HTTP://Example.COM:8080/x#frag"),
             "http://example.com:8080/x"
         );
-        assert_eq!(normalize("http://example.com:8080/a?"), "http://example.com:8080/a");
+        assert_eq!(
+            normalize("http://example.com:8080/a?"),
+            "http://example.com:8080/a"
+        );
     }
 
     // R6：host 大小写规范化——同一页面中 "Example.com/x" 与

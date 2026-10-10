@@ -9,10 +9,11 @@
 //! - Page requisites (images, stylesheets, etc.)
 
 use std::collections::HashMap;
-use std::sync::{Arc, Condvar, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 
+use crate::ProgressDisplay;
 use log::{debug, warn};
 use ut_core::url::ParsedUrl;
 use ut_core::{Config, RobotParser, Scheme};
@@ -20,11 +21,10 @@ use ut_html::css_extractor::CssExtractor;
 use ut_html::html_extractor::HtmlExtractor;
 use ut_html::types::ContentExtractor;
 use ut_html::url_position::{ExtractOptions, LinkType, UrlPosition};
-use crate::ProgressDisplay;
 
+use crate::download_registry::DownloadRegistry;
 use crate::retriever::Retriever;
 use crate::types::{content_type_is_css, content_type_is_html, RetrieveError, RetrieveOutcome};
-use crate::download_registry::DownloadRegistry;
 use crate::url_queue::{QueueEntry, UrlQueue};
 
 /// Exit status for a recursive retrieval operation.
@@ -225,8 +225,7 @@ impl RecursiveRetriever {
         start_url: &str,
         num_workers: usize,
     ) -> Result<RecursiveExitStatus, RetrieveError> {
-        let parsed = ParsedUrl::parse(start_url)
-            .map_err(RetrieveError::Protocol)?;
+        let parsed = ParsedUrl::parse(start_url).map_err(RetrieveError::Protocol)?;
 
         let max_depth = self.retriever.config().recursive.max_level;
         let queue = Arc::new(Mutex::new(UrlQueue::new(max_depth)));
@@ -427,7 +426,6 @@ impl RecursiveRetriever {
         }
     }
 
-
     /// Get a reference to the underlying retriever.
     ///
     /// # Returns
@@ -481,7 +479,8 @@ fn detect_content_type_from_name(url_path: &str) -> String {
 }
 
 fn detect_content_type(path: &std::path::Path) -> String {
-    let ext = path.extension()
+    let ext = path
+        .extension()
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase());
 
@@ -503,7 +502,6 @@ fn detect_content_type(path: &std::path::Path) -> String {
     }
 }
 
-
 /// Whether two URL schemes are "similar" per GNU wget's
 /// `schemes_are_similar_p` (src/url.c): equal, or an http/https pair. Used by
 /// `--no-parent` to decide whether a link is on the same logical site.
@@ -511,7 +509,10 @@ fn schemes_are_similar(a: Scheme, b: Scheme) -> bool {
     if a == b {
         return true;
     }
-    matches!((a, b), (Scheme::Http, Scheme::Https) | (Scheme::Https, Scheme::Http))
+    matches!(
+        (a, b),
+        (Scheme::Http, Scheme::Https) | (Scheme::Https, Scheme::Http)
+    )
 }
 
 /// Check if `child_dir` is within the subtree of `start_dir`, matching GNU
@@ -536,7 +537,8 @@ fn is_subdir(start_dir: &str, child_dir: &str, ignore_case: bool) -> bool {
             i += 1;
         }
     } else {
-        while i < b1.len() && i < b2.len()
+        while i < b1.len()
+            && i < b2.len()
             && b1[i].to_ascii_lowercase() == b2[i].to_ascii_lowercase()
         {
             i += 1;
@@ -561,8 +563,8 @@ fn fetch_robots_content(retriever: &mut Retriever, robots_url: &str) -> Option<S
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let tmp = std::env::temp_dir()
-        .join(format!("utwget-robots-{}-{:x}", std::process::id(), nanos));
+    let tmp =
+        std::env::temp_dir().join(format!("utwget-robots-{}-{:x}", std::process::id(), nanos));
     if std::fs::OpenOptions::new()
         .create_new(true)
         .write(true)
@@ -628,9 +630,7 @@ fn passes_acc_rej_rules(
     entry_depth: u32,
     config: &Config,
 ) -> bool {
-    let file = ParsedUrl::parse(url)
-        .map(|p| p.file)
-        .unwrap_or_default();
+    let file = ParsedUrl::parse(url).map(|p| p.file).unwrap_or_default();
     // Directories (no file name to match) are not subject to acc/rej.
     if file.is_empty() {
         return true;
@@ -714,8 +714,12 @@ fn check_robots_parallel(
             || p.is_stale(&host_key)
     };
     if needs_fetch {
-        let robots_url =
-            format!("{}://{}:{}/robots.txt", parsed.scheme.as_str(), host_lc, parsed.port);
+        let robots_url = format!(
+            "{}://{}:{}/robots.txt",
+            parsed.scheme.as_str(),
+            host_lc,
+            parsed.port
+        );
         let content = fetch_robots_content(retriever, &robots_url);
         if content.is_none() {
             // 审查 §4.2-H3：刷新失败时显式警告（限制随之失效直至
@@ -845,6 +849,7 @@ fn effective_base_url(links: &[UrlPosition], document_url: &str) -> Option<Strin
 ///
 /// The caller holds the queue lock (parallel) or owns the queue (serial);
 /// `queue` is the locked/unwrapped view.
+#[allow(clippy::too_many_arguments)]
 fn descend_and_enqueue_into(
     local_path: Option<&std::path::Path>,
     body_mem: Option<&[u8]>,
@@ -890,7 +895,15 @@ fn descend_and_enqueue_into(
         if dash_p_leaf && !link.inline {
             continue;
         }
-        enqueue_child(link, url_str, entry.depth, queue, start_url, config, doc_base.as_deref());
+        enqueue_child(
+            link,
+            url_str,
+            entry.depth,
+            queue,
+            start_url,
+            config,
+            doc_base.as_deref(),
+        );
     }
 }
 
@@ -923,7 +936,9 @@ fn enqueue_child(
             // Resolve against <base href> when the document declares one,
             // else against the document URL itself.
             let merged = if let Some(base) = base_url {
-                ParsedUrl::parse(base).ok().and_then(|b| b.merge(&link.url).ok())
+                ParsedUrl::parse(base)
+                    .ok()
+                    .and_then(|b| b.merge(&link.url).ok())
             } else {
                 parent_parsed.merge(&link.url).ok()
             };
@@ -976,11 +991,12 @@ fn enqueue_child(
         let port_ok =
             child_parsed.scheme != start_url.scheme || child_parsed.port == start_url.port;
         let page_reqs_inline = config.page_requisites && link.inline;
-        if schemes_similar && host_match && port_ok && !page_reqs_inline && !is_subdir(
-                &start_url.dir,
-                &child_parsed.dir,
-                config.ignore_case,
-            ) {
+        if schemes_similar
+            && host_match
+            && port_ok
+            && !page_reqs_inline
+            && !is_subdir(&start_url.dir, &child_parsed.dir, config.ignore_case)
+        {
             return;
         }
     }
@@ -1115,14 +1131,10 @@ fn run_worker_loop(
                             // queue is truly done.
                             break None;
                         }
-                        let (guard, _) = shared.queue_cv
-                            .wait_timeout(
-                                q,
-                                std::time::Duration::from_millis(250),
-                            )
-                            .unwrap_or_else(|poisoned| {
-                                poisoned.into_inner()
-                            });
+                        let (guard, _) = shared
+                            .queue_cv
+                            .wait_timeout(q, std::time::Duration::from_millis(250))
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
                         q = guard;
                     }
                 }
@@ -1180,11 +1192,7 @@ fn run_worker_loop(
             )
         {
             debug!("URL not allowed by filter/robots: {}", url_str);
-            log_rejected_url_static(
-                &shared.config,
-                &url_str,
-                "not allowed by filter/robots",
-            );
+            log_rejected_url_static(&shared.config, &url_str, "not allowed by filter/robots");
             continue;
         }
 
@@ -1229,7 +1237,10 @@ fn run_worker_loop(
                 shared.any_downloaded.store(true, Ordering::Relaxed);
                 report(
                     &mut spider_cb,
-                    OutcomeSnapshot { url: url_str.clone(), outcome: OutcomeKind::Success },
+                    OutcomeSnapshot {
+                        url: url_str.clone(),
+                        outcome: OutcomeKind::Success,
+                    },
                 );
                 // 架构 #7：累加下载统计
                 stats_bytes.fetch_add(body_result.bytes_read, std::sync::atomic::Ordering::Relaxed);
@@ -1242,9 +1253,14 @@ fn run_worker_loop(
                     descend_and_enqueue_into(
                         body_result.local_file.as_deref(),
                         body_result.body_mem.as_deref(),
-                        &url_str, &entry, &mut q,
-                        shared.max_depth, &shared.config, &shared.start_url_parsed,
-                        html_extractor, css_extractor,
+                        &url_str,
+                        &entry,
+                        &mut q,
+                        shared.max_depth,
+                        &shared.config,
+                        &shared.start_url_parsed,
+                        html_extractor,
+                        css_extractor,
                     );
                     // 唤醒等队列的 worker。
                     shared.queue_cv.notify_all();
@@ -1256,18 +1272,25 @@ fn run_worker_loop(
                 shared.any_downloaded.store(true, Ordering::Relaxed);
                 report(
                     &mut spider_cb,
-                    OutcomeSnapshot { url: url_str.clone(), outcome: OutcomeKind::NotModified },
+                    OutcomeSnapshot {
+                        url: url_str.clone(),
+                        outcome: OutcomeKind::NotModified,
+                    },
                 );
-                let local = retriever
-                    .download_registry()
-                    .get_local(&url_str)
-                    .cloned();
+                let local = retriever.download_registry().get_local(&url_str).cloned();
                 if let Some(lpath) = local {
                     let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
                     descend_and_enqueue_into(
-                        Some(&lpath), None, &url_str, &entry, &mut q,
-                        shared.max_depth, &shared.config, &shared.start_url_parsed,
-                        html_extractor, css_extractor,
+                        Some(&lpath),
+                        None,
+                        &url_str,
+                        &entry,
+                        &mut q,
+                        shared.max_depth,
+                        &shared.config,
+                        &shared.start_url_parsed,
+                        html_extractor,
+                        css_extractor,
                     );
                     shared.queue_cv.notify_all();
                 }
@@ -1304,7 +1327,10 @@ fn run_worker_loop(
             Ok(RetrieveOutcome::SpiderOnly) => {
                 report(
                     &mut spider_cb,
-                    OutcomeSnapshot { url: url_str.clone(), outcome: OutcomeKind::SpiderOnly },
+                    OutcomeSnapshot {
+                        url: url_str.clone(),
+                        outcome: OutcomeKind::SpiderOnly,
+                    },
                 );
                 // 审查 §4.3-M6：-nc 命中已存在文件后仍下钻——GNU
                 // recur.c 对 noclobber 命中的本地文件照常解析入队。
@@ -1314,9 +1340,16 @@ fn run_worker_loop(
                     if local.exists() {
                         let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
                         descend_and_enqueue_into(
-                            Some(&local), None, &url_str, &entry, &mut q,
-                            shared.max_depth, &shared.config, &shared.start_url_parsed,
-                            html_extractor, css_extractor,
+                            Some(&local),
+                            None,
+                            &url_str,
+                            &entry,
+                            &mut q,
+                            shared.max_depth,
+                            &shared.config,
+                            &shared.start_url_parsed,
+                            html_extractor,
+                            css_extractor,
                         );
                         shared.queue_cv.notify_all();
                     }
@@ -1343,9 +1376,7 @@ fn run_worker_loop(
             let effective = if shared.config.random_wait {
                 use rand::Rng;
                 let r: f64 = rand::thread_rng().gen_range(0.0..1.0);
-                std::time::Duration::from_secs_f64(
-                    (0.5 + r) * wait.as_secs_f64(),
-                )
+                std::time::Duration::from_secs_f64((0.5 + r) * wait.as_secs_f64())
             } else {
                 wait
             };

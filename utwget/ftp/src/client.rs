@@ -19,7 +19,7 @@
 
 use std::io::{self, Read, Write};
 
-use crate::command::{FtpCommand, FtpCommandError, FtpResponse, Transport, BufferedTransport};
+use crate::command::{BufferedTransport, FtpCommand, FtpCommandError, FtpResponse, Transport};
 use crate::data_conn::{self, DataConnection};
 use crate::listing::{parse_listing, FtpEntry};
 
@@ -112,8 +112,12 @@ impl From<FtpError> for ut_core::WgetError {
                     ut_core::WgetError::FtpProtocol(format!("{} {}", code, message))
                 }
             }
-            FtpError::DataConnectFailed(msg) => ut_core::WgetError::FtpIo(format!("data connection: {}", msg)),
-            FtpError::TransferFailed(msg) => ut_core::WgetError::FtpIo(format!("transfer: {}", msg)),
+            FtpError::DataConnectFailed(msg) => {
+                ut_core::WgetError::FtpIo(format!("data connection: {}", msg))
+            }
+            FtpError::TransferFailed(msg) => {
+                ut_core::WgetError::FtpIo(format!("transfer: {}", msg))
+            }
             FtpError::ParseError(msg) => ut_core::WgetError::FtpProtocol(format!("parse: {}", msg)),
             FtpError::InvalidInput => ut_core::WgetError::FtpProtocol("invalid input".into()),
             FtpError::Io(e) => ut_core::WgetError::SocketError(e),
@@ -261,10 +265,12 @@ impl FtpClient {
         };
         let stream = match &self.connector {
             // 注入的 connector：DNS 缓存/地址族/SSRF/--connect-timeout。
-            Some(connector) => connector(host, port)
-                .map_err(|e| FtpError::Connect(e.to_string()))?,
-            None => std::net::TcpStream::connect(&addr)
-                .map_err(|e| FtpError::Connect(e.to_string()))?,
+            Some(connector) => {
+                connector(host, port).map_err(|e| FtpError::Connect(e.to_string()))?
+            }
+            None => {
+                std::net::TcpStream::connect(&addr).map_err(|e| FtpError::Connect(e.to_string()))?
+            }
         };
         stream.set_nonblocking(false).ok();
         stream.set_read_timeout(Some(self.timeout)).ok();
@@ -289,13 +295,13 @@ impl FtpClient {
             self.is_ipv6 = local.is_ipv6();
         }
 
-        let mut transport: Box<dyn Transport> =
-            Box::new(BufferedTransport::new(Box::new(stream)));
+        let mut transport: Box<dyn Transport> = Box::new(BufferedTransport::new(Box::new(stream)));
         let welcome = FtpResponse::read(transport.as_mut())?;
 
         if !welcome.is_positive_completion {
             return Err(FtpError::Connect(format!(
-                "server refused connection: {} {}", welcome.code, welcome.text
+                "server refused connection: {} {}",
+                welcome.code, welcome.text
             )));
         }
 
@@ -331,13 +337,13 @@ impl FtpClient {
         stream: Box<dyn Transport>,
         host: &str,
     ) -> Result<FtpResponse, FtpError> {
-        let mut transport: Box<dyn Transport> =
-            Box::new(BufferedTransport::new(stream));
+        let mut transport: Box<dyn Transport> = Box::new(BufferedTransport::new(stream));
         let welcome = FtpResponse::read(transport.as_mut())?;
 
         if !welcome.is_positive_completion {
             return Err(FtpError::Connect(format!(
-                "server refused connection: {} {}", welcome.code, welcome.text
+                "server refused connection: {} {}",
+                welcome.code, welcome.text
             )));
         }
 
@@ -616,16 +622,19 @@ impl FtpClient {
     /// # Errors
     ///
     /// Returns `FtpError::ParseError` if the response cannot be parsed.
-    pub fn mdtm(&mut self, filename: &str) -> Result<Option<chrono::DateTime<chrono::Utc>>, FtpError> {
+    pub fn mdtm(
+        &mut self,
+        filename: &str,
+    ) -> Result<Option<chrono::DateTime<chrono::Utc>>, FtpError> {
         validate_ftp_input(filename)?;
         self.send_cmd(&format!("MDTM {}", filename))?;
         let resp = self.read_response()?;
 
         if resp.is_positive_completion {
             let ts = resp.text.trim();
-            parse_ftp_timestamp(ts).map(Some).ok_or_else(|| {
-                FtpError::ParseError(format!("cannot parse MDTM response: {}", ts))
-            })
+            parse_ftp_timestamp(ts)
+                .map(Some)
+                .ok_or_else(|| FtpError::ParseError(format!("cannot parse MDTM response: {}", ts)))
         } else if resp.text.starts_with("550") {
             // 审查 §4.4：同 SIZE——文件不存在不能与"不支持 MDTM"混谈。
             Err(FtpError::FileNotFound(format!("MDTM {}", filename)))
@@ -948,7 +957,10 @@ impl FtpClient {
     /// LIST with the RAW server output preserved (架构 F11)：wget 的
     /// .listing 写原始 LIST 文本（ftp_get_listing），解析条目用于
     /// 下载，原始输出供 --no-remove-listing 存档与时间戳解析。
-    pub fn list_raw(&mut self, directory: Option<&str>) -> Result<(String, Vec<FtpEntry>), FtpError> {
+    pub fn list_raw(
+        &mut self,
+        directory: Option<&str>,
+    ) -> Result<(String, Vec<FtpEntry>), FtpError> {
         if let Some(dir) = directory {
             validate_ftp_input(dir)?;
         }
@@ -1037,13 +1049,16 @@ impl FtpClient {
             // 属临时错误走 CommandFailed 通用路径。
             if transfer_resp.code == 550 {
                 return Err(FtpError::FileNotFound(format!(
-                    "RETR {}: {}", filename, transfer_resp.text
+                    "RETR {}: {}",
+                    filename, transfer_resp.text
                 )));
             }
             return Err(FtpError::CommandFailed {
                 code: transfer_resp.code,
-                message: format!("expected 1xx for RETR, got {}: {}",
-                    transfer_resp.code, transfer_resp.text),
+                message: format!(
+                    "expected 1xx for RETR, got {}: {}",
+                    transfer_resp.code, transfer_resp.text
+                ),
             });
         }
 
@@ -1051,16 +1066,24 @@ impl FtpClient {
         let mut total_bytes = start_pos;
         let mut buf = [0u8; FTP_IO_BUFFER_SIZE];
         loop {
-            let n = data_conn.stream.read(&mut buf).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
-            if n == 0 { break; }
-            output.write_all(&buf[..n]).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
+            let n = data_conn
+                .stream
+                .read(&mut buf)
+                .map_err(|e| FtpError::TransferFailed(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            output
+                .write_all(&buf[..n])
+                .map_err(|e| FtpError::TransferFailed(e.to_string()))?;
             total_bytes += n as u64;
         }
 
         let done_resp = self.read_response()?;
         if !done_resp.is_positive_completion {
             return Err(FtpError::TransferFailed(format!(
-                "transfer not confirmed: {} {}", done_resp.code, done_resp.text
+                "transfer not confirmed: {} {}",
+                done_resp.code, done_resp.text
             )));
         }
 
@@ -1087,11 +1110,7 @@ impl FtpClient {
     ///
     /// Returns `FtpError::DataConnectFailed` if the data connection fails.
     /// Returns `FtpError::TransferFailed` if the transfer fails.
-    pub fn stor<R: Read>(
-        &mut self,
-        filename: &str,
-        input: &mut R,
-    ) -> Result<u64, FtpError> {
+    pub fn stor<R: Read>(&mut self, filename: &str, input: &mut R) -> Result<u64, FtpError> {
         let mut data_conn = self.open_data_connection()?;
 
         validate_ftp_input(filename)?;
@@ -1100,23 +1119,32 @@ impl FtpClient {
         let transfer_resp = self.read_response()?;
         if !transfer_resp.is_positive_preliminary {
             return Err(FtpError::DataConnectFailed(format!(
-                "expected 1xx for STOR, got {}: {}", transfer_resp.code, transfer_resp.text
+                "expected 1xx for STOR, got {}: {}",
+                transfer_resp.code, transfer_resp.text
             )));
         }
 
         let mut total_bytes = 0u64;
         let mut buf = [0u8; FTP_IO_BUFFER_SIZE];
         loop {
-            let n = input.read(&mut buf).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
-            if n == 0 { break; }
-            data_conn.stream.write_all(&buf[..n]).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
+            let n = input
+                .read(&mut buf)
+                .map_err(|e| FtpError::TransferFailed(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            data_conn
+                .stream
+                .write_all(&buf[..n])
+                .map_err(|e| FtpError::TransferFailed(e.to_string()))?;
             total_bytes += n as u64;
         }
 
         let done_resp = self.read_response()?;
         if !done_resp.is_positive_completion {
             return Err(FtpError::TransferFailed(format!(
-                "transfer not confirmed: {} {}", done_resp.code, done_resp.text
+                "transfer not confirmed: {} {}",
+                done_resp.code, done_resp.text
             )));
         }
 
@@ -1150,10 +1178,6 @@ impl FtpClient {
         Ok(())
     }
 
-
-
-
-
     /// Open a data connection for file transfer.
     ///
     /// Uses passive mode (PASV/EPSV) or active mode (PORT/EPRT) depending
@@ -1165,9 +1189,10 @@ impl FtpClient {
     fn open_data_connection(&mut self) -> Result<DataConnection, FtpError> {
         // Compute before taking the mutable ctrl borrow.
         let data_timeout = Some(self.data_timeout());
-        let ctrl = self.ctrl.as_deref_mut().ok_or_else(|| {
-            FtpError::DataConnectFailed("no control connection".into())
-        })?;
+        let ctrl = self
+            .ctrl
+            .as_deref_mut()
+            .ok_or_else(|| FtpError::DataConnectFailed("no control connection".into()))?;
         if self.passive {
             data_conn::enter_passive_mode(ctrl, self.is_ipv6, data_timeout)
                 .map_err(|e| FtpError::DataConnectFailed(e.to_string()))
@@ -1183,7 +1208,11 @@ impl FtpClient {
             // 0.0.0.0 and reading the listener's local_addr() advertises
             // `PORT 0,0,0,0,...`, which compliant servers reject.
             let (listener, ip, port) = {
-                let ctrl_ip = self.ctrl.as_deref().and_then(|t| t.local_addr()).map(|a| a.ip());
+                let ctrl_ip = self
+                    .ctrl
+                    .as_deref()
+                    .and_then(|t| t.local_addr())
+                    .map(|a| a.ip());
                 data_conn::bind_active_listener(ctrl_ip)
                     .map_err(|e| FtpError::DataConnectFailed(e.to_string()))?
             };
@@ -1202,7 +1231,8 @@ impl FtpClient {
                     let resp = self.read_response()?;
                     if !resp.is_positive_completion {
                         return Err(FtpError::DataConnectFailed(format!(
-                            "PORT command failed: {} {}", resp.code, resp.text
+                            "PORT command failed: {} {}",
+                            resp.code, resp.text
                         )));
                     }
                     log::debug!("FTP active mode PORT {}", cmd);
@@ -1213,7 +1243,8 @@ impl FtpClient {
                     let resp = self.read_response()?;
                     if !resp.is_positive_completion {
                         return Err(FtpError::DataConnectFailed(format!(
-                            "EPRT command failed: {} {}", resp.code, resp.text
+                            "EPRT command failed: {} {}",
+                            resp.code, resp.text
                         )));
                     }
                     log::debug!("FTP active mode EPRT {}", cmd);
@@ -1223,24 +1254,29 @@ impl FtpClient {
             // Return a lazy active connection: accept() is deferred until
             // the first read() call, which happens after the transfer command
             // (LIST/RETR) is sent and the 1xx preliminary response is received.
-            Ok(DataConnection::new_active_with_timeout(listener, data_timeout))
+            Ok(DataConnection::new_active_with_timeout(
+                listener,
+                data_timeout,
+            ))
         }
     }
 
     /// Send an FTP command over the control connection.
     fn send_cmd(&mut self, cmd: &str) -> Result<(), FtpError> {
-        let ctrl = self.ctrl.as_deref_mut().ok_or_else(|| {
-            FtpError::Connect("not connected".into())
-        })?;
+        let ctrl = self
+            .ctrl
+            .as_deref_mut()
+            .ok_or_else(|| FtpError::Connect("not connected".into()))?;
         FtpCommand::send(ctrl, cmd)?;
         Ok(())
     }
 
     /// Read an FTP response from the control connection.
     fn read_response(&mut self) -> Result<FtpResponse, FtpError> {
-        let ctrl = self.ctrl.as_deref_mut().ok_or_else(|| {
-            FtpError::Connect("not connected".into())
-        })?;
+        let ctrl = self
+            .ctrl
+            .as_deref_mut()
+            .ok_or_else(|| FtpError::Connect("not connected".into()))?;
         let resp = FtpResponse::read(ctrl)?;
         log::debug!("FTP RESP: {} {}", resp.code, resp.text);
         Ok(resp)
@@ -1256,15 +1292,7 @@ impl Drop for FtpClient {
     }
 }
 
-
-
-
-
 use chrono::TimeZone;
-
-
-
-
 
 /// Extract a quoted path from a PWD response.
 fn extract_quoted_path(text: &str) -> Option<String> {
@@ -1287,12 +1315,10 @@ pub fn parse_ftp_timestamp(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
     let minute: u32 = s[10..12].parse().ok()?;
     let second: u32 = s[12..14].parse().ok()?;
 
-    chrono::Utc.with_ymd_and_hms(year, month, day, hour, minute, second).single()
+    chrono::Utc
+        .with_ymd_and_hms(year, month, day, hour, minute, second)
+        .single()
 }
-
-
-
-
 
 impl Default for FtpClient {
     /// Create a new FTP client with default settings.

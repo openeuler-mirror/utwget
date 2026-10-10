@@ -85,7 +85,7 @@ fn escape_quoted(s: &str) -> String {
     out
 }
 fn md5_hex(data: &[u8]) -> String {
-    use md5::{Md5, Digest};
+    use md5::{Digest, Md5};
     let mut hasher = Md5::new();
     hasher.update(data);
     format!("{:x}", hasher.finalize())
@@ -148,7 +148,10 @@ pub struct DigestAuthenticator {
 impl Default for DigestAuthenticator {
     /// Creates a `DigestAuthenticator` with a nonce count of zero.
     fn default() -> Self {
-        DigestAuthenticator { nonce_count: 0, last_nonce: None }
+        DigestAuthenticator {
+            nonce_count: 0,
+            last_nonce: None,
+        }
     }
 }
 
@@ -186,7 +189,12 @@ impl DigestAuthenticator {
         nonce: &str,
         cnonce: &str,
     ) -> Result<String, AuthError> {
-        let base = format!("{}:{}:{}", credentials.username, realm, credentials.password_str());
+        let base = format!(
+            "{}:{}:{}",
+            credentials.username,
+            realm,
+            credentials.password_str()
+        );
         let ha1_base = algorithm.hash_func(base.as_bytes())?;
 
         match algorithm {
@@ -261,10 +269,12 @@ impl DigestAuthenticator {
         let rand_bytes: [u8; 8] = rand::thread_rng().gen();
         {
             use std::fmt::Write as _;
-            rand_bytes.iter().fold(String::with_capacity(16), |mut out, b| {
-                let _ = write!(out, "{:02x}", b);
-                out
-            })
+            rand_bytes
+                .iter()
+                .fold(String::with_capacity(16), |mut out, b| {
+                    let _ = write!(out, "{:02x}", b);
+                    out
+                })
         }
     }
 }
@@ -295,10 +305,7 @@ impl Authenticator for DigestAuthenticator {
         request_uri: &str,
         body: Option<&[u8]>,
     ) -> Result<Option<String>, AuthError> {
-        let nonce = challenge
-            .nonce
-            .as_ref()
-            .ok_or(AuthError::MissingNonce)?;
+        let nonce = challenge.nonce.as_ref().ok_or(AuthError::MissingNonce)?;
 
         let algorithm_str = challenge.algorithm.as_deref().unwrap_or("MD5");
         let algorithm = DigestAlgorithm::from_str(algorithm_str)
@@ -326,11 +333,7 @@ impl Authenticator for DigestAuthenticator {
             qops.split(',')
                 .map(|s| s.trim())
                 .find(|s| *s == "auth")
-                .or_else(|| {
-                    qops.split(',')
-                        .map(|s| s.trim())
-                        .find(|s| *s == "auth-int")
-                })
+                .or_else(|| qops.split(',').map(|s| s.trim()).find(|s| *s == "auth-int"))
         });
 
         let response = self.compute_response(
@@ -351,7 +354,12 @@ impl Authenticator for DigestAuthenticator {
         let use_userhash = challenge.userhash == Some(true);
         if use_userhash {
             let userhash = algorithm.hash_func(
-                format!("{}:{}", credentials.username, challenge.realm.as_deref().unwrap_or("")).as_bytes(),
+                format!(
+                    "{}:{}",
+                    credentials.username,
+                    challenge.realm.as_deref().unwrap_or("")
+                )
+                .as_bytes(),
             )?;
             // 审查 §4.3：回显的 username/realm/nonce/opaque 均为服务器
             // challenge 提供值，引号/反斜杠必须转义（quoted-pair）——
@@ -365,7 +373,10 @@ impl Authenticator for DigestAuthenticator {
             };
             parts.push(format!("username=\"{}\"", hash_str));
         } else {
-            parts.push(format!("username=\"{}\"", escape_quoted(&credentials.username)));
+            parts.push(format!(
+                "username=\"{}\"",
+                escape_quoted(&credentials.username)
+            ));
         }
 
         if let Some(ref realm) = challenge.realm {
@@ -374,8 +385,8 @@ impl Authenticator for DigestAuthenticator {
 
         parts.push(format!("nonce=\"{}\"", escape_quoted(nonce)));
         // 审查 §4.5-A3：uri 值同样做 quoted-pair 转义——URL 合法含 `"`
-// 时此前未转义会破坏 Authorization 头结构（与 realm/nonce 的
-// escape_quoted 防线不对称的残余通道）。
+        // 时此前未转义会破坏 Authorization 头结构（与 realm/nonce 的
+        // escape_quoted 防线不对称的残余通道）。
         parts.push(format!("uri=\"{}\"", escape_quoted(request_uri)));
         parts.push(format!("response=\"{}\"", response));
         parts.push(format!("algorithm={}", algorithm_str));
@@ -412,4 +423,3 @@ impl Authenticator for DigestAuthenticator {
         AuthScheme::Digest
     }
 }
-

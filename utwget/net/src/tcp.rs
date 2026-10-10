@@ -11,11 +11,6 @@ use std::io;
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
-
-
-
-
-
 /// Establishes a TCP connection to a single address.
 ///
 /// If a bind address is specified and compatible with the target address,
@@ -69,7 +64,10 @@ pub fn parse_bind_addr(bind_addr: &str, remote: &SocketAddr) -> io::Result<Socke
             // Try as host:port or just host (port 0)
             let addr = format!("{}:0", bind_addr);
             addr.parse().map_err(|e: std::net::AddrParseError| {
-                io::Error::new(io::ErrorKind::InvalidInput, format!("invalid bind address: {}", e))
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("invalid bind address: {}", e),
+                )
             })?
         }
     };
@@ -102,7 +100,11 @@ pub fn connect_with_bind(
 
     // Create socket via libc, bind, connect, then wrap as TcpStream.
     unsafe {
-        let domain = if remote.is_ipv4() { libc::AF_INET } else { libc::AF_INET6 };
+        let domain = if remote.is_ipv4() {
+            libc::AF_INET
+        } else {
+            libc::AF_INET6
+        };
         // SOCK_CLOEXEC（审查 §4.2）：fd 会泄漏给子进程——`-b` 后台
         // 模式 fork 或 askpass 子进程继承所有 socket，连接存续期间
         // 泄漏 fd。Linux 2.6.27+ 支持 socket type | SOCK_CLOEXEC。
@@ -120,7 +122,9 @@ pub fn connect_with_bind(
                 let mut sa: libc::sockaddr_in = std::mem::zeroed();
                 sa.sin_family = libc::AF_INET as u16;
                 sa.sin_port = v4.port().to_be();
-                sa.sin_addr = libc::in_addr { s_addr: u32::from(*v4.ip()).to_be() };
+                sa.sin_addr = libc::in_addr {
+                    s_addr: u32::from(*v4.ip()).to_be(),
+                };
                 let sa_len = std::mem::size_of::<libc::sockaddr_in>();
                 std::ptr::copy_nonoverlapping(
                     &sa as *const libc::sockaddr_in as *const u8,
@@ -157,7 +161,9 @@ pub fn connect_with_bind(
                 let mut sa: libc::sockaddr_in = std::mem::zeroed();
                 sa.sin_family = libc::AF_INET as u16;
                 sa.sin_port = v4.port().to_be();
-                sa.sin_addr = libc::in_addr { s_addr: u32::from(*v4.ip()).to_be() };
+                sa.sin_addr = libc::in_addr {
+                    s_addr: u32::from(*v4.ip()).to_be(),
+                };
                 let sa_len = std::mem::size_of::<libc::sockaddr_in>();
                 std::ptr::copy_nonoverlapping(
                     &sa as *const libc::sockaddr_in as *const u8,
@@ -197,7 +203,11 @@ pub fn connect_with_bind(
             let errno = io::Error::last_os_error().raw_os_error().unwrap_or(0);
             if timeout.is_some() && (errno == libc::EINPROGRESS || errno == libc::EWOULDBLOCK) {
                 // Wait for connect with poll
-                let mut pfd = libc::pollfd { fd, events: libc::POLLOUT, revents: 0 };
+                let mut pfd = libc::pollfd {
+                    fd,
+                    events: libc::POLLOUT,
+                    revents: 0,
+                };
                 // is_some() 已检查过；用 if let 让编译器知道 timeout 在该分支内非 None，
                 // 避免 unwrap 残留。
                 // u128 毫秒数必须 clamp 到 c_int 正域：无界截断会把极大
@@ -208,10 +218,12 @@ pub fn connect_with_bind(
                 } else {
                     unreachable!("timeout.is_some() guarded above")
                 };
-                let deadline = std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms.max(0) as u64);
+                let deadline = std::time::Instant::now()
+                    + std::time::Duration::from_millis(timeout_ms.max(0) as u64);
                 let poll_ret = loop {
                     let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-                    let remain_ms = remaining.as_millis().min(libc::c_int::MAX as u128) as libc::c_int;
+                    let remain_ms =
+                        remaining.as_millis().min(libc::c_int::MAX as u128) as libc::c_int;
                     let r = libc::poll(&mut pfd, 1, remain_ms);
                     if r < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
                         // 审查 §4.2：信号中断的 poll 此前与超时混为一谈
@@ -246,7 +258,11 @@ pub fn connect_with_bind(
                 );
                 if getsockopt_ret < 0 || soerr != 0 {
                     libc::close(fd);
-                    let errno = if soerr != 0 { soerr } else { io::Error::last_os_error().raw_os_error().unwrap_or(0) };
+                    let errno = if soerr != 0 {
+                        soerr
+                    } else {
+                        io::Error::last_os_error().raw_os_error().unwrap_or(0)
+                    };
                     return Err(io::Error::from_raw_os_error(errno));
                 }
             } else {
@@ -267,5 +283,3 @@ pub fn connect_with_bind(
         Ok(TcpStream::from_raw_fd(fd))
     }
 }
-
-

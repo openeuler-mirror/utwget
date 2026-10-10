@@ -1,10 +1,10 @@
 //! Unit tests for .netrc file parsing.
 
-use ut_core::netrc::NetrcDb;
-use std::path::PathBuf;
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use ut_core::netrc::NetrcDb;
 
 // ============================================================================
 // Basic Parsing Tests
@@ -281,7 +281,11 @@ fn test_load_from_file_nonexistent() {
     let path = PathBuf::from("/nonexistent/path/netrc");
 
     let result = db.load_from_file(&path);
-    assert!(result.is_ok(), "nonexistent .netrc should be silently skipped, got: {:?}", result);
+    assert!(
+        result.is_ok(),
+        "nonexistent .netrc should be silently skipped, got: {:?}",
+        result
+    );
 }
 
 // ============================================================================
@@ -404,7 +408,9 @@ fn macdef_does_not_swallow_following_entries() {
     let mut db = NetrcDb::new();
     db.load_from_str(content);
     // macdef 之后的 machine 条目必须仍然可查（此前被宏体吞掉）。
-    let b = db.lookup("b.example.com").expect("entry after macdef must survive");
+    let b = db
+        .lookup("b.example.com")
+        .expect("entry after macdef must survive");
     assert_eq!(b.username, "ub");
 }
 

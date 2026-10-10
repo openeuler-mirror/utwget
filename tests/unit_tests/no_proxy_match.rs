@@ -26,13 +26,19 @@ fn bare_domain_covers_subdomains() {
 fn suffix_requires_dot_boundary() {
     // "anexample.com" 不是 "example.com" 的子域——必须点边界
     assert!(!no_proxy_matches("anexample.com", &list(&["example.com"])));
-    assert!(!no_proxy_matches("badexample.com.org", &list(&["example.com"])));
+    assert!(!no_proxy_matches(
+        "badexample.com.org",
+        &list(&["example.com"])
+    ));
 }
 
 #[test]
 fn dot_prefixed_entry_matches_subdomains_only() {
     // ".example.com" 匹配子域，但不匹配裸 "example.com"（对齐 wget）
-    assert!(no_proxy_matches("foo.example.com", &list(&[".example.com"])));
+    assert!(no_proxy_matches(
+        "foo.example.com",
+        &list(&[".example.com"])
+    ));
     assert!(!no_proxy_matches("example.com", &list(&[".example.com"])));
 }
 
@@ -50,7 +56,10 @@ fn matching_is_case_insensitive() {
 
 #[test]
 fn whitespace_around_entries_is_trimmed() {
-    assert!(no_proxy_matches("sub.example.com", &list(&[" example.com "])));
+    assert!(no_proxy_matches(
+        "sub.example.com",
+        &list(&[" example.com "])
+    ));
 }
 
 #[test]

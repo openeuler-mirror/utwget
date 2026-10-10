@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use lol_html::element;
 use lol_html::text;
-use lol_html::{HtmlRewriter, Settings, MemorySettings};
+use lol_html::{HtmlRewriter, MemorySettings, Settings};
 
 use crate::converter::ConvertError;
 use crate::css_extractor::extract_css_urls_from_str;
@@ -24,12 +24,11 @@ const INLINE_TAGS: &[&str] = &[
     // wget ATTR_INLINE tags (html-url.c:141-169): applet code, bgsound src,
     // body background, fig/layer/overlay src, input src, table/td/th
     // background, audio/video src+poster, frames.
-    "applet", "bgsound", "body", "fig", "frame", "iframe", "input",
-    "layer", "overlay", "table", "td", "th", "audio",
+    "applet", "bgsound", "body", "fig", "frame", "iframe", "input", "layer", "overlay", "table",
+    "td", "th", "audio",
 ];
 
 use crate::types::URL_ATTR_MAP;
-
 
 /// CSS selector for all elements with URL attributes.
 ///
@@ -75,16 +74,18 @@ pub(crate) fn parse_srcset_urls(srcset: &str) -> Vec<String> {
     let mut offset = 0usize;
     while offset < srcset.len() {
         // 跳过空白与逗号（GNU strspn " \f\n\r\t,"）。
-        let url_start = offset + srcset[offset..]
-            .find(|c: char| !matches!(c, ' ' | '\x0c' | '\n' | '\r' | '\t' | ','))
-            .unwrap_or(srcset.len() - offset);
+        let url_start = offset
+            + srcset[offset..]
+                .find(|c: char| !matches!(c, ' ' | '\x0c' | '\n' | '\r' | '\t' | ','))
+                .unwrap_or(srcset.len() - offset);
         if url_start >= srcset.len() {
             break;
         }
         // URL = 任意非空白字符（含逗号），尾随逗号移除。
-        let raw_end = url_start + srcset[url_start..]
-            .find(|c: char| matches!(c, ' ' | '\x0c' | '\n' | '\r' | '\t'))
-            .unwrap_or(srcset.len() - url_start);
+        let raw_end = url_start
+            + srcset[url_start..]
+                .find([' ', '\x0c', '\n', '\r', '\t'])
+                .unwrap_or(srcset.len() - url_start);
         let mut url_end = raw_end;
         let mut has_descriptor = true;
         while url_end > url_start && bytes[url_end - 1] == b',' {
@@ -228,8 +229,7 @@ fn parse_meta_refresh_url(content: &str) -> Option<String> {
     let url_idx = lower.find("url=")?;
 
     let url = if url_idx + 4 < lower.len()
-        && (lower.as_bytes()[url_idx + 4] == b'\''
-            || lower.as_bytes()[url_idx + 4] == b'"')
+        && (lower.as_bytes()[url_idx + 4] == b'\'' || lower.as_bytes()[url_idx + 4] == b'"')
     {
         let quote = content.as_bytes()[url_idx + 4];
         let end = content[url_idx + 5..].find(quote as char);
@@ -361,16 +361,21 @@ impl ContentExtractor for HtmlExtractor {
                         if let Some(style) = el.get_attribute("style") {
                             for url in extract_css_urls_from_str(&style) {
                                 let link_type = classify_link(&url);
-                                results_clone.lock().unwrap_or_else(|e| e.into_inner()).push(UrlPosition {
-                                    url,
-                                    link_type,
-                                    inline: true,
-                                    attr_name: Some("style".to_string()),
-                                    expect_html: false,
-                                    expect_css: false,
-                                    meta_disallow_follow: *nofollow_clone.lock().unwrap_or_else(|e| e.into_inner()),
-                                convert_only: false,
-                                });
+                                results_clone
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .push(UrlPosition {
+                                        url,
+                                        link_type,
+                                        inline: true,
+                                        attr_name: Some("style".to_string()),
+                                        expect_html: false,
+                                        expect_css: false,
+                                        meta_disallow_follow: *nofollow_clone
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner()),
+                                        convert_only: false,
+                                    });
                             }
                         }
 
@@ -389,10 +394,13 @@ impl ContentExtractor for HtmlExtractor {
                                         // 词且漏掉 "none"。
                                         let lc = content.to_ascii_lowercase();
                                         if lc.eq_ignore_ascii_case("none")
-                                            || lc.split(|c: char| c == ',' || c.is_whitespace())
+                                            || lc
+                                                .split(|c: char| c == ',' || c.is_whitespace())
                                                 .any(|tok| tok.eq_ignore_ascii_case("nofollow"))
                                         {
-                                            *nofollow_clone.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                                            *nofollow_clone
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner()) = true;
                                         }
                                     }
                                 }
@@ -401,17 +409,23 @@ impl ContentExtractor for HtmlExtractor {
                             if let Some(equiv) = el.get_attribute("http-equiv") {
                                 if equiv.eq_ignore_ascii_case("refresh") {
                                     if let Some(content) = el.get_attribute("content") {
-                                        if let Some(refresh_url) = parse_meta_refresh_url(&content) {
-                                            results_clone.lock().unwrap_or_else(|e| e.into_inner()).push(UrlPosition {
-                                                url: refresh_url,
-                                                link_type: LinkType::RefreshRedirect,
-                                                inline: false,
-                                                attr_name: Some("content".to_string()),
-                                                expect_html: true,
-                                                expect_css: false,
-                                                meta_disallow_follow: *nofollow_clone.lock().unwrap_or_else(|e| e.into_inner()),
-                                            convert_only: false,
-                                            });
+                                        if let Some(refresh_url) = parse_meta_refresh_url(&content)
+                                        {
+                                            results_clone
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner())
+                                                .push(UrlPosition {
+                                                    url: refresh_url,
+                                                    link_type: LinkType::RefreshRedirect,
+                                                    inline: false,
+                                                    attr_name: Some("content".to_string()),
+                                                    expect_html: true,
+                                                    expect_css: false,
+                                                    meta_disallow_follow: *nofollow_clone
+                                                        .lock()
+                                                        .unwrap_or_else(|e| e.into_inner()),
+                                                    convert_only: false,
+                                                });
                                         }
                                     }
                                 }
@@ -423,16 +437,19 @@ impl ContentExtractor for HtmlExtractor {
                         if tag_str == "base" {
                             if let Some(href) = el.get_attribute("href") {
                                 if !href.trim().is_empty() {
-                                    results_clone.lock().unwrap_or_else(|e| e.into_inner()).push(UrlPosition {
-                                        url: href.trim().to_string(),
-                                        link_type: LinkType::BaseHref,
-                                        inline: false,
-                                        attr_name: Some("href".to_string()),
-                                        expect_html: false,
-                                        expect_css: false,
-                                        meta_disallow_follow: false,
-                                    convert_only: false,
-                                    });
+                                    results_clone
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(UrlPosition {
+                                            url: href.trim().to_string(),
+                                            link_type: LinkType::BaseHref,
+                                            inline: false,
+                                            attr_name: Some("href".to_string()),
+                                            expect_html: false,
+                                            expect_css: false,
+                                            meta_disallow_follow: false,
+                                            convert_only: false,
+                                        });
                                 }
                             }
                             return Ok(());
@@ -449,7 +466,8 @@ impl ContentExtractor for HtmlExtractor {
                                 // MHT_TRIM_VALUES（审查 §5.1-低）：裁剪 +
                                 // 压掉内嵌换行。
                                 let url = trim_attr_value(&url);
-                                if url.is_empty() || url.starts_with('#')
+                                if url.is_empty()
+                                    || url.starts_with('#')
                                     || url.starts_with("javascript:")
                                     || url.starts_with("data:")
                                 {
@@ -470,8 +488,7 @@ impl ContentExtractor for HtmlExtractor {
                                     //     是 inline 资源（-p 需下载），
                                     //     此前被标 expect_html 当页面跟随。
                                     let link_rel = if tag_str == "link" {
-                                        el.get_attribute("rel")
-                                            .map(|r| r.to_ascii_lowercase())
+                                        el.get_attribute("rel").map(|r| r.to_ascii_lowercase())
                                     } else {
                                         None
                                     };
@@ -486,9 +503,9 @@ impl ContentExtractor for HtmlExtractor {
                                     let link_is_inline_resource = link_rel
                                         .as_deref()
                                         .map(|r| {
-                                            r.split_whitespace().any(|tok| {
-                                                tok == "icon" || tok == "manifest"
-                                            }) || r.contains("shortcut icon")
+                                            r.split_whitespace()
+                                                .any(|tok| tok == "icon" || tok == "manifest")
+                                                || r.contains("shortcut icon")
                                         })
                                         .unwrap_or(false);
                                     // 审查 §5.1-低：rel="alternate" 的 feed
@@ -506,31 +523,41 @@ impl ContentExtractor for HtmlExtractor {
                                                     || t.contains("atom+xml")
                                                     || t.contains("feed+json")
                                             })
-                                        .unwrap_or(false);
-                                    let expect_html = matches!(tag_str,
-                                        "a" | "area" | "iframe" | "frame" | "embed" | "layer" | "overlay")
-                                        || (tag_str == "link"
-                                            && !link_is_stylesheet
-                                            && !link_is_inline_resource
-                                            && !link_is_feed);
-                                    let inline = is_inline_tag(tag_str)
-                                        || link_is_inline_resource;
+                                            .unwrap_or(false);
+                                    let expect_html = matches!(
+                                        tag_str,
+                                        "a" | "area"
+                                            | "iframe"
+                                            | "frame"
+                                            | "embed"
+                                            | "layer"
+                                            | "overlay"
+                                    ) || (tag_str == "link"
+                                        && !link_is_stylesheet
+                                        && !link_is_inline_resource
+                                        && !link_is_feed);
+                                    let inline = is_inline_tag(tag_str) || link_is_inline_resource;
                                     // 架构 H-tag2：wget html-url.c tag_handle_form 对
                                     // form[action] 置 ignore_when_downloading=1——
                                     // 只转换不下载。
                                     let convert_only = tag_str == "form" && attr_name == "action";
                                     let expect_css = link_is_stylesheet;
 
-                                    results_clone.lock().unwrap_or_else(|e| e.into_inner()).push(UrlPosition {
-                                        url,
-                                        link_type,
-                                        inline,
-                                        attr_name: Some(attr_name.to_string()),
-                                        expect_html,
-                                        expect_css,
-                                        meta_disallow_follow: *nofollow_clone.lock().unwrap_or_else(|e| e.into_inner()),
-                                    convert_only,
-                                    });
+                                    results_clone
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(UrlPosition {
+                                            url,
+                                            link_type,
+                                            inline,
+                                            attr_name: Some(attr_name.to_string()),
+                                            expect_html,
+                                            expect_css,
+                                            meta_disallow_follow: *nofollow_clone
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner()),
+                                            convert_only,
+                                        });
                                 }
                             }
                         }
@@ -540,16 +567,21 @@ impl ContentExtractor for HtmlExtractor {
                             if let Some(srcset) = el.get_attribute("srcset") {
                                 for url in parse_srcset_urls(&srcset) {
                                     let link_type = classify_link(&url);
-                                    results_clone.lock().unwrap_or_else(|e| e.into_inner()).push(UrlPosition {
-                                        url,
-                                        link_type,
-                                        inline: true,
-                                        attr_name: Some("srcset".to_string()),
-                                        expect_html: false,
-                                        expect_css: false,
-                                        meta_disallow_follow: *nofollow_clone.lock().unwrap_or_else(|e| e.into_inner()),
-                                    convert_only: false,
-                                    });
+                                    results_clone
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push(UrlPosition {
+                                            url,
+                                            link_type,
+                                            inline: true,
+                                            attr_name: Some("srcset".to_string()),
+                                            expect_html: false,
+                                            expect_css: false,
+                                            meta_disallow_follow: *nofollow_clone
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner()),
+                                            convert_only: false,
+                                        });
                                 }
                             }
                         }
@@ -561,16 +593,21 @@ impl ContentExtractor for HtmlExtractor {
                         let css = t.as_str();
                         for url in extract_css_urls_from_str(css) {
                             let link_type = classify_link(&url);
-                            results_clone2.lock().unwrap_or_else(|e| e.into_inner()).push(UrlPosition {
-                                url,
-                                link_type,
-                                inline: true,
-                                attr_name: None,
-                                expect_html: false,
-                                expect_css: true,
-                                meta_disallow_follow: *nofollow_clone2.lock().unwrap_or_else(|e| e.into_inner()),
-                            convert_only: false,
-                            });
+                            results_clone2
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .push(UrlPosition {
+                                    url,
+                                    link_type,
+                                    inline: true,
+                                    attr_name: None,
+                                    expect_html: false,
+                                    expect_css: true,
+                                    meta_disallow_follow: *nofollow_clone2
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner()),
+                                    convert_only: false,
+                                });
                         }
                         Ok(())
                     }),
@@ -581,16 +618,22 @@ impl ContentExtractor for HtmlExtractor {
             |_output: &[u8]| {},
         );
 
-        rewriter.write(&first_chunk).map_err(|e| ConvertError::Rewrite(e.to_string()))?;
+        rewriter
+            .write(&first_chunk)
+            .map_err(|e| ConvertError::Rewrite(e.to_string()))?;
         let mut chunk = [0u8; 8192];
         loop {
             let n = buf_reader.read(&mut chunk).map_err(ConvertError::Io)?;
             if n == 0 {
                 break;
             }
-            rewriter.write(&chunk[..n]).map_err(|e| ConvertError::Rewrite(e.to_string()))?;
+            rewriter
+                .write(&chunk[..n])
+                .map_err(|e| ConvertError::Rewrite(e.to_string()))?;
         }
-        rewriter.end().map_err(|e| ConvertError::Rewrite(e.to_string()))?;
+        rewriter
+            .end()
+            .map_err(|e| ConvertError::Rewrite(e.to_string()))?;
 
         let mut final_results = match Arc::try_unwrap(results) {
             Ok(mutex) => mutex.into_inner().unwrap_or_else(|e| e.into_inner()),
@@ -632,7 +675,6 @@ impl ContentExtractor for HtmlExtractor {
     }
 }
 
-
 #[cfg(test)]
 mod extractor_tests {
     // Inline coverage for the recursive-download driver (arch 4.4: the
@@ -664,9 +706,7 @@ mod extractor_tests {
 
     #[test]
     fn form_action_and_input_src_are_harvested() {
-        let links = extract(
-            r#"<form action="/submit"><input type="image" src="btn.png"></form>"#,
-        );
+        let links = extract(r#"<form action="/submit"><input type="image" src="btn.png"></form>"#);
         let urls: Vec<&str> = links.iter().map(|l| l.url.as_str()).collect();
         assert!(urls.contains(&"/submit"), "missing form action: {:?}", urls);
         assert!(urls.contains(&"btn.png"), "missing input src: {:?}", urls);
@@ -700,9 +740,7 @@ mod extractor_tests {
 
     #[test]
     fn meta_robots_nofollow_flags_descendants() {
-        let links = extract(
-            r#"<meta name="robots" content="nofollow"><a href="x.html">x</a>"#,
-        );
+        let links = extract(r#"<meta name="robots" content="nofollow"><a href="x.html">x</a>"#);
         assert_eq!(links.len(), 1);
         assert!(links[0].meta_disallow_follow);
     }

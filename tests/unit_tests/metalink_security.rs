@@ -24,7 +24,10 @@ fn sha256_hex(data: &[u8]) -> String {
     let h = sha2::Sha256::digest(data);
     {
         use std::fmt::Write as _;
-        h.iter().fold(String::new(), |mut out, b| { let _ = write!(out, "{:02x}", b); out })
+        h.iter().fold(String::new(), |mut out, b| {
+            let _ = write!(out, "{:02x}", b);
+            out
+        })
     }
 }
 
@@ -33,7 +36,10 @@ fn md5_hex(data: &[u8]) -> String {
     let h = md5::Md5::digest(data);
     {
         use std::fmt::Write as _;
-        h.iter().fold(String::new(), |mut out, b| { let _ = write!(out, "{:02x}", b); out })
+        h.iter().fold(String::new(), |mut out, b| {
+            let _ = write!(out, "{:02x}", b);
+            out
+        })
     }
 }
 
@@ -49,8 +55,14 @@ fn weak_hash_pass_never_overrides_strong_hash_fail() {
         name: "f".into(),
         size: None,
         hashes: vec![
-            FileChecksum { hash_type: ChecksumType::Md5, expected: md5_hex(forged) },
-            FileChecksum { hash_type: ChecksumType::Sha256, expected: sha256_hex(real) },
+            FileChecksum {
+                hash_type: ChecksumType::Md5,
+                expected: md5_hex(forged),
+            },
+            FileChecksum {
+                hash_type: ChecksumType::Sha256,
+                expected: sha256_hex(real),
+            },
         ],
         pieces: vec![],
         resources: vec![],
@@ -63,7 +75,10 @@ fn weak_hash_pass_never_overrides_strong_hash_fail() {
     let dl = MetalinkDownloader::new(|_url: &str, _out: &std::path::Path| Ok(()));
     let ok = dl.verify_file(&file, &path).expect("verify");
     std::fs::remove_file(&path).ok();
-    assert!(!ok, "weak (md5) PASS must not override strong (sha256) FAIL");
+    assert!(
+        !ok,
+        "weak (md5) PASS must not override strong (sha256) FAIL"
+    );
 }
 
 #[test]
@@ -77,8 +92,14 @@ fn strong_hash_pass_accepts_despite_weak_hash_fail() {
         name: "f".into(),
         size: None,
         hashes: vec![
-            FileChecksum { hash_type: ChecksumType::Md5, expected: md5_hex(b"stale") },
-            FileChecksum { hash_type: ChecksumType::Sha256, expected: sha256_hex(real) },
+            FileChecksum {
+                hash_type: ChecksumType::Md5,
+                expected: md5_hex(b"stale"),
+            },
+            FileChecksum {
+                hash_type: ChecksumType::Sha256,
+                expected: sha256_hex(real),
+            },
         ],
         pieces: vec![],
         resources: vec![],
@@ -91,7 +112,10 @@ fn strong_hash_pass_accepts_despite_weak_hash_fail() {
     let dl = MetalinkDownloader::new(|_url: &str, _out: &std::path::Path| Ok(()));
     let ok = dl.verify_file(&file, &path).expect("verify");
     std::fs::remove_file(&path).ok();
-    assert!(ok, "strong (sha256) PASS is authoritative over weak mismatch");
+    assert!(
+        ok,
+        "strong (sha256) PASS is authoritative over weak mismatch"
+    );
 }
 
 #[test]
@@ -101,9 +125,10 @@ fn weak_only_mismatch_still_fails() {
     let file = MetalinkFile {
         name: "f".into(),
         size: None,
-        hashes: vec![
-            FileChecksum { hash_type: ChecksumType::Md5, expected: md5_hex(b"expected") },
-        ],
+        hashes: vec![FileChecksum {
+            hash_type: ChecksumType::Md5,
+            expected: md5_hex(b"expected"),
+        }],
         pieces: vec![],
         resources: vec![],
         identity: None,

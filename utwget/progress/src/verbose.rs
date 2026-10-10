@@ -177,11 +177,15 @@ impl ProgressDisplay for VerboseProgress {
 
         if let Some(size) = total_size {
             let _ = stderr.write_all("Resolving... connecting...\n".to_string().as_bytes());
-            let _ = stderr.write_all(format!("length: {} ({}) [{}]\n",
-                size,
-                self.length_str(),
-                self.content_type_str(),
-            ).as_bytes());
+            let _ = stderr.write_all(
+                format!(
+                    "length: {} ({}) [{}]\n",
+                    size,
+                    self.length_str(),
+                    self.content_type_str(),
+                )
+                .as_bytes(),
+            );
         }
         let _ = stderr.write_all(b"Saving to: ...\n");
         let _ = stderr.flush();
@@ -205,8 +209,7 @@ impl ProgressDisplay for VerboseProgress {
         }
 
         if let Some(total) = self.total_size {
-            if downloaded >= total {
-            }
+            if downloaded >= total {}
         }
     }
 
@@ -225,7 +228,10 @@ impl ProgressDisplay for VerboseProgress {
         let mut stderr = io::stderr();
 
         match status {
-            FinishStatus::Success { downloaded, elapsed } => {
+            FinishStatus::Success {
+                downloaded,
+                elapsed,
+            } => {
                 let secs = elapsed.as_secs();
                 let speed = if secs > 0 {
                     downloaded as f64 / secs as f64
@@ -233,33 +239,35 @@ impl ProgressDisplay for VerboseProgress {
                     0.0
                 };
 
-                let _ = stderr.write_all(format!("\n--{}--  finished\n", Self::timestamp_str()).as_bytes());
-                let _ = stderr.write_all(format!(
-                    "`{}' saved [{}]\n",
-                    self.url,
-                    downloaded,
-                ).as_bytes());
+                let _ = stderr
+                    .write_all(format!("\n--{}--  finished\n", Self::timestamp_str()).as_bytes());
+                let _ = stderr
+                    .write_all(format!("`{}' saved [{}]\n", self.url, downloaded,).as_bytes());
 
                 if self.total_size == Some(downloaded) || self.total_size.is_none() {
-                    let _ = stderr.write_all(format!(
-                        "Downloaded: {} in {} ({:.2} B/s)\n",
-                        downloaded,
-                        crate::format_duration(elapsed),
-                        speed,
-                    ).as_bytes());
+                    let _ = stderr.write_all(
+                        format!(
+                            "Downloaded: {} in {} ({:.2} B/s)\n",
+                            downloaded,
+                            crate::format_duration(elapsed),
+                            speed,
+                        )
+                        .as_bytes(),
+                    );
                 }
             }
             FinishStatus::Error(ref err) => {
-                let _ = stderr.write_all(format!("--{}--  error: {}\n", Self::timestamp_str(), err).as_bytes());
+                let _ = stderr.write_all(
+                    format!("--{}--  error: {}\n", Self::timestamp_str(), err).as_bytes(),
+                );
             }
             // 审查 §4.6-M8：两条文案此前互换——AlreadyExists（--no-clobber）
             // 应为「文件已存在」，NotModified（304）应为「已完整获取」。
             // 与 bar.rs/dot.rs 的 status::already_exists_line /
             // not_modified_line 对齐。
             FinishStatus::AlreadyExists => {
-                let _ = stderr.write_all(
-                    ut_core::i18n::translate("utwget.status_already_exists").as_bytes(),
-                );
+                let _ = stderr
+                    .write_all(ut_core::i18n::translate("utwget.status_already_exists").as_bytes());
                 let _ = stderr.write_all(b"\n");
             }
             FinishStatus::NotModified(custom) => {
@@ -274,7 +282,14 @@ impl ProgressDisplay for VerboseProgress {
                 }
             }
             FinishStatus::Redirected(ref new_url) => {
-                let _ = stderr.write_all(format!("--{}--  redirected to: {}\n", Self::timestamp_str(), new_url).as_bytes());
+                let _ = stderr.write_all(
+                    format!(
+                        "--{}--  redirected to: {}\n",
+                        Self::timestamp_str(),
+                        new_url
+                    )
+                    .as_bytes(),
+                );
             }
         }
 
@@ -292,8 +307,14 @@ impl ProgressDisplay for VerboseProgress {
     /// * `new_url` - The new URL after redirection.
     fn set_redirected(&mut self, new_url: &str) {
         let mut stderr = io::stderr();
-        let _ = stderr.write_all(format!("--{}--  following redirect to: {}\n",
-            Self::timestamp_str(), new_url).as_bytes());
+        let _ = stderr.write_all(
+            format!(
+                "--{}--  following redirect to: {}\n",
+                Self::timestamp_str(),
+                new_url
+            )
+            .as_bytes(),
+        );
         let _ = stderr.flush();
         self.url = new_url.to_string();
     }

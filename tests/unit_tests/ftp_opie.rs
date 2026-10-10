@@ -1,7 +1,7 @@
 #![allow(unexpected_cfgs)] // ftp-opie 是 retriever 侧历史 feature 门控，根包无此 feature
-// OPIE (One-Time Passwords in Everything) 认证单元测试
-//
-// 注意: OPIE 功能需要启用 `ftp-opie` feature
+                           // OPIE (One-Time Passwords in Everything) 认证单元测试
+                           //
+                           // 注意: OPIE 功能需要启用 `ftp-opie` feature
 
 #[cfg(feature = "ftp-opie")]
 mod opie_tests {

@@ -3,7 +3,7 @@
 //! Tests for progress display, size formatting, and speed calculation.
 
 use std::time::Duration;
-use ut_progress::{format_size, format_speed, format_eta};
+use ut_progress::{format_eta, format_size, format_speed};
 
 #[test]
 fn test_format_size_bytes() {

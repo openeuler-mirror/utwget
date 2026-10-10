@@ -1,5 +1,5 @@
-use ut_core::HstsStore;
 use ut_core::types::Scheme;
+use ut_core::HstsStore;
 
 #[test]
 fn hsts_add_from_header_and_upgrade() {
@@ -22,7 +22,10 @@ fn hsts_add_from_header_and_upgrade() {
         Scheme::Https
     );
     // Unrelated host is not upgraded
-    assert_eq!(store.should_upgrade("other.com", 443, Scheme::Http), Scheme::Http);
+    assert_eq!(
+        store.should_upgrade("other.com", 443, Scheme::Http),
+        Scheme::Http
+    );
 }
 
 #[test]

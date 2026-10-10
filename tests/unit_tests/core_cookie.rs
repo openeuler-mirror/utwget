@@ -1,8 +1,8 @@
 //! Unit tests for Cookie handling.
 
-use ut_core::cookie::{CookieJar, Cookie};
-use ut_core::types::Scheme;
 use std::io::Cursor;
+use ut_core::cookie::{Cookie, CookieJar};
+use ut_core::types::Scheme;
 
 // ============================================================================
 // Cookie Parsing Tests
@@ -83,7 +83,8 @@ fn test_parse_cookie_expires() {
         "id=123; Expires=Wed, 21 Oct 2015 07:28:00 GMT",
         "example.com",
         "/",
-     true,);
+        true,
+    );
 
     let _cookies = jar.match_request("example.com", "/", Scheme::Http);
     // Note: This cookie may be expired, so we just check parsing worked
@@ -97,7 +98,8 @@ fn test_parse_cookie_multiple_attributes() {
         "session=xyz; Domain=.example.com; Path=/app; Secure; HttpOnly; Max-Age=86400",
         "www.example.com",
         "/app",
-     true,);
+        true,
+    );
 
     let cookies = jar.match_request("www.example.com", "/app/page", Scheme::Https);
     assert_eq!(cookies.len(), 1);
@@ -380,7 +382,11 @@ fn test_psl_accepts_cookie_for_regular_domain() {
     let mut jar = CookieJar::new();
     // "example.com" is not a public suffix; setting a cookie for it is fine.
     jar.parse_set_cookie("id=ok; Domain=example.com", "www.example.com", "/", true);
-    assert_eq!(jar.len(), 1, "cookie with Domain=example.com should be accepted");
+    assert_eq!(
+        jar.len(),
+        1,
+        "cookie with Domain=example.com should be accepted"
+    );
 }
 
 #[test]
@@ -398,7 +404,12 @@ fn test_psl_accepts_cookie_for_intranet_host() {
     // regular registrable domain and should be accepted. Note: many common
     // intranet names like "internal", "localhost", "lan", "local" are
     // actually in the PSL as private/special suffixes and would be rejected.
-    jar.parse_set_cookie("id=ok; Domain=corp-example-12345", "www.corp-example-12345", "/", true);
+    jar.parse_set_cookie(
+        "id=ok; Domain=corp-example-12345",
+        "www.corp-example-12345",
+        "/",
+        true,
+    );
     assert_eq!(jar.len(), 1);
 }
 
@@ -429,7 +440,8 @@ fn test_parse_set_cookie_expires_with_gmt() {
         "id=123; Expires=Wed, 03 Jun 2099 10:18:14 GMT",
         "example.com",
         "/",
-     true,);
+        true,
+    );
     assert_eq!(jar.len(), 1);
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1);
@@ -449,7 +461,8 @@ fn test_parse_set_cookie_expires_lowercase_gmt() {
         "id=123; Expires=Wed, 03 Jun 2099 10:18:14 gmt",
         "example.com",
         "/",
-     true,);
+        true,
+    );
     assert_eq!(jar.len(), 1);
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1);
@@ -464,7 +477,8 @@ fn test_parse_set_cookie_expires_no_gmt_suffix() {
         "id=123; Expires=Wed, 03 Jun 2099 10:18:14",
         "example.com",
         "/",
-     true,);
+        true,
+    );
     assert_eq!(jar.len(), 1);
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1);
@@ -486,13 +500,17 @@ fn max_age_i64_max_does_not_panic() {
         "sid=x; Max-Age=9223372036854775807",
         "example.com",
         "/",
-     true,);
+        true,
+    );
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1, "cookie must be stored");
     assert!(cookies[0].persistent, "Max-Age > 0 implies persistent");
     // Overflowing expiry is clamped to "far future" — the cookie must not
     // be considered expired.
-    assert!(!cookies[0].is_expired(), "clamped far-future expiry must not be expired");
+    assert!(
+        !cookies[0].is_expired(),
+        "clamped far-future expiry must not be expired"
+    );
 }
 
 #[test]
@@ -512,16 +530,22 @@ fn max_age_zero_expires_immediately() {
     // cookies are filtered out by match_request.
     let mut jar = CookieJar::new();
     jar.parse_set_cookie("sid=x; Max-Age=0", "example.com", "/", true);
-    assert!(jar.match_request("example.com", "/", Scheme::Http).is_empty(),
-        "Max-Age=0 cookie must be immediately expired and not matched");
+    assert!(
+        jar.match_request("example.com", "/", Scheme::Http)
+            .is_empty(),
+        "Max-Age=0 cookie must be immediately expired and not matched"
+    );
 }
 
 #[test]
 fn max_age_negative_expires_immediately() {
     let mut jar = CookieJar::new();
     jar.parse_set_cookie("sid=x; Max-Age=-5", "example.com", "/", true);
-    assert!(jar.match_request("example.com", "/", Scheme::Http).is_empty(),
-        "negative Max-Age cookie must be immediately expired and not matched");
+    assert!(
+        jar.match_request("example.com", "/", Scheme::Http)
+            .is_empty(),
+        "negative Max-Age cookie must be immediately expired and not matched"
+    );
 }
 
 #[test]
@@ -530,11 +554,7 @@ fn test_cookie_jar_entry_cap() {
     // jar must cap total entries (expired-first, then oldest eviction).
     let mut jar = CookieJar::new();
     for i in 0..3100 {
-        jar.parse_set_cookie(
-            &format!("n{}=v{}", i, i),
-            "example.com",
-            "/",
-         true,);
+        jar.parse_set_cookie(&format!("n{}=v{}", i, i), "example.com", "/", true);
     }
     assert!(
         jar.len() <= 3000,
@@ -556,7 +576,10 @@ fn http_response_cannot_overwrite_secure_cookie() {
     jar.parse_set_cookie("session=POISONED", "example.com", "/", false);
     let cookies = jar.match_request("example.com", "/", Scheme::Https);
     assert_eq!(cookies.len(), 1);
-    assert_eq!(cookies[0].value, "SECRET-VALUE", "Secure cookie must survive");
+    assert_eq!(
+        cookies[0].value, "SECRET-VALUE",
+        "Secure cookie must survive"
+    );
 }
 
 #[test]
@@ -566,7 +589,10 @@ fn http_response_without_secure_existing_still_stores() {
     jar.parse_set_cookie("plain=v2", "example.com", "/", false);
     let cookies = jar.match_request("example.com", "/", Scheme::Http);
     assert_eq!(cookies.len(), 1);
-    assert_eq!(cookies[0].value, "v2", "non-secure cookies overwrite normally");
+    assert_eq!(
+        cookies[0].value, "v2",
+        "non-secure cookies overwrite normally"
+    );
 }
 
 #[test]
@@ -575,7 +601,10 @@ fn https_response_can_overwrite_secure_cookie() {
     jar.parse_set_cookie("session=old", "example.com", "/", true);
     jar.parse_set_cookie("session=new", "example.com", "/", true);
     let cookies = jar.match_request("example.com", "/", Scheme::Https);
-    assert_eq!(cookies[0].value, "new", "HTTPS may rotate its own Secure cookie");
+    assert_eq!(
+        cookies[0].value, "new",
+        "HTTPS may rotate its own Secure cookie"
+    );
 }
 
 #[test]
@@ -604,20 +633,35 @@ fn max_age_wins_over_expires_regardless_of_order() {
     // Expires 后写即判过期。Max-Age 必须胜出。
     jar.parse_set_cookie(
         "a=1; Expires=Wed, 21 Oct 2015 07:28:00 GMT; Max-Age=600",
-        "example.com", "/", true,
+        "example.com",
+        "/",
+        true,
     );
-    let sent = jar.serialize_for_header("example.com", "/", Scheme::Https).expect("cookie alive");
-    assert!(sent.contains("a=1"), "Max-Age must keep the cookie alive, got: {}", sent);
+    let sent = jar
+        .serialize_for_header("example.com", "/", Scheme::Https)
+        .expect("cookie alive");
+    assert!(
+        sent.contains("a=1"),
+        "Max-Age must keep the cookie alive, got: {}",
+        sent
+    );
     let c = jar.match_request("example.com", "/", Scheme::Https);
-    assert!(c.iter().any(|c| c.expires.is_some()), "Max-Age must keep the cookie persistent");
+    assert!(
+        c.iter().any(|c| c.expires.is_some()),
+        "Max-Age must keep the cookie persistent"
+    );
 
     // 反序同理。
     let mut jar2 = CookieJar::new();
     jar2.parse_set_cookie(
         "b=2; Max-Age=600; Expires=Wed, 21 Oct 2015 07:28:00 GMT",
-        "example.com", "/", true,
+        "example.com",
+        "/",
+        true,
     );
-    assert!(!jar2.serialize_for_header("example.com", "/", Scheme::Https).is_none());
+    assert!(jar2
+        .serialize_for_header("example.com", "/", Scheme::Https)
+        .is_some());
 }
 
 #[test]
@@ -628,10 +672,14 @@ fn expires_still_works_without_max_age() {
     let mut jar = CookieJar::new();
     jar.parse_set_cookie(
         "c=3; Expires=Wed, 21 Oct 2015 07:28:00 GMT",
-        "example.com", "/", true,
+        "example.com",
+        "/",
+        true,
     );
     // 已过期的 Expires → cookie 判死。
-    assert!(jar.serialize_for_header("example.com", "/", Scheme::Https).is_none());
+    assert!(jar
+        .serialize_for_header("example.com", "/", Scheme::Https)
+        .is_none());
 }
 
 // ============================================================================
@@ -647,26 +695,40 @@ fn two_digit_year_expires_parses_with_rfc_pivot() {
     // RFC 850/1123 老格式：94 → 1994（过去）→ 判死。
     jar.parse_set_cookie(
         "a=1; Expires=Sun, 06 Nov 94 08:49:37 GMT",
-        "example.com", "/", true,
+        "example.com",
+        "/",
+        true,
     );
-    assert!(jar.serialize_for_header("example.com", "/", Scheme::Https).is_none(),
-        "94 must resolve to 1994 (expired)");
+    assert!(
+        jar.serialize_for_header("example.com", "/", Scheme::Https)
+            .is_none(),
+        "94 must resolve to 1994 (expired)"
+    );
 
     // 30 → 2030（未来）→ 存活。
     let mut jar2 = CookieJar::new();
     jar2.parse_set_cookie(
         "b=2; Expires=Sun, 06 Nov 30 08:49:37 GMT",
-        "example.com", "/", true,
+        "example.com",
+        "/",
+        true,
     );
-    assert!(jar2.serialize_for_header("example.com", "/", Scheme::Https).is_some(),
-        "30 must resolve to 2030 (far future)");
+    assert!(
+        jar2.serialize_for_header("example.com", "/", Scheme::Https)
+            .is_some(),
+        "30 must resolve to 2030 (far future)"
+    );
 
     // 68 → 2068（RFC 6265 pivot：00-69 → 2000+；chrono %y 窗口不同）。
     let mut jar3 = CookieJar::new();
     jar3.parse_set_cookie(
         "c=3; Expires=Sun, 06 Nov 68 08:49:37 GMT",
-        "example.com", "/", true,
+        "example.com",
+        "/",
+        true,
     );
-    let c = jar3.serialize_for_header("example.com", "/", Scheme::Https).expect("alive");
+    let c = jar3
+        .serialize_for_header("example.com", "/", Scheme::Https)
+        .expect("alive");
     assert!(c.contains("c=3"));
 }

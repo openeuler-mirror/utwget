@@ -146,10 +146,12 @@ impl WgetrcParser {
         let mut commands = Vec::new();
 
         for (ln, line) in reader.lines().enumerate() {
-            let line = line.map_err(|e| WgetError::Config(ConfigError::FileError {
-                path: path.to_path_buf(),
-                reason: e.to_string(),
-            }))?;
+            let line = line.map_err(|e| {
+                WgetError::Config(ConfigError::FileError {
+                    path: path.to_path_buf(),
+                    reason: e.to_string(),
+                })
+            })?;
             let trimmed = line.trim();
 
             if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -199,15 +201,9 @@ impl WgetrcParser {
             // GNU wget (init.c:1037-1043 cmd_boolean_internal) accepts:
             // on/yes/1 → true, off/no/0 → false
             let v = value.trim();
-            if v.eq_ignore_ascii_case("on")
-                || v.eq_ignore_ascii_case("yes")
-                || v == "1"
-            {
+            if v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("yes") || v == "1" {
                 Some(WgetrcCommand::OnOff(key, true))
-            } else if v.eq_ignore_ascii_case("off")
-                || v.eq_ignore_ascii_case("no")
-                || v == "0"
-            {
+            } else if v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("no") || v == "0" {
                 Some(WgetrcCommand::OnOff(key, false))
             } else {
                 Some(WgetrcCommand::Set(key, value))
@@ -217,7 +213,10 @@ impl WgetrcParser {
             if parts.is_empty() {
                 None
             } else {
-                Some(WgetrcCommand::Command(parts[0].clone(), parts[1..].to_vec()))
+                Some(WgetrcCommand::Command(
+                    parts[0].clone(),
+                    parts[1..].to_vec(),
+                ))
             }
         }
     }
@@ -239,7 +238,10 @@ impl WgetrcParser {
     /// # Errors
     ///
     /// Returns `ConfigError` if any command fails to apply.
-    pub fn apply(commands: &[WgetrcCommand], config: &mut ut_core::Config) -> Result<(), ConfigError> {
+    pub fn apply(
+        commands: &[WgetrcCommand],
+        config: &mut ut_core::Config,
+    ) -> Result<(), ConfigError> {
         // 审查 §4.2-H5：GNU 语义是逐行统计错误、**继续应用其余行**
         // （init.c:706-731）——此前 `?` 遇到第一个错误行即中止，其后
         // 所有合法配置全部不生效。
@@ -325,7 +327,11 @@ impl WgetrcParser {
     /// - `timeout`, `connect_timeout`, `read_timeout`, `dns_timeout` - Timeouts
     /// - `accept`, `reject` - File pattern lists
     /// - And many more...
-    pub fn apply_set(key: &str, value: &str, config: &mut ut_core::Config) -> Result<(), ConfigError> {
+    pub fn apply_set(
+        key: &str,
+        value: &str,
+        config: &mut ut_core::Config,
+    ) -> Result<(), ConfigError> {
         let key = key.to_ascii_lowercase();
         let key = normalize_wgetrc_key(&key);
 
@@ -346,19 +352,28 @@ impl WgetrcParser {
         }
     }
 
-    fn apply_set_key(key: &str, value: &str, config: &mut ut_core::Config) -> Result<(), ConfigError> {
+    fn apply_set_key(
+        key: &str,
+        value: &str,
+        config: &mut ut_core::Config,
+    ) -> Result<(), ConfigError> {
         match key {
             "directory_prefix" => {
-                config.dir_prefix = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "invalid path".to_string(),
+                config.dir_prefix = Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                    ConfigError::InvalidValue {
+                        option: key.to_string(),
+                        reason: "invalid path".to_string(),
+                    }
                 })?);
             }
             "output_document" => {
-                config.output_document = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "invalid path".to_string(),
-                })?);
+                config.output_document =
+                    Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                        ConfigError::InvalidValue {
+                            option: key.to_string(),
+                            reason: "invalid path".to_string(),
+                        }
+                    })?);
             }
             "preferred_location" | "preferred-location" => {
                 config.metalink.preferred_location = Some(value.to_string());
@@ -371,22 +386,29 @@ impl WgetrcParser {
                     .collect();
             }
             "output_file" | "output-file" => {
-                config.output_file = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "invalid path".to_string(),
+                config.output_file = Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                    ConfigError::InvalidValue {
+                        option: key.to_string(),
+                        reason: "invalid path".to_string(),
+                    }
                 })?);
             }
             "append_output" | "append-output" => {
-                config.append_output = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "invalid path".to_string(),
+                config.append_output = Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                    ConfigError::InvalidValue {
+                        option: key.to_string(),
+                        reason: "invalid path".to_string(),
+                    }
                 })?);
             }
             "input_file" => {
-                config.input_filename = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "invalid path".to_string(),
-                })?);
+                config.input_filename =
+                    Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                        ConfigError::InvalidValue {
+                            option: key.to_string(),
+                            reason: "invalid path".to_string(),
+                        }
+                    })?);
             }
             "user_agent" | "user-agent" | "useragent" => {
                 config.http.user_agent = Some(value.to_string());
@@ -431,33 +453,45 @@ impl WgetrcParser {
                 config.tls.ciphers = Some(value.to_string());
             }
             "ca_certificate" | "ca-certificate" => {
-                config.tls.ca_cert = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "invalid path".to_string(),
+                config.tls.ca_cert = Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                    ConfigError::InvalidValue {
+                        option: key.to_string(),
+                        reason: "invalid path".to_string(),
+                    }
                 })?);
             }
             "ca_directory" | "ca-directory" => {
-                config.tls.ca_directory = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "invalid path".to_string(),
-                })?);
+                config.tls.ca_directory =
+                    Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                        ConfigError::InvalidValue {
+                            option: key.to_string(),
+                            reason: "invalid path".to_string(),
+                        }
+                    })?);
             }
             "certificate" => {
-                config.tls.cert_file = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "invalid path".to_string(),
+                config.tls.cert_file = Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                    ConfigError::InvalidValue {
+                        option: key.to_string(),
+                        reason: "invalid path".to_string(),
+                    }
                 })?);
             }
             "private_key" => {
-                config.tls.private_key = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "invalid path".to_string(),
-                })?);
+                config.tls.private_key =
+                    Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                        ConfigError::InvalidValue {
+                            option: key.to_string(),
+                            reason: "invalid path".to_string(),
+                        }
+                    })?);
             }
             "crl_file" | "crl-file" => {
-                config.tls.crl_file = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "invalid path".to_string(),
+                config.tls.crl_file = Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                    ConfigError::InvalidValue {
+                        option: key.to_string(),
+                        reason: "invalid path".to_string(),
+                    }
                 })?);
             }
             "pinnedpubkey" => {
@@ -560,23 +594,31 @@ impl WgetrcParser {
                 config.recursive.ignore_tags.extend(reject);
             }
             "load_cookies" | "load-cookies" => {
-                config.cookie.input_file = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "invalid path".to_string(),
-                })?);
+                config.cookie.input_file =
+                    Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                        ConfigError::InvalidValue {
+                            option: key.to_string(),
+                            reason: "invalid path".to_string(),
+                        }
+                    })?);
             }
             "save_cookies" | "save-cookies" => {
-                config.cookie.output_file = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "invalid path".to_string(),
-                })?);
+                config.cookie.output_file =
+                    Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                        ConfigError::InvalidValue {
+                            option: key.to_string(),
+                            reason: "invalid path".to_string(),
+                        }
+                    })?);
             }
             "hsts_file" | "hsts-file" => {
                 #[cfg(feature = "hsts")]
                 {
-                    config.hsts.file = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
-                        option: key.to_string(),
-                        reason: "invalid path".to_string(),
+                    config.hsts.file = Some(value.parse::<std::path::PathBuf>().map_err(|_| {
+                        ConfigError::InvalidValue {
+                            option: key.to_string(),
+                            reason: "invalid path".to_string(),
+                        }
                     })?);
                 }
             }
@@ -618,12 +660,15 @@ impl WgetrcParser {
                 config.warc.user_headers.push(value.to_string());
             }
             "start_pos" | "start-pos" | "startpos" => {
-                config.start_position = Some(value.parse::<u64>().map_err(|_| {
-                    ConfigError::InvalidValue {
-                        option: "start-pos".to_string(),
-                        reason: format!("not a number: {}", value),
-                    }
-                })?);
+                config.start_position =
+                    Some(
+                        value
+                            .parse::<u64>()
+                            .map_err(|_| ConfigError::InvalidValue {
+                                option: "start-pos".to_string(),
+                                reason: format!("not a number: {}", value),
+                            })?,
+                    );
             }
             "regex_type" | "regex-type" | "regextype" => {
                 config.recursive.regex_type = Some(value.to_string());
@@ -636,10 +681,12 @@ impl WgetrcParser {
                     "pem" => ut_core::types::KeyFileType::Pem,
                     "asn1" => ut_core::types::KeyFileType::Asn1,
                     "der" => ut_core::types::KeyFileType::Der,
-                    _ => return Err(ConfigError::InvalidValue {
-                        option: "certificate-type".to_string(),
-                        reason: format!("unknown value: {}", value),
-                    }),
+                    _ => {
+                        return Err(ConfigError::InvalidValue {
+                            option: "certificate-type".to_string(),
+                            reason: format!("unknown value: {}", value),
+                        })
+                    }
                 };
             }
             "private_key_type" | "private-key-type" | "privatekeytype" => {
@@ -647,10 +694,12 @@ impl WgetrcParser {
                     "pem" => ut_core::types::KeyFileType::Pem,
                     "asn1" => ut_core::types::KeyFileType::Asn1,
                     "der" => ut_core::types::KeyFileType::Der,
-                    _ => return Err(ConfigError::InvalidValue {
-                        option: "private-key-type".to_string(),
-                        reason: format!("unknown value: {}", value),
-                    }),
+                    _ => {
+                        return Err(ConfigError::InvalidValue {
+                            option: "private-key-type".to_string(),
+                            reason: format!("unknown value: {}", value),
+                        })
+                    }
                 };
             }
             "input_metalink" | "input-metalink" | "inputmetalink" => {
@@ -665,22 +714,32 @@ impl WgetrcParser {
                     .filter_map(|c| c.trim().parse::<u16>().ok())
                     .collect();
             }
-            "dot_bytes" | "dot-bytes" | "dotbytes" | "dot_spacing" | "dot-spacing" | "dotspacing" | "dots_in_line" | "dots-in-line" | "dotsinline" => {
+            "dot_bytes" | "dot-bytes" | "dotbytes" | "dot_spacing" | "dot-spacing"
+            | "dotspacing" | "dots_in_line" | "dots-in-line" | "dotsinline" => {
                 // GNU 的 dot 进度参数（init.c:194-197）：作用于 dot 样式
                 // 激活时的几何参数；样式非 Dot 时忽略。
-                if let ut_core::ProgressStyle::Dot { bytes_per_dot, dots_per_line, spacing } =
-                    &mut config.progress.style
+                if let ut_core::ProgressStyle::Dot {
+                    bytes_per_dot,
+                    dots_per_line,
+                    spacing,
+                } = &mut config.progress.style
                 {
                     let n = value.parse::<usize>().ok();
                     match key {
                         k if k.contains("bytes") => {
-                            if let Some(n) = n { *bytes_per_dot = n; }
+                            if let Some(n) = n {
+                                *bytes_per_dot = n;
+                            }
                         }
                         k if k.contains("spacing") => {
-                            if let Some(n) = n { *spacing = n; }
+                            if let Some(n) = n {
+                                *spacing = n;
+                            }
                         }
                         _ => {
-                            if let Some(n) = n { *dots_per_line = n; }
+                            if let Some(n) = n {
+                                *dots_per_line = n;
+                            }
                         }
                     }
                 }
@@ -709,10 +768,11 @@ impl WgetrcParser {
                 config.http.post_file = Some(PathBuf::from(value));
             }
             "method" => {
-                config.http.method = Some(value.parse().map_err(|_| ConfigError::InvalidValue {
-                    option: key.to_string(),
-                    reason: "unsupported method".to_string(),
-                })?);
+                config.http.method =
+                    Some(value.parse().map_err(|_| ConfigError::InvalidValue {
+                        option: key.to_string(),
+                        reason: "unsupported method".to_string(),
+                    })?);
             }
             "body_data" | "body-data" => {
                 config.http.body_data = Some(value.as_bytes().to_vec());
@@ -750,10 +810,12 @@ impl WgetrcParser {
                         "auto" => ut_core::CompressionMode::Auto,
                         "gzip" => ut_core::CompressionMode::Gzip,
                         "none" => ut_core::CompressionMode::None,
-                        _ => return Err(ConfigError::InvalidValue {
-                            option: key.to_string(),
-                            reason: "must be auto, gzip, or none".to_string(),
-                        }),
+                        _ => {
+                            return Err(ConfigError::InvalidValue {
+                                option: key.to_string(),
+                                reason: "must be auto, gzip, or none".to_string(),
+                            })
+                        }
                     };
                 }
             }
@@ -763,7 +825,11 @@ impl WgetrcParser {
                     // 审查 §5.4-中3：dot 参数与 CLI 入口一致（此前
                     // wgetrc 用 spacing:1、CLI 默认 spacing:10，同一选项
                     // 两个入口参数不同，wgetrc 路径每个点后多一个空格）。
-                    "dot" => ut_core::ProgressStyle::Dot { bytes_per_dot: 1024, dots_per_line: 50, spacing: 10 },
+                    "dot" => ut_core::ProgressStyle::Dot {
+                        bytes_per_dot: 1024,
+                        dots_per_line: 50,
+                        spacing: 10,
+                    },
                     other => {
                         return Err(ConfigError::InvalidValue {
                             option: key.to_string(),
@@ -787,11 +853,12 @@ impl WgetrcParser {
             "restrict_file_names" | "restrict-file-names" => {
                 // 审查 §3.4-A6/M4：与 CLI 共用单一解析器填充
                 // filename_restrictions（双份真相源已删除）。
-                crate::config_mapping::parse_restrict_file_names(value, config)
-                    .map_err(|reason| ConfigError::InvalidValue {
+                crate::config_mapping::parse_restrict_file_names(value, config).map_err(
+                    |reason| ConfigError::InvalidValue {
                         option: "restrict-file-names".to_string(),
                         reason,
-                    })?;
+                    },
+                )?;
             }
             _ => {
                 // 审查 §5.7：GNU 已知但 utwget 未实现的变量——接受并
@@ -843,7 +910,11 @@ impl WgetrcParser {
     /// - `use_proxy` - Enable proxy usage
     /// - `cookies` - Enable cookie handling
     /// - And many more...
-    pub fn apply_onoff(key: &str, flag: bool, config: &mut ut_core::Config) -> Result<(), ConfigError> {
+    pub fn apply_onoff(
+        key: &str,
+        flag: bool,
+        config: &mut ut_core::Config,
+    ) -> Result<(), ConfigError> {
         let key = key.to_ascii_lowercase();
         let key = normalize_wgetrc_key(&key);
 
@@ -862,7 +933,11 @@ impl WgetrcParser {
         }
     }
 
-    fn apply_onoff_key(key: &str, flag: bool, config: &mut ut_core::Config) -> Result<(), ConfigError> {
+    fn apply_onoff_key(
+        key: &str,
+        flag: bool,
+        config: &mut ut_core::Config,
+    ) -> Result<(), ConfigError> {
         match key {
             "verbose" => {
                 if flag {
@@ -1065,10 +1140,14 @@ impl WgetrcParser {
                 }
             }
             "inet4only" | "inet4-only" => {
-                if flag { config.force_ipv4 = true; }
+                if flag {
+                    config.force_ipv4 = true;
+                }
             }
             "inet6only" | "inet6-only" => {
-                if flag { config.force_ipv6 = true; }
+                if flag {
+                    config.force_ipv6 = true;
+                }
             }
             "hsts" => {
                 #[cfg(feature = "hsts")]
@@ -1127,7 +1206,11 @@ impl WgetrcParser {
     /// # Errors
     ///
     /// Returns `ConfigError` if the command is invalid.
-    fn apply_cmd(key: &str, args: &[String], config: &mut ut_core::Config) -> Result<(), ConfigError> {
+    fn apply_cmd(
+        key: &str,
+        args: &[String],
+        config: &mut ut_core::Config,
+    ) -> Result<(), ConfigError> {
         let key = key.to_ascii_lowercase();
         match key.as_str() {
             "accept" | "reject" | "include_directories" | "exclude_directories" => {
@@ -1151,14 +1234,21 @@ impl WgetrcParser {
 /// wgetrc 中出现时接受并告警忽略（不按未知变量 fatal）。
 const KEY_ACCEPT_IGNORE: &[&str] = &[
     // 紧凑与连字符两种拼写（normalize 后为连字符形式）。
-    "askpassword", "ask-password", // 需要终端提示（wgetrc 无法安全提示）
-    "keepbadhash", "keep-badhash", // --adjust-extension 配套（未实现对应 config 字段）
-    "egdfile", "egd-file",         // SSL 熵源（现代 OpenSSL 已移除 EGD，过时）
-    "randomfile", "random-file",   // SSL 随机源文件（过时）
-    "chooseconfig", "choose-config", // 配置文件控制（--config 的老式拼写）
-    "noconfig", "no-config",       // 配置文件控制
-    "ftp_stmlf", "ftp-stmlf",      // 仅 VMS
-    "wdebug",                      // 仅 WATT32
+    "askpassword",
+    "ask-password", // 需要终端提示（wgetrc 无法安全提示）
+    "keepbadhash",
+    "keep-badhash", // --adjust-extension 配套（未实现对应 config 字段）
+    "egdfile",
+    "egd-file", // SSL 熵源（现代 OpenSSL 已移除 EGD，过时）
+    "randomfile",
+    "random-file", // SSL 随机源文件（过时）
+    "chooseconfig",
+    "choose-config", // 配置文件控制（--config 的老式拼写）
+    "noconfig",
+    "no-config", // 配置文件控制
+    "ftp_stmlf",
+    "ftp-stmlf", // 仅 VMS
+    "wdebug",    // 仅 WATT32
 ];
 
 /// 审查 §5.7：wgetrc 布尔取值解析（on/yes/1 → true，off/no/0 → false；

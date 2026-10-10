@@ -241,7 +241,9 @@ impl HstsStore {
         // world-writable file can be tampered with by any user, which could
         // inject false HSTS entries or delete legitimate ones.
         // Hoisted out of the unix block: the size cap below needs it too.
-        let metadata = file.metadata().map_err(|e| WgetError::Other(e.to_string()))?;
+        let metadata = file
+            .metadata()
+            .map_err(|e| WgetError::Other(e.to_string()))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
@@ -267,7 +269,8 @@ impl HstsStore {
         }
         use std::io::Read;
         let mut data = String::new();
-        std::io::BufReader::new(file).read_to_string(&mut data)
+        std::io::BufReader::new(file)
+            .read_to_string(&mut data)
             .map_err(|e| WgetError::Other(e.to_string()))?;
 
         // GNU wget tab-separated format:
@@ -427,8 +430,8 @@ impl HstsStore {
         // 跟随（符号链接本身被替换而非其目标）。
         #[cfg(unix)]
         {
-            use std::os::unix::fs::OpenOptionsExt;
             use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
             let nanos = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.subsec_nanos())
@@ -556,7 +559,8 @@ mod hsts_save_tests {
         assert_eq!(std::fs::read(&victim).unwrap(), b"do not touch");
         assert_eq!(md.permissions().mode() & 0o777, 0o600, "mode must be 0600");
         // 无残留临时文件
-        let leftovers: Vec<_> = std::fs::read_dir(&base).unwrap()
+        let leftovers: Vec<_> = std::fs::read_dir(&base)
+            .unwrap()
             .filter_map(|e| e.ok())
             .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
             .collect();
@@ -580,7 +584,11 @@ mod hsts_save_tests {
         store.save_to_file(&hsts_path).unwrap();
 
         let md = std::fs::metadata(&hsts_path).unwrap();
-        assert_eq!(md.permissions().mode() & 0o777, 0o600, "existing 0644 must be tightened");
+        assert_eq!(
+            md.permissions().mode() & 0o777,
+            0o600,
+            "existing 0644 must be tightened"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 }
@@ -589,7 +597,6 @@ mod hsts_save_tests {
 #[cfg(test)]
 mod hsts_first_max_age_tests {
     use super::HstsStore;
-    use crate::Scheme;
 
     #[test]
     fn duplicate_max_age_keeps_first_directive() {

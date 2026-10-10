@@ -19,14 +19,13 @@
 //! repeated requests to the same host reuse the same connection, avoiding
 //! the expensive TLS + HTTP/2 handshake on every request.
 
-
+use log::debug;
 use std::net::ToSocketAddrs;
 use std::sync::{Arc, Mutex, OnceLock};
-use log::debug;
 
 use crate::types::RetrieveError;
-use ut_core::{Config, WgetError};
 use ut_core::url::ParsedUrl;
+use ut_core::{Config, WgetError};
 use ut_http::h2::H2BodyStream;
 use ut_http::request::HttpRequest;
 use ut_http::response::{HeaderMap, HttpResponse};
@@ -146,7 +145,10 @@ impl<T> ConnectionPool<T> {
                 if let Some(pos) = order.iter().position(|k| k == &evicted_key) {
                     order.remove(pos);
                 }
-                debug!("evicted H2 pool entry (LRU) for {}:{}", evicted_key.0, evicted_key.1);
+                debug!(
+                    "evicted H2 pool entry (LRU) for {}:{}",
+                    evicted_key.0, evicted_key.1
+                );
             }
         }
 
@@ -244,7 +246,10 @@ impl H2Retriever {
 
         match proxy {
             Some(proxy) => {
-                debug!("attempting HTTP/2 connection via proxy {}:{}", proxy.host, proxy.port);
+                debug!(
+                    "attempting HTTP/2 connection via proxy {}:{}",
+                    proxy.host, proxy.port
+                );
                 Self::connect_via_proxy(&host, port, config, proxy)
             }
             None => {
@@ -277,7 +282,7 @@ impl H2Retriever {
         } else {
             let timeout = config.dns_timeout.or(config.timeout);
             let addrs = crate::dns::resolve_with_timeout(host, port, timeout)
-                .map_err(|e| RetrieveError::Protocol(e))?;
+                .map_err(RetrieveError::Protocol)?;
             if !config.no_dns_cache && !addrs.is_empty() {
                 crate::dns::cache_insert(host, port, addrs.clone());
             }
@@ -300,7 +305,13 @@ impl H2Retriever {
             .transpose()
             .map_err(|e| RetrieveError::Protocol(WgetError::SocketError(e)))?;
         let client = ut_http::h2::H2Client::connect_resolved(
-            host, port, Some(target), bind, tls_config, connect_timeout, read_timeout,
+            host,
+            port,
+            Some(target),
+            bind,
+            tls_config,
+            connect_timeout,
+            read_timeout,
         )
         .map_err(|e| map_h2_connect_error(e, connect_timeout))?;
 
@@ -325,7 +336,6 @@ impl H2Retriever {
         config: &Config,
         proxy: crate::utils::ProxyInfo,
     ) -> Result<Self, RetrieveError> {
-
         debug!("connecting to proxy {}:{}", proxy.host, proxy.port);
 
         let connect_timeout = config.connect_timeout.or(config.timeout);
@@ -337,9 +347,12 @@ impl H2Retriever {
             Some(t) => {
                 let addrs: Vec<_> = proxy_addr
                     .to_socket_addrs()
-                    .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                        format!("failed to resolve proxy address: {}", e)
-                    )))?
+                    .map_err(|e| {
+                        RetrieveError::Protocol(WgetError::Http2(format!(
+                            "failed to resolve proxy address: {}",
+                            e
+                        )))
+                    })?
                     .collect();
                 let mut last: Option<std::io::Error> = None;
                 let mut connected = None;
@@ -353,15 +366,18 @@ impl H2Retriever {
                     }
                 }
                 connected.ok_or_else(|| {
-                    RetrieveError::Protocol(WgetError::Http2(
-                        format!("failed to connect to proxy: {}", last.map(|e| e.to_string()).unwrap_or_default()),
-                    ))
+                    RetrieveError::Protocol(WgetError::Http2(format!(
+                        "failed to connect to proxy: {}",
+                        last.map(|e| e.to_string()).unwrap_or_default()
+                    )))
                 })?
             }
-            None => std::net::TcpStream::connect(&proxy_addr)
-                .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                    format!("failed to connect to proxy: {}", e)
-                )))?,
+            None => std::net::TcpStream::connect(&proxy_addr).map_err(|e| {
+                RetrieveError::Protocol(WgetError::Http2(format!(
+                    "failed to connect to proxy: {}",
+                    e
+                )))
+            })?,
         };
 
         // CONNECT 握手阶段的读超时上界（审查 §4.5-A6：connect_timeout
@@ -369,10 +385,9 @@ impl H2Retriever {
         // 后显式恢复，socket 随后转 nonblocking + tokio（tokio 用自身
         // 定时器，SO_RCVTIMEO 对其 inert，恢复仅为卫生）。
         if let Some(timeout) = config.connect_timeout.or(config.timeout) {
-            stream.set_read_timeout(Some(timeout))
-                .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                    format!("failed to set timeout: {}", e)
-                )))?;
+            stream.set_read_timeout(Some(timeout)).map_err(|e| {
+                RetrieveError::Protocol(WgetError::Http2(format!("failed to set timeout: {}", e)))
+            })?;
         }
 
         // 审查 §3.4-A4：CONNECT 握手下沉 net::proxy 单一实现（与 H1、
@@ -382,12 +397,21 @@ impl H2Retriever {
             &mut stream,
             host,
             port,
-            config.proxy.proxy_user.as_deref().or(proxy.user.as_ref().map(|s| s.as_str())),
-            config.proxy.proxy_password.as_ref().map(|p| p.as_str()).or(proxy.password.as_ref().map(|s| s.as_str())),
+            config
+                .proxy
+                .proxy_user
+                .as_deref()
+                .or(proxy.user.as_ref().map(|s| s.as_str())),
+            config
+                .proxy
+                .proxy_password
+                .as_ref()
+                .map(|p| p.as_str())
+                .or(proxy.password.as_ref().map(|s| s.as_str())),
         )
-        .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-            format!("proxy CONNECT failed: {}", e)
-        )))?;
+        .map_err(|e| {
+            RetrieveError::Protocol(WgetError::Http2(format!("proxy CONNECT failed: {}", e)))
+        })?;
 
         // 旧逐字节路径保证"不越过头部边界"——字节留在 socket 内，若代
         // 理提前推送会变成 TLS 握手垃圾。统一实现返回 leftover，非空即
@@ -407,15 +431,19 @@ impl H2Retriever {
         stream.set_read_timeout(None).ok();
 
         // Convert std TcpStream to tokio TcpStream for async HTTP/2
-        stream.set_nonblocking(true)
-            .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                format!("failed to set nonblocking: {}", e)
-            )))?;
+        stream.set_nonblocking(true).map_err(|e| {
+            RetrieveError::Protocol(WgetError::Http2(format!(
+                "failed to set nonblocking: {}",
+                e
+            )))
+        })?;
 
-        let tokio_stream = tokio::net::TcpStream::from_std(stream)
-            .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                format!("failed to convert to tokio stream: {}", e)
-            )))?;
+        let tokio_stream = tokio::net::TcpStream::from_std(stream).map_err(|e| {
+            RetrieveError::Protocol(WgetError::Http2(format!(
+                "failed to convert to tokio stream: {}",
+                e
+            )))
+        })?;
 
         debug!("CONNECT tunnel established, performing TLS handshake");
 
@@ -425,31 +453,38 @@ impl H2Retriever {
         tls_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         let tls_connector = tokio_rustls::TlsConnector::from(Arc::new(tls_config));
 
-        let server_name = rustls::pki_types::ServerName::try_from(
-            ut_core::url::to_punycode(host).to_string(),
-        )
-        .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-            format!("invalid server name: {}", e)
-        )))?;
+        let server_name =
+            rustls::pki_types::ServerName::try_from(ut_core::url::to_punycode(host).to_string())
+                .map_err(|e| {
+                    RetrieveError::Protocol(WgetError::Http2(format!("invalid server name: {}", e)))
+                })?;
 
-        let rt = h2_runtime().ok_or_else(|| RetrieveError::Protocol(WgetError::Http2(
-            "failed to create H2 runtime (system resource limit?)".into()
-        )))?;
+        let rt = h2_runtime().ok_or_else(|| {
+            RetrieveError::Protocol(WgetError::Http2(
+                "failed to create H2 runtime (system resource limit?)".into(),
+            ))
+        })?;
 
         // 协议审查 K1：隧道 TLS 握手此前无界——同样受 connect-timeout
         // 约束（与 H2Client::connect 的直连握手一致）。
         let tls_stream = match connect_timeout {
-            Some(t) => match rt.block_on(async { tokio::time::timeout(t, tls_connector.connect(server_name, tokio_stream)).await }) {
-                Ok(r) => r.map_err(|e| RetrieveError::Protocol(WgetError::Tls(
-                    ut_core::error::TlsError::HandshakeFailed(e.to_string())
-                )))?,
+            Some(t) => match rt.block_on(async {
+                tokio::time::timeout(t, tls_connector.connect(server_name, tokio_stream)).await
+            }) {
+                Ok(r) => r.map_err(|e| {
+                    RetrieveError::Protocol(WgetError::Tls(
+                        ut_core::error::TlsError::HandshakeFailed(e.to_string()),
+                    ))
+                })?,
                 Err(_) => return Err(RetrieveError::Protocol(WgetError::ConnectionTimeout(t))),
             },
             None => rt
                 .block_on(tls_connector.connect(server_name, tokio_stream))
-                .map_err(|e| RetrieveError::Protocol(WgetError::Tls(
-                    ut_core::error::TlsError::HandshakeFailed(e.to_string())
-                )))?,
+                .map_err(|e| {
+                    RetrieveError::Protocol(WgetError::Tls(
+                        ut_core::error::TlsError::HandshakeFailed(e.to_string()),
+                    ))
+                })?,
         };
 
         debug!("TLS handshake completed through proxy tunnel");
@@ -457,17 +492,25 @@ impl H2Retriever {
         // Perform HTTP/2 handshake over TLS using the shared runtime
         // (协议审查 K1：h2 握手同样受 connect-timeout 约束).
         let (sender, conn) = match connect_timeout {
-            Some(t) => match rt.block_on(async { tokio::time::timeout(t, ut_http::h2::client::handshake(tls_stream)).await }) {
-                Ok(r) => r.map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                    format!("HTTP/2 handshake failed: {}", e)
-                )))?,
+            Some(t) => match rt.block_on(async {
+                tokio::time::timeout(t, ut_http::h2::client::handshake(tls_stream)).await
+            }) {
+                Ok(r) => r.map_err(|e| {
+                    RetrieveError::Protocol(WgetError::Http2(format!(
+                        "HTTP/2 handshake failed: {}",
+                        e
+                    )))
+                })?,
                 Err(_) => return Err(RetrieveError::Protocol(WgetError::ConnectionTimeout(t))),
             },
             None => rt
                 .block_on(ut_http::h2::client::handshake(tls_stream))
-                .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                    format!("HTTP/2 handshake failed: {}", e)
-                )))?,
+                .map_err(|e| {
+                    RetrieveError::Protocol(WgetError::Http2(format!(
+                        "HTTP/2 handshake failed: {}",
+                        e
+                    )))
+                })?,
         };
 
         // Spawn connection driver on the shared runtime so it stays alive
@@ -480,8 +523,12 @@ impl H2Retriever {
 
         // 协议审查 K1：H2 客户端携带读取超时，响应头/body 读取套上限。
         let read_timeout = config.read_timeout.or(config.timeout);
-        let client = ut_http::h2::H2Client::from_sender(sender, read_timeout)
-            .map_err(|e| RetrieveError::Protocol(WgetError::Http2(format!("H2 client creation failed: {}", e))))?;
+        let client = ut_http::h2::H2Client::from_sender(sender, read_timeout).map_err(|e| {
+            RetrieveError::Protocol(WgetError::Http2(format!(
+                "H2 client creation failed: {}",
+                e
+            )))
+        })?;
 
         Ok(H2Retriever {
             client: Some(client),
@@ -541,9 +588,7 @@ impl H2Retriever {
                 RetrieveError::Protocol(WgetError::Http2(format!("invalid URI: {}", e)))
             })?;
 
-        let builder = http::Request::builder()
-            .method(method)
-            .uri(uri);
+        let builder = http::Request::builder().method(method).uri(uri);
 
         // Add headers, converting to HTTP/2-compatible form.
         let mut builder = builder;
@@ -556,19 +601,18 @@ impl H2Retriever {
             builder = builder.header(lower.as_str(), value.as_str());
         }
 
-        let http_request = builder
-            .body(())
-            .map_err(|e| {
-                self.reusable = false;
-                RetrieveError::Protocol(WgetError::Http2(format!("failed to build request: {}", e)))
-            })?;
+        let http_request = builder.body(()).map_err(|e| {
+            self.reusable = false;
+            RetrieveError::Protocol(WgetError::Http2(format!("failed to build request: {}", e)))
+        })?;
 
         // Send request via HTTP/2. A request with a body (POST/PUT from
         // --post-data/--body-data) must NOT set END_STREAM on the headers:
         // the body is written on the send stream afterwards (M3). The
         // headers already carry Content-Length (set by build_request).
         let has_body = request.body.as_ref().map_or(false, |b| !b.is_empty());
-        let (response, mut send_stream) = client.send_request_with_end(http_request, !has_body)
+        let (response, mut send_stream) = client
+            .send_request_with_end(http_request, !has_body)
             .map_err(|e| {
                 self.reusable = false;
                 RetrieveError::Protocol(map_h2_request_error(e))
@@ -581,14 +625,21 @@ impl H2Retriever {
                     .send_body(&mut send_stream, Bytes::from(body.clone()))
                     .map_err(|e| {
                         self.reusable = false;
-                        RetrieveError::Protocol(WgetError::Http2(format!("failed to send request body: {}", e)))
+                        RetrieveError::Protocol(WgetError::Http2(format!(
+                            "failed to send request body: {}",
+                            e
+                        )))
                     })?;
             }
         }
 
         // Map the real response status and headers.
         let status = response.status().as_u16();
-        let reason = response.status().canonical_reason().unwrap_or("").to_string();
+        let reason = response
+            .status()
+            .canonical_reason()
+            .unwrap_or("")
+            .to_string();
 
         let mut headers = HeaderMap::new();
         for (name, value) in response.headers().iter() {
@@ -629,11 +680,17 @@ impl Drop for H2Retriever {
     /// Return the connection to the pool for reuse if it is still usable.
     fn drop(&mut self) {
         if !self.reusable {
-            debug!("dropping non-reusable HTTP/2 connection to {}:{}", self.host, self.port);
+            debug!(
+                "dropping non-reusable HTTP/2 connection to {}:{}",
+                self.host, self.port
+            );
             return;
         }
         if let Some(client) = self.client.take() {
-            debug!("returning HTTP/2 connection to pool for {}:{}", self.host, self.port);
+            debug!(
+                "returning HTTP/2 connection to pool for {}:{}",
+                self.host, self.port
+            );
             h2_pool().put(self.host.clone(), self.port, client);
         }
     }
@@ -689,8 +746,8 @@ fn build_h2_tls_config(config: &Config) -> Result<rustls::ClientConfig, Retrieve
 /// the URI, so `host` is also dropped.
 pub fn is_h2_forbidden_header(lower_name: &str) -> bool {
     match lower_name {
-        "connection" | "transfer-encoding" | "keep-alive" | "proxy-connection"
-        | "upgrade" | "host" => true,
+        "connection" | "transfer-encoding" | "keep-alive" | "proxy-connection" | "upgrade"
+        | "host" => true,
         // "te" is allowed only as "trailers"; anything else is forbidden.
         "te" => true,
         _ => false,

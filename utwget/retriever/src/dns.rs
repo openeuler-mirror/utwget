@@ -66,10 +66,7 @@ pub fn cache_insert(host: &str, port: u16, addrs: Vec<SocketAddr>) {
         if cache.len() >= DNS_CACHE_MAX_ENTRIES {
             // Evict the soonest-to-expire entries (approximate LRU: entries
             // inserted earliest expire first since the TTL is uniform).
-            let mut by_expiry: Vec<_> = cache
-                .iter()
-                .map(|(k, (_, t))| (*t, k.clone()))
-                .collect();
+            let mut by_expiry: Vec<_> = cache.iter().map(|(k, (_, t))| (*t, k.clone())).collect();
             by_expiry.sort_by_key(|(t, _)| *t);
             let excess = cache.len() + 1 - DNS_CACHE_MAX_ENTRIES;
             for (_, key) in by_expiry.into_iter().take(excess) {
@@ -122,7 +119,9 @@ pub fn resolve_with_timeout(
 
     let addrs = if let Some(dns_timeout) = timeout {
         // 并发上限：满载时内联解析（审查 §3.4-A8）。
-        if ACTIVE_RESOLVERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= MAX_ACTIVE_RESOLVERS {
+        if ACTIVE_RESOLVERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            >= MAX_ACTIVE_RESOLVERS
+        {
             ACTIVE_RESOLVERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
             log::warn!(
                 "active DNS resolver threads at cap ({}); resolving inline (timeout not enforceable for this lookup)",
@@ -155,7 +154,10 @@ pub fn resolve_with_timeout(
                     return Err(WgetError::DnsResolution(format!("{}", e)));
                 }
                 Err(_) => {
-                    log::debug!("DNS resolution timeout for {}, detaching resolver thread", host);
+                    log::debug!(
+                        "DNS resolution timeout for {}, detaching resolver thread",
+                        host
+                    );
                     return Err(WgetError::DnsTimeout);
                 }
             }
@@ -205,7 +207,7 @@ pub fn is_private_ip(addr: &IpAddr) -> bool {
                 || v4.is_link_local()  // 169.254.0.0/16 (cloud metadata)
                 || v4.is_unspecified() // 0.0.0.0
                 || v4.is_broadcast()   // 255.255.255.255
-                || is_cgnat_v4(&v4)    // 100.64.0.0/10 (carrier/NAT44)
+                || is_cgnat_v4(&v4) // 100.64.0.0/10 (carrier/NAT44)
         }
         IpAddr::V6(v6) => {
             v6.is_loopback()     // ::1
@@ -266,9 +268,8 @@ mod resolver_cap_tests {
 
     #[test]
     fn resolve_with_timeout_succeeds_for_localhost() {
-        let addrs = resolve_with_timeout("127.0.0.1", 443, Some(Duration::from_secs(5)))
-            .expect("resolve");
+        let addrs =
+            resolve_with_timeout("127.0.0.1", 443, Some(Duration::from_secs(5))).expect("resolve");
         assert!(addrs.iter().any(|a| a.ip().is_loopback()));
     }
-
 }

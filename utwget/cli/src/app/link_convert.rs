@@ -10,7 +10,6 @@ use super::App;
 use ut_html::converter::{ConvertOptions, LinkConverter};
 use ut_retriever::RecursiveRetriever;
 
-
 impl App {
     /// Iterates over every URL-to-local-path mapping collected during the
     /// recursive crawl and rewrites HTML links so they point to local files
@@ -33,10 +32,8 @@ impl App {
 
         // Build a reverse map (local_path → url) so we can pass each
         // document's URL to the converter for relative-link resolution.
-        let local_to_url: HashMap<&String, &String> = url_to_local
-            .iter()
-            .map(|(u, p)| (p, u))
-            .collect();
+        let local_to_url: HashMap<&String, &String> =
+            url_to_local.iter().map(|(u, p)| (p, u)).collect();
 
         let converter = LinkConverter::new();
         let opts = ConvertOptions {
@@ -60,13 +57,15 @@ impl App {
             // download time; fall back to extension guesses for sources
             // that carry no type (e.g. FTP).
             let path = std::path::Path::new(local_path);
-            let ext_html = path.extension()
+            let ext_html = path
+                .extension()
                 .map(|e| {
                     let ext = e.to_string_lossy().to_ascii_lowercase();
                     ext == "html" || ext == "htm" || ext == "xhtml" || ext == "shtml"
                 })
                 .unwrap_or(false);
-            let ext_css = path.extension()
+            let ext_css = path
+                .extension()
                 .map(|e| e.to_string_lossy().eq_ignore_ascii_case("css"))
                 .unwrap_or(false);
             let is_html = ext_html || registry.is_html(path);
@@ -77,7 +76,13 @@ impl App {
             }
 
             if self.config.debug {
-                eprintln!("{}", crate::i18n::translate_with_args("utwget.convert_converting", &[("path", local_path.clone())]));
+                eprintln!(
+                    "{}",
+                    crate::i18n::translate_with_args(
+                        "utwget.convert_converting",
+                        &[("path", local_path.clone())]
+                    )
+                );
             }
 
             if is_css {
@@ -86,19 +91,25 @@ impl App {
                     Ok(n) => {
                         converted_count += n;
                         if self.config.verbose >= 1 {
-                            eprintln!("{}", crate::i18n::translate_with_args("utwget.convert_converted", &[
-                                ("count", n.to_string()),
-                                ("path", local_path.clone()),
-                            ]));
+                            eprintln!(
+                                "{}",
+                                crate::i18n::translate_with_args(
+                                    "utwget.convert_converted",
+                                    &[("count", n.to_string()), ("path", local_path.clone()),]
+                                )
+                            );
                         }
                     }
                     Err(e) => {
                         failed_count += 1;
                         if self.config.verbose >= 1 || self.config.debug {
-                            eprintln!("{}", crate::i18n::translate_with_args("utwget.convert_css_failed", &[
-                                ("path", local_path.clone()),
-                                ("error", e.to_string()),
-                            ]));
+                            eprintln!(
+                                "{}",
+                                crate::i18n::translate_with_args(
+                                    "utwget.convert_css_failed",
+                                    &[("path", local_path.clone()), ("error", e.to_string()),]
+                                )
+                            );
                         }
                     }
                 }
@@ -108,19 +119,28 @@ impl App {
                     Ok(stats) => {
                         converted_count += stats.converted;
                         if self.config.verbose >= 1 {
-                            eprintln!("{}", crate::i18n::translate_with_args("utwget.convert_converted", &[
-                                ("count", stats.converted.to_string()),
-                                ("path", local_path.clone()),
-                            ]));
+                            eprintln!(
+                                "{}",
+                                crate::i18n::translate_with_args(
+                                    "utwget.convert_converted",
+                                    &[
+                                        ("count", stats.converted.to_string()),
+                                        ("path", local_path.clone()),
+                                    ]
+                                )
+                            );
                         }
                     }
                     Err(e) => {
                         failed_count += 1;
                         if self.config.verbose >= 1 || self.config.debug {
-                            eprintln!("{}", crate::i18n::translate_with_args("utwget.convert_failed", &[
-                                ("path", local_path.clone()),
-                                ("error", e.to_string()),
-                            ]));
+                            eprintln!(
+                                "{}",
+                                crate::i18n::translate_with_args(
+                                    "utwget.convert_failed",
+                                    &[("path", local_path.clone()), ("error", e.to_string()),]
+                                )
+                            );
                         }
                     }
                 }
@@ -128,10 +148,16 @@ impl App {
         }
 
         if self.config.verbose >= 1 {
-            eprintln!("{}", crate::i18n::translate_with_args("utwget.convert_complete", &[
-                ("count", converted_count.to_string()),
-                ("files", failed_count.to_string()),
-            ]));
+            eprintln!(
+                "{}",
+                crate::i18n::translate_with_args(
+                    "utwget.convert_complete",
+                    &[
+                        ("count", converted_count.to_string()),
+                        ("files", failed_count.to_string()),
+                    ]
+                )
+            );
         }
     }
 
@@ -237,9 +263,7 @@ impl App {
                 let lead_ws = after.len() - trimmed.len();
                 result.push_str(&after[..lead_ws]);
                 let after = trimmed;
-                if (after.starts_with('"') || after.starts_with('\''))
-                    && after.len() > 1
-                {
+                if (after.starts_with('"') || after.starts_with('\'')) && after.len() > 1 {
                     let q = after.as_bytes()[0] as char;
                     if let Some(end) = after[1..].find(q) {
                         let inner = &after[..end + 2];
@@ -267,7 +291,6 @@ impl App {
 
         Ok(count)
     }
-
 }
 
 /// Path of `to` relative to the directory `from`, using forward slashes.
@@ -280,10 +303,7 @@ fn relative_to(from: &std::path::Path, to: &std::path::Path) -> String {
     let from_c: Vec<Component> = from.components().collect();
     let to_c: Vec<Component> = to.components().collect();
     let mut common = 0;
-    while common < from_c.len()
-        && common < to_c.len()
-        && from_c[common] == to_c[common]
-    {
+    while common < from_c.len() && common < to_c.len() && from_c[common] == to_c[common] {
         common += 1;
     }
     let mut parts: Vec<String> = Vec::new();
@@ -324,7 +344,13 @@ fn rewrite_relative_ref(inner: &str, css_dir: &std::path::Path) -> Option<String
         return None;
     }
     // Strip query/fragment for the filesystem lookup.
-    let file_part = t.split('?').next().unwrap_or(t).split('#').next().unwrap_or(t);
+    let file_part = t
+        .split('?')
+        .next()
+        .unwrap_or(t)
+        .split('#')
+        .next()
+        .unwrap_or(t);
     if file_part.is_empty() {
         return None;
     }
@@ -340,4 +366,3 @@ fn rewrite_relative_ref(inner: &str, css_dir: &std::path::Path) -> Option<String
     }
     Some(rewritten)
 }
-

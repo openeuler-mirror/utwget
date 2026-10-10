@@ -166,21 +166,14 @@ impl HttpRequest {
             // 阻止但语义被静默损毁（测试还断言了畸形结果）。内部
             // API 应拒绝非法输入：剥除仅保留为最后一道防线，拒绝
             // 才是主防线。
-            let safe_key: String = key.chars()
-                .filter(|&c| c != '\r' && c != '\n')
-                .collect();
-            let safe_value: String = value.chars()
-                .filter(|&c| c != '\r' && c != '\n')
-                .collect();
+            let safe_key: String = key.chars().filter(|&c| c != '\r' && c != '\n').collect();
+            let safe_value: String = value.chars().filter(|&c| c != '\r' && c != '\n').collect();
             if safe_key.len() != key.len() || safe_value.len() != value.len() {
                 // 审查 §4.6-S3：丢弃 + warn 即序列化行为——此前的
                 // debug_assert!(false) 与丢弃行为、与断言丢弃语义的
                 // 测试（header_name_crlf_is_dropped_not_merged 等）
                 // 自相矛盾，debug 构建下测试必失败。
-                log::warn!(
-                    "dropping header with CR/LF in name/value: {:?}",
-                    key
-                );
+                log::warn!("dropping header with CR/LF in name/value: {:?}", key);
                 continue;
             }
             if safe_key.is_empty() {
@@ -254,12 +247,7 @@ pub fn build_request(
     // Proxy-Connection: Keep-Alive, wget http.c:1983).
     use_proxy: bool,
 ) -> HttpRequest {
-    let method = method.unwrap_or_else(|| {
-        config
-            .http
-            .method
-            .unwrap_or(HttpMethod::Get)
-    });
+    let method = method.unwrap_or_else(|| config.http.method.unwrap_or(HttpMethod::Get));
 
     let path = url.full_path();
     // Use the bracketed (IPv6) / port-suffixed / sanitized host for the
@@ -291,8 +279,7 @@ pub fn build_request(
         // send deflate-encoded bodies that differ from original wget's gzip
         // responses and break byte-level compatibility.
         match config.compression {
-            ut_core::types::CompressionMode::Auto
-            | ut_core::types::CompressionMode::Gzip => {
+            ut_core::types::CompressionMode::Auto | ut_core::types::CompressionMode::Gzip => {
                 req.header(crate::headers::ACCEPT_ENCODING, "gzip");
             }
             ut_core::types::CompressionMode::None => {
@@ -359,7 +346,10 @@ pub fn build_request(
         // for --post-data/--post-file and --body-data/--body-file
         // (http.c:1991-1992). Don't override a user-supplied Content-Type.
         if req.get_header("Content-Type").is_none() {
-            req.header(crate::headers::CONTENT_TYPE, "application/x-www-form-urlencoded");
+            req.header(
+                crate::headers::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            );
         }
         if req.get_header("Content-Length").is_none() {
             req.header(crate::headers::CONTENT_LENGTH, data.len().to_string());
@@ -392,7 +382,6 @@ pub fn build_request(
     req
 }
 
-
 #[cfg(test)]
 mod serialize_tests {
     use super::*;
@@ -406,8 +395,14 @@ mod serialize_tests {
         req.header("X-Injected\r\nHost: evil", "value");
         let bytes = req.serialize().unwrap();
         let text = String::from_utf8(bytes).unwrap();
-        assert!(!text.contains("\r\nHost: evil"), "CRLF injected into header name");
-        assert!(!text.contains("X-InjectedHost"), "header with CRLF must be dropped entirely");
+        assert!(
+            !text.contains("\r\nHost: evil"),
+            "CRLF injected into header name"
+        );
+        assert!(
+            !text.contains("X-InjectedHost"),
+            "header with CRLF must be dropped entirely"
+        );
     }
 
     #[test]
@@ -416,7 +411,10 @@ mod serialize_tests {
         req.header("\r\n", "value");
         let bytes = req.serialize().unwrap();
         let text = String::from_utf8(bytes).unwrap();
-        assert!(!text.contains(": value\r\n"), "empty header name was emitted");
+        assert!(
+            !text.contains(": value\r\n"),
+            "empty header name was emitted"
+        );
     }
 
     #[test]
@@ -424,7 +422,10 @@ mod serialize_tests {
         let req = HttpRequest::new(HttpMethod::Get, "/a b".to_string());
         let bytes = req.serialize().unwrap();
         let text = String::from_utf8(bytes).unwrap();
-        assert!(text.starts_with("GET /a%20b HTTP/"), "raw space in request target not encoded");
+        assert!(
+            text.starts_with("GET /a%20b HTTP/"),
+            "raw space in request target not encoded"
+        );
     }
 }
 
@@ -439,7 +440,18 @@ mod no_body_post_tests {
         let url = ParsedUrl::parse("http://example.com/upload").unwrap();
         let config = Config::default();
         build_request(
-            &url, &config, &[], Some(method), None, None, None, None, None, None, None, false,
+            &url,
+            &config,
+            &[],
+            Some(method),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
         )
     }
 
@@ -451,19 +463,49 @@ mod no_body_post_tests {
         let mut config = Config::default();
         config.http.referer = Some("http://config.example/".to_string());
         let req = build_request(
-            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None,
-            Some("http://parent.example/"), false,
+            &url,
+            &config,
+            &[],
+            Some(HttpMethod::Get),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some("http://parent.example/"),
+            false,
         );
         assert_eq!(req.get_header("Referer"), Some("http://parent.example/"));
         let req = build_request(
-            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None,
-            None, false,
+            &url,
+            &config,
+            &[],
+            Some(HttpMethod::Get),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
         );
         assert_eq!(req.get_header("Referer"), Some("http://config.example/"));
         let config = Config::default();
         let req = build_request(
-            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None,
-            None, false,
+            &url,
+            &config,
+            &[],
+            Some(HttpMethod::Get),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
         );
         assert_eq!(req.get_header("Referer"), None);
     }

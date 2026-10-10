@@ -47,10 +47,12 @@ fn one_shot_http_server(response: &'static [u8], counter: Arc<AtomicUsize>) -> u
 #[test]
 fn tries_zero_performs_at_least_one_attempt() {
     let counter = Arc::new(AtomicUsize::new(0));
-    let body: &'static [u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok";
+    let body: &'static [u8] =
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok";
     let port = one_shot_http_server(body, counter.clone());
 
-    let tmp_out = std::env::temp_dir().join(format!("utwget-test-tries-zero-{}", std::process::id()));
+    let tmp_out =
+        std::env::temp_dir().join(format!("utwget-test-tries-zero-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp_out);
     let config = Config {
         // help text: "0 for unlimited" (wget semantics)
@@ -66,7 +68,12 @@ fn tries_zero_performs_at_least_one_attempt() {
 
     let result = retriever.retrieve_with_retry(&url);
 
-    assert!(result.is_ok(), "tries=0 must still attempt the download; got {:?} with {} connection(s)", result.err(), counter.load(Ordering::SeqCst));
+    assert!(
+        result.is_ok(),
+        "tries=0 must still attempt the download; got {:?} with {} connection(s)",
+        result.err(),
+        counter.load(Ordering::SeqCst)
+    );
     assert!(counter.load(Ordering::SeqCst) >= 1);
 
     let _ = std::fs::remove_dir_all(&tmp_out);

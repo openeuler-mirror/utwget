@@ -50,7 +50,8 @@ fn truncated_gzip_body_fails_instead_of_silent_success() {
         use flate2::Compression;
         use std::io::Write as _;
         let mut enc = GzEncoder::new(Vec::new(), Compression::default());
-        enc.write_all(b"hello truncated gzip world").expect("compress");
+        enc.write_all(b"hello truncated gzip world")
+            .expect("compress");
         enc.finish().expect("finish")
     };
     assert!(full.len() > 8);
@@ -74,8 +75,7 @@ fn truncated_gzip_body_fails_instead_of_silent_success() {
     std::fs::create_dir_all(&dir).expect("tmpdir");
     let saved = std::env::set_current_dir(&dir);
 
-    let result = retriever
-        .retrieve_with_retry(&format!("http://127.0.0.1:{}/file", port));
+    let result = retriever.retrieve_with_retry(&format!("http://127.0.0.1:{}/file", port));
 
     // 截断 gzip 必须报错（此前静默成功）。
     assert!(

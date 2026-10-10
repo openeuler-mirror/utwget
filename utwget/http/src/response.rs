@@ -87,10 +87,7 @@ impl HttpResponse {
     /// Location 时会被当作重定向跟随（304 的缓存语义、305 的代理语义
     /// 被无视）。
     pub fn is_redirect(&self) -> bool {
-        matches!(
-            self.status_code,
-            300 | 301 | 302 | 303 | 307 | 308
-        )
+        matches!(self.status_code, 300 | 301 | 302 | 303 | 307 | 308)
     }
 
     /// Returns whether the response is a client error (4xx).
@@ -197,11 +194,10 @@ impl HttpResponse {
             // RFC 7230 §6.1: "close" is a comma-separated list of connection
             // options. If any token is "close" (case-insensitive), the
             // connection must NOT be reused. E.g. "keep-alive, close" → close.
-            Some(v) => {
-                !v.split(',')
-                    .map(|t| t.trim().eq_ignore_ascii_case("close"))
-                    .any(|x| x)
-            }
+            Some(v) => !v
+                .split(',')
+                .map(|t| t.trim().eq_ignore_ascii_case("close"))
+                .any(|x| x),
             None => {
                 // RFC 7230 §A.1.2：HTTP/1.0 默认 close，需显式
                 // keep-alive token 才可复用（审查 §4.3：此前对
@@ -219,11 +215,10 @@ impl HttpResponse {
 
 /// HTTP/1.0 的 Connection 头需含显式 keep-alive token。
 fn conn_opt_needs_token(resp: &HttpResponse) -> bool {
-    resp.headers
-        .get(headers::CONNECTION)
-        .map_or(false, |v| {
-            v.split(',').any(|t| t.trim().eq_ignore_ascii_case("keep-alive"))
-        })
+    resp.headers.get(headers::CONNECTION).map_or(false, |v| {
+        v.split(',')
+            .any(|t| t.trim().eq_ignore_ascii_case("keep-alive"))
+    })
 }
 
 /// A case-insensitive map for HTTP headers.
@@ -344,9 +339,10 @@ impl HeaderMap {
     ///
     /// `true` if chunked encoding is specified.
     pub fn is_chunked(&self) -> bool {
-        self.get_all(headers::TRANSFER_ENCODING)
-            .iter()
-            .any(|v| v.split(',').any(|s| s.trim().eq_ignore_ascii_case("chunked")))
+        self.get_all(headers::TRANSFER_ENCODING).iter().any(|v| {
+            v.split(',')
+                .any(|s| s.trim().eq_ignore_ascii_case("chunked"))
+        })
     }
 
     /// Returns whether the Content-Encoding header includes "gzip".
@@ -357,8 +353,9 @@ impl HeaderMap {
     pub fn is_gzip(&self) -> bool {
         self.get(headers::CONTENT_ENCODING)
             .map(|v| {
-                v.split(',')
-                    .any(|s| s.trim().eq_ignore_ascii_case("gzip") || s.trim().eq_ignore_ascii_case("x-gzip"))
+                v.split(',').any(|s| {
+                    s.trim().eq_ignore_ascii_case("gzip") || s.trim().eq_ignore_ascii_case("x-gzip")
+                })
             })
             .unwrap_or(false)
     }
@@ -370,7 +367,10 @@ impl HeaderMap {
     /// `true` if deflate encoding is specified.
     pub fn is_deflate(&self) -> bool {
         self.get(headers::CONTENT_ENCODING)
-            .map(|v| v.split(',').any(|s| s.trim().eq_ignore_ascii_case("deflate")))
+            .map(|v| {
+                v.split(',')
+                    .any(|s| s.trim().eq_ignore_ascii_case("deflate"))
+            })
             .unwrap_or(false)
     }
 
@@ -380,7 +380,8 @@ impl HeaderMap {
     ///
     /// The content length in bytes, or `None` if missing or invalid.
     pub fn content_length(&self) -> Option<u64> {
-        self.get(headers::CONTENT_LENGTH).and_then(|v| v.parse::<u64>().ok())
+        self.get(headers::CONTENT_LENGTH)
+            .and_then(|v| v.parse::<u64>().ok())
     }
 
     /// Returns the Content-Type header value.
@@ -454,7 +455,8 @@ impl HeaderMap {
     ///
     /// The retry delay in seconds, or `None` if missing or invalid.
     pub fn retry_after(&self) -> Option<u64> {
-        self.get(headers::RETRY_AFTER).and_then(|v| v.parse::<u64>().ok())
+        self.get(headers::RETRY_AFTER)
+            .and_then(|v| v.parse::<u64>().ok())
     }
 
     /// Returns all Set-Cookie header values.
@@ -571,7 +573,10 @@ pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
     // --server-response、错误消息与进度条等多个终端输出点（对比
     // curl CVE-2017-7407）。在解析层统一过滤 C0/C1 控制字符（含
     // ESC/CSI 序列），下游无需各自设防。
-    let reason: String = reason.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let reason: String = reason
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
 
     let mut resp = HttpResponse::new(version, status_code, reason);
 
@@ -665,7 +670,10 @@ pub fn find_header_end(data: &[u8]) -> Option<usize> {
     // （部分代理）时首个 \r\n\r\n 命中前导空行本身 →
     // parse_response_head 收到纯空行片段返回 None → MalformedResponse
     // （两处语义矛盾）。
-    let lead = data.iter().take_while(|&&b| b == b'\r' || b == b'\n').count();
+    let lead = data
+        .iter()
+        .take_while(|&&b| b == b'\r' || b == b'\n')
+        .count();
 
     // Earliest completion offset of each accepted terminator form.
     let mut earliest: Option<usize> = None;
@@ -703,8 +711,6 @@ pub fn find_header_end(data: &[u8]) -> Option<usize> {
     }
     earliest
 }
-
-
 
 /// 审查 §4.6-S3：前导空行宽容度两处一致回归。
 #[cfg(test)]

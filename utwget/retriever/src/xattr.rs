@@ -26,8 +26,8 @@
 //! set_xattr(Path::new("file.txt"), &metadata).ok();
 //! ```
 
-use std::path::Path;
 use std::io;
+use std::path::Path;
 
 /// Metadata to store in extended attributes.
 ///
@@ -173,7 +173,8 @@ fn set_xattr_linux(path: &Path, metadata: &FileMetadata) -> io::Result<()> {
 
     // Set user.xdg.origin.url (the download URL)
     let url_key = CString::new("user.xdg.origin.url").unwrap();
-    let url_value = CString::new(metadata.url.as_bytes()).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let url_value = CString::new(metadata.url.as_bytes())
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     unsafe {
         let path_c = CString::new(path.as_os_str().to_os_string().into_vec())
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -192,7 +193,8 @@ fn set_xattr_linux(path: &Path, metadata: &FileMetadata) -> io::Result<()> {
     // Set user.xdg.content.type if available
     if let Some(ref ct) = metadata.content_type {
         let ct_key = CString::new("user.xdg.content.type").unwrap();
-        let ct_value = CString::new(ct.as_bytes()).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let ct_value = CString::new(ct.as_bytes())
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         unsafe {
             let path_c = CString::new(path.as_os_str().to_os_string().into_vec())
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -212,7 +214,8 @@ fn set_xattr_linux(path: &Path, metadata: &FileMetadata) -> io::Result<()> {
     // Set user.wget.last_modified if available
     if let Some(ref lm) = metadata.last_modified {
         let lm_key = CString::new("user.wget.last_modified").unwrap();
-        let lm_value = CString::new(lm.as_bytes()).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let lm_value = CString::new(lm.as_bytes())
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         unsafe {
             let path_c = CString::new(path.as_os_str().to_os_string().into_vec())
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -232,7 +235,8 @@ fn set_xattr_linux(path: &Path, metadata: &FileMetadata) -> io::Result<()> {
     // Set user.wget.etag if available
     if let Some(ref etag) = metadata.etag {
         let etag_key = CString::new("user.wget.etag").unwrap();
-        let etag_value = CString::new(etag.as_bytes()).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let etag_value = CString::new(etag.as_bytes())
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         unsafe {
             let path_c = CString::new(path.as_os_str().to_os_string().into_vec())
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -289,19 +293,18 @@ pub fn get_xattr(path: &Path, name: &str) -> io::Result<Option<String>> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStringExt;
 
-    let key = CString::new(format!("user.{}", name))
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("xattr name contains NUL byte: {}", e)))?;
+    let key = CString::new(format!("user.{}", name)).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("xattr name contains NUL byte: {}", e),
+        )
+    })?;
     let path_c = CString::new(path.as_os_str().to_os_string().into_vec())
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
     unsafe {
         // First get the size
-        let size = libc::getxattr(
-            path_c.as_ptr(),
-            key.as_ptr(),
-            std::ptr::null_mut(),
-            0,
-        );
+        let size = libc::getxattr(path_c.as_ptr(), key.as_ptr(), std::ptr::null_mut(), 0);
         if size < 0 {
             return Err(io::Error::last_os_error());
         }

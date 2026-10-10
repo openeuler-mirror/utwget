@@ -32,7 +32,14 @@ pub(crate) struct ProxyInfo {
 /// - `host:port`
 /// - `user:pass@host:port`
 /// - `host`
-fn parse_proxy_url(proxy: &str) -> (String, u16, Option<zeroize::Zeroizing<String>>, Option<zeroize::Zeroizing<String>>) {
+fn parse_proxy_url(
+    proxy: &str,
+) -> (
+    String,
+    u16,
+    Option<zeroize::Zeroizing<String>>,
+    Option<zeroize::Zeroizing<String>>,
+) {
     // Remove scheme prefix if present
     let addr = proxy
         .strip_prefix("http://")
@@ -54,7 +61,11 @@ fn parse_proxy_url(proxy: &str) -> (String, u16, Option<zeroize::Zeroizing<Strin
                 rest,
             )
         } else {
-            (Some(zeroize::Zeroizing::new(userinfo.to_string())), None, rest)
+            (
+                Some(zeroize::Zeroizing::new(userinfo.to_string())),
+                None,
+                rest,
+            )
         }
     } else {
         (None, None, addr)
@@ -74,7 +85,11 @@ fn parse_proxy_url(proxy: &str) -> (String, u16, Option<zeroize::Zeroizing<Strin
         let after = &rest[close + 1..];
         let port = match after.strip_prefix(':') {
             Some(port_str) => port_str.parse::<u16>().unwrap_or_else(|_| {
-                log::warn!("proxy URL has invalid port '{}', using default {}", port_str, default_port);
+                log::warn!(
+                    "proxy URL has invalid port '{}', using default {}",
+                    port_str,
+                    default_port
+                );
                 default_port
             }),
             None => default_port,
@@ -88,11 +103,19 @@ fn parse_proxy_url(proxy: &str) -> (String, u16, Option<zeroize::Zeroizing<Strin
     if let Some((host, port_str)) = host_port.rsplit_once(':') {
         if host.is_empty() {
             // ":8080" 之类畸形输入：保持旧行为，警告后用默认端口。
-            log::warn!("proxy URL has invalid host '{}', using default port {}", host_port, default_port);
+            log::warn!(
+                "proxy URL has invalid host '{}', using default port {}",
+                host_port,
+                default_port
+            );
             return (host_port.to_string(), default_port, user, password);
         }
         let port = port_str.parse::<u16>().unwrap_or_else(|_| {
-            log::warn!("proxy URL has invalid port '{}', using default {}", port_str, default_port);
+            log::warn!(
+                "proxy URL has invalid port '{}', using default {}",
+                port_str,
+                default_port
+            );
             default_port
         });
         (host.to_string(), port, user, password)
@@ -108,17 +131,32 @@ pub(crate) fn resolve_proxy(url: &ParsedUrl, config: &Config) -> ProxyInfo {
         Scheme::Http => {
             let proxy_str = config.proxy.http_proxy.as_deref().unwrap_or("");
             let (host, port, user, password) = parse_proxy_url(proxy_str);
-            ProxyInfo { host, port, user, password }
+            ProxyInfo {
+                host,
+                port,
+                user,
+                password,
+            }
         }
         Scheme::Https => {
             let proxy_str = config.proxy.https_proxy.as_deref().unwrap_or("");
             let (host, port, user, password) = parse_proxy_url(proxy_str);
-            ProxyInfo { host, port, user, password }
+            ProxyInfo {
+                host,
+                port,
+                user,
+                password,
+            }
         }
         Scheme::Ftp | Scheme::Ftps => {
             let proxy_str = config.proxy.ftp_proxy.as_deref().unwrap_or("");
             let (host, port, user, password) = parse_proxy_url(proxy_str);
-            ProxyInfo { host, port, user, password }
+            ProxyInfo {
+                host,
+                port,
+                user,
+                password,
+            }
         }
     }
 }
@@ -177,7 +215,6 @@ pub(crate) fn is_url_proxied(url: &ParsedUrl, config: &Config) -> bool {
     !no_proxy_matches(&url.host, &config.proxy.no_proxy)
 }
 
-
 /// Build a proxy request by rewriting the request line to use an absolute URL.
 /// Optionally adds Proxy-Authorization header if proxy credentials are provided.
 pub(crate) fn build_proxy_request(
@@ -197,7 +234,7 @@ pub(crate) fn build_proxy_request(
         target_host.to_string()
     };
     proxy_req.path = format!("http://{}:{}{}", host_for_uri, target_port, request.path);
-    
+
     // Add Proxy-Authorization header if credentials are provided.
     // 协议审查 X2：仅有用户名、无密码时也要发 Basic（密码按空处理）——
     // 此前直接不发 Proxy-Authorization，代理认证静默失效；wget 在此
@@ -210,10 +247,9 @@ pub(crate) fn build_proxy_request(
             format!("Basic {}", encoded),
         ));
     }
-    
+
     proxy_req
 }
-
 
 #[cfg(test)]
 mod proxy_uri_tests {
@@ -223,14 +259,25 @@ mod proxy_uri_tests {
     #[test]
     fn ipv6_target_gets_brackets_in_proxy_uri() {
         use ut_core::config::Config;
-        use ut_core::url::ParsedUrl;
         use ut_core::types::HttpMethod;
+        use ut_core::url::ParsedUrl;
         use ut_http::request::build_request;
 
         let url = ParsedUrl::parse("http://[::1]:8080/x").unwrap();
         let config = Config::default();
         let req = build_request(
-            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None, None, false,
+            &url,
+            &config,
+            &[],
+            Some(HttpMethod::Get),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
         );
         let proxy_req = build_proxy_request(&req, &url.host, url.port, None, None);
         assert!(
@@ -243,17 +290,27 @@ mod proxy_uri_tests {
     #[test]
     fn ipv4_target_unchanged() {
         use ut_core::config::Config;
-        use ut_core::url::ParsedUrl;
         use ut_core::types::HttpMethod;
+        use ut_core::url::ParsedUrl;
         use ut_http::request::build_request;
 
         let url = ParsedUrl::parse("http://127.0.0.1:8080/x").unwrap();
         let config = Config::default();
         let req = build_request(
-            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None, None, false,
+            &url,
+            &config,
+            &[],
+            Some(HttpMethod::Get),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
         );
         let proxy_req = build_proxy_request(&req, &url.host, url.port, None, None);
         assert_eq!(proxy_req.path, "http://127.0.0.1:8080/x");
     }
 }
-

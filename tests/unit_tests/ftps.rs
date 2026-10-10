@@ -43,8 +43,10 @@ fn parses_multi_line_response() {
 fn returns_none_for_incomplete_multi_line() {
     // No final "220 " line present → must return None (was the bug causing hang)
     let data = b"220-Welcome\r\n220-Still going\r\n";
-    assert!(parse_complete_response(data).is_none(),
-        "incomplete multi-line response must not parse (regression check for hang bug)");
+    assert!(
+        parse_complete_response(data).is_none(),
+        "incomplete multi-line response must not parse (regression check for hang bug)"
+    );
 }
 
 #[test]
@@ -57,10 +59,11 @@ fn returns_none_for_truncated_first_line() {
 #[test]
 fn parses_multi_line_with_blank_intermediate_line() {
     let data = b"220-First\r\n220-\r\n220 Final\r\n";
-    let (resp, consumed) = parse_complete_response(data).expect("blank intermediate line should parse");
+    let (resp, consumed) =
+        parse_complete_response(data).expect("blank intermediate line should parse");
     assert_eq!(resp.code, 220);
     assert_eq!(resp.lines.len(), 3);
-    assert_eq!(resp.lines[1], "220-");  // intermediate line kept as-is (blank content after dash)
+    assert_eq!(resp.lines[1], "220-"); // intermediate line kept as-is (blank content after dash)
     assert_eq!(consumed, data.len());
 }
 

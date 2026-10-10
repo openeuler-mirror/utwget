@@ -253,7 +253,9 @@ pub enum TlsError {
 
     /// Client certificate file permissions are too permissive.
     /// Soft warning: we still load it but the user should fix the perms.
-    #[error("client certificate file permissions too open: {0} (recommended mode 0644 or stricter)")]
+    #[error(
+        "client certificate file permissions too open: {0} (recommended mode 0644 or stricter)"
+    )]
     InsecureCertFile(PathBuf),
 
     /// Unsupported TLS protocol version.
@@ -366,11 +368,10 @@ impl WgetError {
                 | WgetError::FtpTransient(_)
                 | WgetError::Http { status: 500..=599, .. }
                 | WgetError::BodyTruncated { .. }
-                | WgetError::StaleConnection
-                // NOT TooManyRedirects: the redirect limit is terminal
-                // (wget retr.c maps it to WRONGCODE, exit 8, no retry).
-                // Re-walking the whole chain from hop 1 per --tries with
-                // backoff would just hammer the same redirect loop.
+                | WgetError::StaleConnection // NOT TooManyRedirects: the redirect limit is terminal
+                                             // (wget retr.c maps it to WRONGCODE, exit 8, no retry).
+                                             // Re-walking the whole chain from hop 1 per --tries with
+                                             // backoff would just hammer the same redirect loop.
         )
     }
 }
@@ -385,8 +386,10 @@ mod retryable_gate_tests {
     /// 默认配置下被 --tries × --waitretry 退避锤击数分钟。
     #[test]
     fn socket_error_is_not_unconditionally_retryable() {
-        let refused =
-            WgetError::SocketError(std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "refused"));
+        let refused = WgetError::SocketError(std::io::Error::new(
+            std::io::ErrorKind::ConnectionRefused,
+            "refused",
+        ));
         assert!(
             !refused.is_retryable(),
             "SocketError must be gated by config (--retry-connrefused), not unconditionally retryable"

@@ -29,9 +29,9 @@
 //! ```
 
 use std::io::{self, Read, Write};
+use std::net::TcpStream;
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
-use std::net::TcpStream;
 use std::time::Duration;
 
 /// Trait for network transport implementations.
@@ -45,7 +45,6 @@ use std::time::Duration;
 /// split `dyn Transport` into two incompatible object types
 /// (`Error = io::Error` vs `Error = TlsError`) — 审查架构4.
 pub trait Transport: Send {
-
     /// Reads data from the transport.
     ///
     /// # Arguments
@@ -133,6 +132,10 @@ pub trait Transport: Send {
     /// 类型反射，trait 对象的抽象意义得以保留：mock、缓冲型或经代理
     /// 包装的 Transport 返回 `None`，升级调用方报明确错误；只有真正
     /// 持有 `TcpStream` 的实现覆写此方法。
+    // &mut 是升级语义所需（FTPS/CONNECT 隧道中取出底层流后连接
+    // 不可再用）；wrong_self_convention 的 into_* = self-by-value
+    // 惯例在此不适用。
+    #[allow(clippy::wrong_self_convention)]
     fn into_tcp_stream(&mut self) -> Option<TcpStream> {
         None
     }
@@ -152,13 +155,22 @@ pub struct Interest {
 
 impl Interest {
     /// Interest in readable operations only.
-    pub const READABLE: Interest = Interest { readable: true, writable: false };
+    pub const READABLE: Interest = Interest {
+        readable: true,
+        writable: false,
+    };
 
     /// Interest in writable operations only.
-    pub const WRITABLE: Interest = Interest { readable: false, writable: true };
+    pub const WRITABLE: Interest = Interest {
+        readable: false,
+        writable: true,
+    };
 
     /// Interest in both readable and writable operations.
-    pub const BOTH: Interest = Interest { readable: true, writable: true };
+    pub const BOTH: Interest = Interest {
+        readable: true,
+        writable: true,
+    };
 }
 
 /// TCP transport implementation.
@@ -200,14 +212,20 @@ impl TcpTransport {
     /// let transport = TcpTransport::new(stream);
     /// ```
     pub fn new(stream: TcpStream) -> Self {
-        Self { stream: Some(stream), prefix: Vec::new() }
+        Self {
+            stream: Some(stream),
+            prefix: Vec::new(),
+        }
     }
 
     /// Prepend leftover bytes that were read from the socket before this
     /// transport was created (e.g. data beyond a CONNECT response header).
     /// These bytes are drained first on every `read` call.
     pub fn with_prefix(stream: TcpStream, prefix: Vec<u8>) -> Self {
-        Self { stream: Some(stream), prefix }
+        Self {
+            stream: Some(stream),
+            prefix,
+        }
     }
 
     /// Takes the underlying `TcpStream` out of the transport.
@@ -379,9 +397,9 @@ impl Transport for TcpTransport {
     /// fd 的 MSG_DONTWAIT 探测无副作用。
     fn is_alive(&self) -> bool {
         use std::os::unix::io::AsRawFd;
-        self.stream
-            .as_ref()
-            .map_or(false, |s| crate::transport::probe_socket_alive(s.as_raw_fd()))
+        self.stream.as_ref().map_or(false, |s| {
+            crate::transport::probe_socket_alive(s.as_raw_fd())
+        })
     }
 
     fn probe_over_send(&self) -> Option<crate::transport::OverSendProbe> {
@@ -391,6 +409,10 @@ impl Transport for TcpTransport {
             .map(|s| crate::transport::probe_socket_over_send(s.as_raw_fd()))
     }
 
+    // &mut 是升级语义所需（FTPS/CONNECT 隧道中取出底层流后连接
+    // 不可再用）；wrong_self_convention 的 into_* = self-by-value
+    // 惯例在此不适用。
+    #[allow(clippy::wrong_self_convention)]
     fn into_tcp_stream(&mut self) -> Option<TcpStream> {
         self.take_stream().ok()
     }
@@ -523,9 +545,9 @@ pub(crate) fn poll_fd(fd: i32, interest: Interest, timeout: Duration) -> io::Res
             }
             0 => return Ok(false),
             _ => {
-                return Ok(
-                    (pfd.revents & (libc::POLLIN | libc::POLLOUT | libc::POLLHUP | libc::POLLERR)) != 0,
-                );
+                return Ok((pfd.revents
+                    & (libc::POLLIN | libc::POLLOUT | libc::POLLHUP | libc::POLLERR))
+                    != 0);
             }
         }
     }

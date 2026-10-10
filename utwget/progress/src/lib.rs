@@ -6,9 +6,9 @@ pub mod verbose;
 
 pub use ut_core::ProgressStyle;
 
-pub use verbose::VerboseProgress;
 pub use dot::DotProgress;
 pub use silent::SilentProgress;
+pub use verbose::VerboseProgress;
 
 // 审查 §3.3（依赖倒置修复）：ProgressDisplay trait / FinishStatus /
 // format_size 的所有权已迁至引擎（ut-retriever::progress_port）——
@@ -33,7 +33,13 @@ pub fn format_speed(bytes_per_sec: f64) -> String {
         speed = 99.99;
     }
 
-    let precision = if speed >= 99.95 { 0 } else if speed >= 9.995 { 1 } else { 2 };
+    let precision = if speed >= 99.95 {
+        0
+    } else if speed >= 9.995 {
+        1
+    } else {
+        2
+    };
     format!("{:4.*}{}", precision, speed, UNITS[unit_idx])
 }
 
@@ -58,7 +64,13 @@ pub fn format_speed_with_prefix(bytes_per_sec: f64) -> String {
         speed = 99.99;
     }
 
-    let precision = if speed >= 99.95 { 0 } else if speed >= 9.995 { 1 } else { 2 };
+    let precision = if speed >= 99.95 {
+        0
+    } else if speed >= 9.995 {
+        1
+    } else {
+        2
+    };
     format!("  {:4.*}{}", precision, speed, UNITS[unit_idx])
 }
 
@@ -88,7 +100,12 @@ pub fn format_eta(secs: u64) -> String {
 pub fn format_duration(duration: Duration) -> String {
     let secs = duration.as_secs();
     if secs >= 3600 {
-        format!("{}h{:02}m{:02}s", secs / 3600, (secs % 3600) / 60, secs % 60)
+        format!(
+            "{}h{:02}m{:02}s",
+            secs / 3600,
+            (secs % 3600) / 60,
+            secs % 60
+        )
     } else if secs >= 60 {
         format!("{}m{:02}s", secs / 60, secs % 60)
     } else {
@@ -96,7 +113,10 @@ pub fn format_duration(duration: Duration) -> String {
     }
 }
 
-pub fn create_progress_display(style: ProgressStyle, force_noscroll: bool) -> Box<dyn ProgressDisplay> {
+pub fn create_progress_display(
+    style: ProgressStyle,
+    force_noscroll: bool,
+) -> Box<dyn ProgressDisplay> {
     create_progress_display_with_bps(style, force_noscroll, false)
 }
 
@@ -110,17 +130,18 @@ pub fn create_progress_display_with_bps(
     report_bps: bool,
 ) -> Box<dyn ProgressDisplay> {
     match style {
-        ProgressStyle::Bar => Box::new(
-            bar::BarProgress::new(force_noscroll).with_report_speed_bits(report_bps),
-        ),
-        ProgressStyle::Dot { bytes_per_dot, dots_per_line, spacing } => {
-            Box::new(dot::DotProgress::new(bytes_per_dot, dots_per_line, spacing))
+        ProgressStyle::Bar => {
+            Box::new(bar::BarProgress::new(force_noscroll).with_report_speed_bits(report_bps))
         }
+        ProgressStyle::Dot {
+            bytes_per_dot,
+            dots_per_line,
+            spacing,
+        } => Box::new(dot::DotProgress::new(bytes_per_dot, dots_per_line, spacing)),
         ProgressStyle::Verbose => Box::new(verbose::VerboseProgress::new()),
         ProgressStyle::Silent => Box::new(silent::SilentProgress),
     }
 }
-
 
 /// Format a speed in BITS per second (--report-speed=bits, GNU wget):
 /// the byte rate is multiplied by 8 and rendered with bit units
@@ -140,6 +161,12 @@ pub fn format_speed_bits(bytes_per_sec: f64) -> String {
     if unit_idx == UNITS.len() - 1 && speed > 99.99 {
         speed = 99.99;
     }
-    let precision = if speed >= 99.95 { 0 } else if speed >= 9.995 { 1 } else { 2 };
+    let precision = if speed >= 99.95 {
+        0
+    } else if speed >= 9.995 {
+        1
+    } else {
+        2
+    };
     format!("{:4.*}{}", precision, speed, UNITS[unit_idx])
 }

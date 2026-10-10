@@ -19,7 +19,10 @@ fn test_parse_empty() {
     parser.load("example.com", "");
 
     // Empty robots.txt should allow everything
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/any/path"), Some(true));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/any/path"),
+        Some(true)
+    );
 }
 
 #[test]
@@ -28,7 +31,10 @@ fn test_parse_allow_all() {
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
 
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/path"), Some(true));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/path"),
+        Some(true)
+    );
 }
 
 #[test]
@@ -37,7 +43,10 @@ fn test_parse_disallow_all() {
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
 
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/path"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/path"),
+        Some(false)
+    );
 }
 
 #[test]
@@ -51,11 +60,20 @@ Disallow: /private/
     parser.load("example.com", content);
 
     // Public paths should be allowed
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/public/file"), Some(true));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/public/file"),
+        Some(true)
+    );
 
     // Disallowed paths should be blocked
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/admin/secret"), Some(false));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/private/data"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/admin/secret"),
+        Some(false)
+    );
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/private/data"),
+        Some(false)
+    );
 }
 
 // ============================================================================
@@ -71,7 +89,10 @@ Disallow: /global/
     let mut parser = RobotParser::new("mybot");
     parser.load("example.com", content);
 
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/global/file"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/global/file"),
+        Some(false)
+    );
 }
 
 #[test]
@@ -87,9 +108,15 @@ Disallow: /admin/
     parser.load("example.com", content);
 
     // googlebot-specific rule should apply
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/search/"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/search/"),
+        Some(false)
+    );
     // Admin is not in googlebot's rules, so allowed
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/admin/"), Some(true));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/admin/"),
+        Some(true)
+    );
 }
 
 #[test]
@@ -101,7 +128,10 @@ Disallow: /search/
     let mut parser = RobotParser::new("googlebot");
     parser.load("example.com", content);
 
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/search/"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/search/"),
+        Some(false)
+    );
 }
 
 #[test]
@@ -115,7 +145,10 @@ Disallow: /
 
     // Rules for googlebot should not apply to mybot
     // Since there's no matching user-agent, everything is allowed
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/path"), Some(true));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/path"),
+        Some(true)
+    );
 }
 
 // ============================================================================
@@ -135,8 +168,14 @@ Allow: /tmp/public/
     // 架构 B1：wget 首匹配语义（res.c:461-476）——文件顺序第一条
     // 匹配的规则生效。/tmp/secret 与 /tmp/public/file 的第一条匹配
     // 都是 Disallow: /tmp/ → 两者皆禁。
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/tmp/secret"), Some(false));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/tmp/public/file"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/tmp/secret"),
+        Some(false)
+    );
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/tmp/public/file"),
+        Some(false)
+    );
 }
 
 #[test]
@@ -151,8 +190,14 @@ Allow: /public/
 
     // 架构 B1：首匹配——Disallow: / 在 Allow: /public/ 之前，
     // /public/file 的第一条匹配是 Disallow: / → 禁。
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/private/file"), Some(false));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/public/file"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/private/file"),
+        Some(false)
+    );
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/public/file"),
+        Some(false)
+    );
 }
 
 // ============================================================================
@@ -169,9 +214,15 @@ Disallow: /admin
     parser.load("example.com", content);
 
     // Exact match
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/admin"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/admin"),
+        Some(false)
+    );
     // Prefix match (path starts with /admin)
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/admin/page"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/admin/page"),
+        Some(false)
+    );
 }
 
 #[test]
@@ -184,10 +235,19 @@ Disallow: /admin/
     parser.load("example.com", content);
 
     // /admin without trailing slash is allowed
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/admin"), Some(true));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/admin"),
+        Some(true)
+    );
     // /admin/ and subpaths are disallowed
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/admin/"), Some(false));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/admin/page"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/admin/"),
+        Some(false)
+    );
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/admin/page"),
+        Some(false)
+    );
 }
 
 #[test]
@@ -200,7 +260,10 @@ Disallow: /search
     parser.load("example.com", content);
 
     // Query string should not affect matching
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/search?q=test"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/search?q=test"),
+        Some(false)
+    );
 }
 
 #[test]
@@ -215,7 +278,10 @@ Disallow: *
     // 架构 B4：wget 不支持 '*' 通配符——"Disallow: *" 是字面量路径
     // "*"，对实际 URL 永不匹配（res.c）。此前按 Google 语义视为
     // 匹配一切，与 wget 相反。
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/any/path"), Some(true));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/any/path"),
+        Some(true)
+    );
 }
 
 // ============================================================================
@@ -319,11 +385,23 @@ fn test_multiple_hosts() {
     parser.load("host1.com", content1);
     parser.load("host2.com", content2);
 
-    assert_eq!(parser.is_allowed("host1.com", "http://host1.com/private/file"), Some(false));
-    assert_eq!(parser.is_allowed("host1.com", "http://host1.com/secret/file"), Some(true));
+    assert_eq!(
+        parser.is_allowed("host1.com", "http://host1.com/private/file"),
+        Some(false)
+    );
+    assert_eq!(
+        parser.is_allowed("host1.com", "http://host1.com/secret/file"),
+        Some(true)
+    );
 
-    assert_eq!(parser.is_allowed("host2.com", "http://host2.com/secret/file"), Some(false));
-    assert_eq!(parser.is_allowed("host2.com", "http://host2.com/private/file"), Some(true));
+    assert_eq!(
+        parser.is_allowed("host2.com", "http://host2.com/secret/file"),
+        Some(false)
+    );
+    assert_eq!(
+        parser.is_allowed("host2.com", "http://host2.com/private/file"),
+        Some(true)
+    );
 }
 
 #[test]
@@ -332,8 +410,14 @@ fn test_host_case_insensitive() {
     let mut parser = RobotParser::new("wget");
     parser.load("Example.COM", content);
 
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/private/file"), Some(false));
-    assert_eq!(parser.is_allowed("EXAMPLE.COM", "http://example.com/private/file"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/private/file"),
+        Some(false)
+    );
+    assert_eq!(
+        parser.is_allowed("EXAMPLE.COM", "http://example.com/private/file"),
+        Some(false)
+    );
 }
 
 // ============================================================================
@@ -351,7 +435,10 @@ Disallow: /admin/
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
 
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/admin/file"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/admin/file"),
+        Some(false)
+    );
 }
 
 // ============================================================================
@@ -362,7 +449,10 @@ Disallow: /admin/
 fn test_unknown_host() {
     let parser = RobotParser::new("wget");
     // Unknown host should return None
-    assert_eq!(parser.is_allowed("unknown.com", "http://unknown.com/path"), None);
+    assert_eq!(
+        parser.is_allowed("unknown.com", "http://unknown.com/path"),
+        None
+    );
 }
 
 #[test]
@@ -375,7 +465,10 @@ Disallow:
     parser.load("example.com", content);
 
     // Empty disallow means allow everything
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/any/path"), Some(true));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/any/path"),
+        Some(true)
+    );
 }
 
 #[test]
@@ -402,13 +495,22 @@ Disallow: /admin/
     parser.load("example.com", content);
 
     // Initially using wget, should match wildcard
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/admin/"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/admin/"),
+        Some(false)
+    );
 
     // Change user agent
     parser.set_user_agent("googlebot");
     // Now should match googlebot rules
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/admin/"), Some(true));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/search/"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/admin/"),
+        Some(true)
+    );
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/search/"),
+        Some(false)
+    );
 }
 
 #[test]
@@ -424,11 +526,23 @@ Allow: /a/b/c/
 
     // 架构 B1：wget 首匹配（res.c:461-476），不是最长匹配——三条
     // 规则的第一条 Disallow: /a/ 对所有 /a/ 下路径都生效。
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/a/x"), Some(false));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/a/b/x"), Some(false));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/a/b/c/x"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/a/x"),
+        Some(false)
+    );
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/a/b/x"),
+        Some(false)
+    );
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/a/b/c/x"),
+        Some(false)
+    );
     // /a/ 之外不受影响
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/b/x"), Some(true));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/b/x"),
+        Some(true)
+    );
 }
 
 #[test]
@@ -441,9 +555,11 @@ Disallow: /admin/
     parser.load("example.com", content);
 
     // Fragment should not affect path matching
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/admin/page#section"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/admin/page#section"),
+        Some(false)
+    );
 }
-
 
 // B2：UA 组匹配对齐 res.c:109-124——"wget" 组恒生效（此前按完整 UA
 // 等值比较而失效，导致按 wget 编写的 robots 被无视而过度抓取）
@@ -490,7 +606,6 @@ Disallow: /google-only/
     );
 }
 
-
 // B3：纯字节前缀（res.c matches()）——Disallow: /docu 挡 /document
 #[test]
 fn test_prefix_is_pure_byte_prefix() {
@@ -500,8 +615,14 @@ Disallow: /docu
 "#;
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/document"), Some(false));
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/docu?x=1"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/document"),
+        Some(false)
+    );
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/docu?x=1"),
+        Some(false)
+    );
 }
 
 // B5：%2F 不解码（res.c DECODE_MAYBE）——Disallow: /a%2Fb 不作为
@@ -515,7 +636,13 @@ Disallow: /a%2Fb
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
     // /a/b 与字面量 /a%2Fb 前缀不同 → 放行
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/a/b/c"), Some(true));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/a/b/c"),
+        Some(true)
+    );
     // 路径中字面出现 %2F 的 URL 匹配
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/a%2Fb/c"), Some(false));
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/a%2Fb/c"),
+        Some(false)
+    );
 }

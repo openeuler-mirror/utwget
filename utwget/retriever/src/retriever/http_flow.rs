@@ -7,30 +7,33 @@
 //! accessible without widening visibility. 上游：wire.rs（请求发送）、
 //! fs_sink.rs（落盘）、ui.rs（日志/输出）、body.rs（InFlightResponse）。
 
+use super::basic_auth_host_key;
+use super::body::InFlightResponse;
+use super::connect::BodySource;
+use super::Retriever;
+use crate::dns::is_private_ip;
+use crate::protocol::apply_rate_limit;
+use crate::response::{read_response_head, stream_response_body, IO_BUFFER_SIZE};
+use crate::types::{
+    content_type_is_css, content_type_is_html, determine_document_flags, parse_http_date,
+    BodyResult, DocumentFlags, ProtocolState, RequestOptions, ResponseMeta, RetrieveError,
+    RetrieveOutcome,
+};
+use crate::utils::resolve_proxy;
 use crate::FinishStatus;
-use std::str::FromStr;
 use log::{debug, info, warn};
-use std::io::{self, Read, Write};
 use std::fs;
-use std::path::{Path};
+use std::io::{self, Read, Write};
+use std::path::Path;
+use std::str::FromStr;
 use std::time::Instant;
-use ut_core::WgetError;
+use ut_core::url::ParsedUrl;
 #[cfg(feature = "hsts")]
 use ut_core::Scheme;
-use ut_core::url::ParsedUrl;
+use ut_core::WgetError;
 use ut_http::auth::{AuthChallenge, AuthScheme};
 use ut_http::request::{build_request, HttpRequest};
 use ut_http::response::{HeaderMap, HttpResponse};
-use crate::types::{content_type_is_css, content_type_is_html, BodyResult, DocumentFlags, ProtocolState, RequestOptions, ResponseMeta, RetrieveError, RetrieveOutcome, determine_document_flags, parse_http_date};
-use crate::utils::{resolve_proxy};
-use crate::protocol::apply_rate_limit;
-use crate::dns::is_private_ip;
-use crate::response::{IO_BUFFER_SIZE, stream_response_body, read_response_head};
-use super::body::InFlightResponse;
-use super::connect::{BodySource};
-use super::Retriever;
-use super::basic_auth_host_key;
-
 
 impl Retriever {
     /// Retrieve a URL that has already been parsed, with an optional referer.
@@ -95,7 +98,12 @@ impl Retriever {
         target.push_str(&url.full_path());
 
         let mut req = HttpRequest::new(ut_core::types::HttpMethod::Get, target);
-        let user_agent = self.config.http.user_agent.as_deref().unwrap_or(ut_core::config::DEFAULT_USER_AGENT);
+        let user_agent = self
+            .config
+            .http
+            .user_agent
+            .as_deref()
+            .unwrap_or(ut_core::config::DEFAULT_USER_AGENT);
         req.header("User-Agent", user_agent);
         req.header("Accept", "*/*");
         req.header("Connection", "close");
@@ -171,7 +179,11 @@ impl Retriever {
             link_headers: Vec::new(),
             digest_headers: Vec::new(),
             elapsed: start.elapsed(),
-            local_file: if self.config.delete_after { None } else { Some(output_path.to_path_buf()) },
+            local_file: if self.config.delete_after {
+                None
+            } else {
+                Some(output_path.to_path_buf())
+            },
             content_type: response.headers.content_type().map(|s| s.to_string()),
             body_mem: None,
         };
@@ -300,7 +312,14 @@ impl Retriever {
 
         // Authentication retry loop (up to 3 rounds for NTLM's extra
         // round trip) — see handle_auth_retry.
-        let response = self.handle_auth_retry(url, opts, state, response, cookie_str.as_deref(), creds.as_ref())?;
+        let response = self.handle_auth_retry(
+            url,
+            opts,
+            state,
+            response,
+            cookie_str.as_deref(),
+            creds.as_ref(),
+        )?;
 
         let ct = response.headers.content_type().map(|s| s.to_string());
         let resp_meta = self.http_response_to_meta(&response, ct.as_deref());
@@ -341,9 +360,9 @@ impl Retriever {
                         );
                         self.discard_pending_body(&response, 64 * 1024);
                         // 架构 #11：-N 跳过用 wget 专属文案（含本地路径）
-                        self.progress.finish(FinishStatus::NotModified(
-                            Some(crate::progress_port::timestamp_skip_line(output_path)),
-                        ));
+                        self.progress.finish(FinishStatus::NotModified(Some(
+                            crate::progress_port::timestamp_skip_line(output_path),
+                        )));
                         return Ok(RetrieveOutcome::NotModified);
                     }
                 }
@@ -353,14 +372,10 @@ impl Retriever {
         // For 4xx errors (except 416 Range Not Satisfiable), never save the body
         // to match wget behavior: error responses are not written to disk.
         // --content-on-error overrides this and keeps the error body.
-        if response.is_client_error()
-            && response.status_code != 416
-            && !opts.content_on_error
-        {
+        if response.is_client_error() && response.status_code != 416 && !opts.content_on_error {
             self.progress.finish(FinishStatus::Error(format!(
                 "错误 {}：{}。",
-                response.status_code,
-                response.reason
+                response.status_code, response.reason
             )));
             return Err(RetrieveError::Response(WgetError::Http {
                 status: response.status_code,
@@ -383,7 +398,6 @@ impl Retriever {
         // Content-Disposition 文件名、目录创建（--no/--force-directories）
         // 与 --unlink：见 resolve_output_location（架构 M3）。
         let output_path = self.resolve_output_location(&response, output_path)?;
-
 
         // Handle --start-pos: use configured start position or computed resume position
         let mut effective_resume_pos = self.config.start_position.unwrap_or(state.resume_position);
@@ -420,7 +434,9 @@ impl Retriever {
         //   版本）会重启下载而非判定完整。
         else if effective_resume_pos > 0 && response.status_code == 200 {
             let remote_len = response.content_length();
-            let complete = remote_len.map(|len| effective_resume_pos >= len).unwrap_or(false);
+            let complete = remote_len
+                .map(|len| effective_resume_pos >= len)
+                .unwrap_or(false);
             if !complete {
                 warn!(
                     "server ignored Range request, restarting download of {} from scratch",
@@ -435,7 +451,11 @@ impl Retriever {
                     link_headers: Vec::new(),
                     digest_headers: Vec::new(),
                     elapsed: start.elapsed(),
-                    local_file: if self.config.delete_after { None } else { Some(output_path.to_path_buf()) },
+                    local_file: if self.config.delete_after {
+                        None
+                    } else {
+                        Some(output_path.to_path_buf())
+                    },
                     content_type: resp_meta.content_type.clone(),
                     body_mem: None,
                 };
@@ -471,25 +491,36 @@ impl Retriever {
         let mut file: Box<dyn io::Write> = if write_to_stdout {
             Box::new(io::BufWriter::with_capacity(IO_BUFFER_SIZE, io::stdout()))
         } else {
-            Box::new(
-                io::BufWriter::with_capacity(
-                    IO_BUFFER_SIZE,
-                    crate::utils::open_output_file(&output_path, resume_for_open == 0, resume_for_open > 0)
-                        .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, &output_path)))?,
+            Box::new(io::BufWriter::with_capacity(
+                IO_BUFFER_SIZE,
+                crate::utils::open_output_file(
+                    &output_path,
+                    resume_for_open == 0,
+                    resume_for_open > 0,
                 )
-            )
+                .map_err(|e| {
+                    RetrieveError::Io(crate::utils::map_nofollow_error(e, &output_path))
+                })?,
+            ))
         };
 
         // Use Content-Length for progress, unless ignore_length is set
         let total_size = if self.config.ignore_length {
             None
         } else {
-            resp_meta.content_length.and_then(|cl| cl.checked_add(effective_resume_pos))
+            resp_meta
+                .content_length
+                .and_then(|cl| cl.checked_add(effective_resume_pos))
         };
 
         self.progress.reset();
         self.transfer_resume_for_bar = Some(effective_resume_pos);
-        self.progress.begin_with_output_path(&url.display(), &output_path.to_string_lossy(), total_size, Some(effective_resume_pos));
+        self.progress.begin_with_output_path(
+            &url.display(),
+            &output_path.to_string_lossy(),
+            total_size,
+            Some(effective_resume_pos),
+        );
 
         // --save-headers: prepend the raw response head to the OUTPUT file
         // ahead of the body (GNU wget http.c:1709-1712 writes `head` into
@@ -512,7 +543,15 @@ impl Retriever {
         // 之后不会残留半消费的 wire 状态。
         if let Some(mut inflight) = self.inflight.take() {
             let Some((leftover, mut source)) = inflight.body.take() else {
-                return self.finalize_success(url, &response, &resp_meta, &output_path, body_bytes_read, start.elapsed(), state);
+                return self.finalize_success(
+                    url,
+                    &response,
+                    &resp_meta,
+                    &output_path,
+                    body_bytes_read,
+                    start.elapsed(),
+                    state,
+                );
             };
             // HEAD responses have no body (RFC 7230 §3.3). Skip body
             // reading entirely to avoid hanging on a non-existent body
@@ -524,124 +563,124 @@ impl Retriever {
                 // Connection is reusable (no body to drain).
                 inflight.return_connection(&mut self.connection_pool);
             } else {
-            // Determine if the response body is compressed (Content-Encoding).
-            // If so, wrap the writer in a flate2 decompressor so that compressed
-            // bytes read from the transport are decompressed before hitting disk.
-            // This must happen AFTER de-chunking (handled inside stream_response_body),
-            // since Content-Encoding applies to the entity body, not the transfer.
-            // 决策三重门控见 should_decompress_gzip（架构 H-5）。
-            // 审查 §4.2-H2：sink 收敛为枚举持有（原 Box<dyn Write> 无法
-            // 回调 GzDecoder::finish——CRC/ISIZE 尾部校验只在 finish 时
-            // 发生，截断/损坏的 gzip 正文此前静默落盘被当成功下载）。
-            enum BodySink {
-                Plain(Box<dyn io::Write>),
+                // Determine if the response body is compressed (Content-Encoding).
+                // If so, wrap the writer in a flate2 decompressor so that compressed
+                // bytes read from the transport are decompressed before hitting disk.
+                // This must happen AFTER de-chunking (handled inside stream_response_body),
+                // since Content-Encoding applies to the entity body, not the transfer.
+                // 决策三重门控见 should_decompress_gzip（架构 H-5）。
+                // 审查 §4.2-H2：sink 收敛为枚举持有（原 Box<dyn Write> 无法
+                // 回调 GzDecoder::finish——CRC/ISIZE 尾部校验只在 finish 时
+                // 发生，截断/损坏的 gzip 正文此前静默落盘被当成功下载）。
+                enum BodySink {
+                    Plain(Box<dyn io::Write>),
+                    #[cfg(feature = "compression")]
+                    Gzip(flate2::write::GzDecoder<Box<dyn io::Write>>),
+                }
+                let encoding = response.headers.get("Content-Encoding");
+                // 审查 §4.3-M1：记录本次传输是否解压（重试续传的门控）。
                 #[cfg(feature = "compression")]
-                Gzip(flate2::write::GzDecoder<Box<dyn io::Write>>),
-            }
-            let encoding = response.headers.get("Content-Encoding");
-            // 审查 §4.3-M1：记录本次传输是否解压（重试续传的门控）。
-            #[cfg(feature = "compression")]
-            {
-                self.transfer_was_decompressed = matches!(encoding, Some(e)
+                {
+                    self.transfer_was_decompressed = matches!(encoding, Some(e)
                     if crate::utils::should_decompress_gzip(
                         Some(e),
                         self.config.compression,
                         &url.file,
                     ));
-            }
-            #[cfg(not(feature = "compression"))]
-            {
-                self.transfer_was_decompressed = false;
-            }
-            let mut sink = match encoding {
-                #[cfg(feature = "compression")]
-                Some(e) if crate::utils::should_decompress_gzip(
-                    Some(e),
-                    self.config.compression,
-                    &url.file,
-                ) => {
-                    debug!("decompressing gzip response body");
-                    BodySink::Gzip(flate2::write::GzDecoder::new(file))
                 }
-                _ => BodySink::Plain(file),
-            };
-            let writer: &mut dyn io::Write = match &mut sink {
-                BodySink::Plain(f) => f,
-                #[cfg(feature = "compression")]
-                BodySink::Gzip(d) => d,
-            };
+                #[cfg(not(feature = "compression"))]
+                {
+                    self.transfer_was_decompressed = false;
+                }
+                let mut sink = match encoding {
+                    #[cfg(feature = "compression")]
+                    Some(e)
+                        if crate::utils::should_decompress_gzip(
+                            Some(e),
+                            self.config.compression,
+                            &url.file,
+                        ) =>
+                    {
+                        debug!("decompressing gzip response body");
+                        BodySink::Gzip(flate2::write::GzDecoder::new(file))
+                    }
+                    _ => BodySink::Plain(file),
+                };
+                let writer: &mut dyn io::Write = match &mut sink {
+                    BodySink::Plain(f) => f,
+                    #[cfg(feature = "compression")]
+                    BodySink::Gzip(d) => d,
+                };
 
-            // 限速（审查 §4.6-M15）：包在**读侧**（socket/source 外），
-            // 限制网络字节；写侧解压后限速的旧实现限制的是解压后
-            // 字节，gzip 时网络侧实际不限。
-            let mut chained = io::Cursor::new(leftover).chain(&mut source);
-            let mut rate_reader = crate::protocol::RateLimitedReader::new(
-                &mut chained,
-                self.config.limit_rate,
-            );
+                // 限速（审查 §4.6-M15）：包在**读侧**（socket/source 外），
+                // 限制网络字节；写侧解压后限速的旧实现限制的是解压后
+                // 字节，gzip 时网络侧实际不限。
+                let mut chained = io::Cursor::new(leftover).chain(&mut source);
+                let mut rate_reader =
+                    crate::protocol::RateLimitedReader::new(&mut chained, self.config.limit_rate);
 
-            let stream_result = stream_response_body(
-                &mut rate_reader,
-                writer,
-                &response,
-                &mut *self.progress,
-                state.resume_position,
-                self.config.ignore_length,
-            );
-            // Flush the (possibly decompressing) writer before dropping, so all
-            // pending decompressed bytes are written to the underlying file.
-            // A flush failure (e.g. disk full) means the file on disk is
-            // truncated. Propagate this as an error so the caller doesn't
-            // report a "successful" download with a truncated file.
-            if let Err(e) = writer.flush() {
-                log::warn!("flush error after body write: {}", e);
-                // 取走的 inflight 直接丢弃：连接不回池（状态不可信）。
-                return Err(RetrieveError::Io(e));
-            }
-            // 审查 §4.2-H2：gzip 终态校验——flate2 GzDecoder 的 CRC/ISIZE
-            // 尾部校验只在 finish() 时发生，drop 时忽略；不调用 finish
-            // 会让截断/损坏的 gzip 正文静默落盘被当成功下载。
-            #[cfg(feature = "compression")]
-            if let BodySink::Gzip(d) = sink {
-                if let Err(e) = d.finish() {
-                    log::warn!("gzip trailer validation failed: {}", e);
+                let stream_result = stream_response_body(
+                    &mut rate_reader,
+                    writer,
+                    &response,
+                    &mut *self.progress,
+                    state.resume_position,
+                    self.config.ignore_length,
+                );
+                // Flush the (possibly decompressing) writer before dropping, so all
+                // pending decompressed bytes are written to the underlying file.
+                // A flush failure (e.g. disk full) means the file on disk is
+                // truncated. Propagate this as an error so the caller doesn't
+                // report a "successful" download with a truncated file.
+                if let Err(e) = writer.flush() {
+                    log::warn!("flush error after body write: {}", e);
+                    // 取走的 inflight 直接丢弃：连接不回池（状态不可信）。
                     return Err(RetrieveError::Io(e));
                 }
-            }
-            // On success, try to return the connection to the pool for Keep-Alive.
-            // On error, drop the connection (do not reuse potentially-broken connections).
-            match stream_result {
-                Ok(result) => {
-                    body_bytes_read = result.bytes;
-                    // Only reuse the connection if the body was fully drained
-                    // (Content-Length complete or chunked terminator). EOF-delimited
-                    // or truncated bodies mean the server closed the connection;
-                    // attempting to reuse it would yield stale bytes or immediate EOF.
-                    if result.connection_reusable {
-                        // 审查 §4.2-H1/S4：CL 分支的超发探测移到这里——
-                        // socket 级 MSG_PEEK 非阻塞（旧实现是阻塞 read，
-                        // keep-alive 下载尾部挂起至 read-timeout）。
-                        let clean = if result.over_send_unverified {
-                            match source.probe_over_send() {
-                                Some(true) => true,
-                                Some(false) => false,
-                                None => true,
-                            }
-                        } else {
-                            true
-                        };
-                        if clean {
-                            inflight.return_connection(&mut self.connection_pool);
-                        }
+                // 审查 §4.2-H2：gzip 终态校验——flate2 GzDecoder 的 CRC/ISIZE
+                // 尾部校验只在 finish() 时发生，drop 时忽略；不调用 finish
+                // 会让截断/损坏的 gzip 正文静默落盘被当成功下载。
+                #[cfg(feature = "compression")]
+                if let BodySink::Gzip(d) = sink {
+                    if let Err(e) = d.finish() {
+                        log::warn!("gzip trailer validation failed: {}", e);
+                        return Err(RetrieveError::Io(e));
                     }
                 }
-                Err(err) => {
-                    // Body read failed: connection may be in an inconsistent state.
-                    // Discard it (do not return to pool — the taken inflight
-                    // simply drops) and propagate the error.
-                    return Err(err);
+                // On success, try to return the connection to the pool for Keep-Alive.
+                // On error, drop the connection (do not reuse potentially-broken connections).
+                match stream_result {
+                    Ok(result) => {
+                        body_bytes_read = result.bytes;
+                        // Only reuse the connection if the body was fully drained
+                        // (Content-Length complete or chunked terminator). EOF-delimited
+                        // or truncated bodies mean the server closed the connection;
+                        // attempting to reuse it would yield stale bytes or immediate EOF.
+                        if result.connection_reusable {
+                            // 审查 §4.2-H1/S4：CL 分支的超发探测移到这里——
+                            // socket 级 MSG_PEEK 非阻塞（旧实现是阻塞 read，
+                            // keep-alive 下载尾部挂起至 read-timeout）。
+                            let clean = if result.over_send_unverified {
+                                match source.probe_over_send() {
+                                    Some(true) => true,
+                                    Some(false) => false,
+                                    None => true,
+                                }
+                            } else {
+                                true
+                            };
+                            if clean {
+                                inflight.return_connection(&mut self.connection_pool);
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        // Body read failed: connection may be in an inconsistent state.
+                        // Discard it (do not return to pool — the taken inflight
+                        // simply drops) and propagate the error.
+                        return Err(err);
+                    }
                 }
-            }
             } // end else (non-HEAD)
         }
         // Note: file (wrapped in BufWriter, possibly in a decompressor) was
@@ -649,7 +688,15 @@ impl Retriever {
         // file is dropped at end of function with no data to write.
 
         let elapsed = start.elapsed();
-        self.finalize_success(url, &response, &resp_meta, &output_path, body_bytes_read, elapsed, state)
+        self.finalize_success(
+            url,
+            &response,
+            &resp_meta,
+            &output_path,
+            body_bytes_read,
+            elapsed,
+            state,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -696,7 +743,10 @@ impl Retriever {
             for challenge in &challenges {
                 // Log stale nonce — server says credentials are fine but nonce expired
                 if challenge.stale == Some(true) {
-                    debug!("nonce is stale for {}, retrying with new nonce", url.display());
+                    debug!(
+                        "nonce is stale for {}, retrying with new nonce",
+                        url.display()
+                    );
                 }
                 if let Some(c) = creds {
                     if let Ok(Some(auth_val)) = self.auth_dispatcher.authenticate(
@@ -721,9 +771,14 @@ impl Retriever {
                             opts.use_proxy,
                         );
                         response = {
-                            let (r, leftover, source, return_info) = self.do_http_request(&retry_req, url)?;
+                            let (r, leftover, source, return_info) =
+                                self.do_http_request(&retry_req, url)?;
                             self.inflight = Some(InFlightResponse::from_head(
-                                &r, leftover, source, return_info, opts.method,
+                                &r,
+                                leftover,
+                                source,
+                                return_info,
+                                opts.method,
                             ));
                             r
                         };
@@ -785,9 +840,10 @@ impl Retriever {
             // other custom methods (PUT, DELETE, etc.) are preserved.
             // 303 always downgrades to GET; 307/308 always preserve.
             let method_is_post = opts.method == ut_core::types::HttpMethod::Post;
-            if method_is_post && (response.status_code == 301
-                || response.status_code == 302
-                || response.status_code == 303)
+            if method_is_post
+                && (response.status_code == 301
+                    || response.status_code == 302
+                    || response.status_code == 303)
             {
                 debug!(
                     "{} redirect for POST: follow-up will use GET without body",
@@ -810,16 +866,23 @@ impl Retriever {
 
             // Security: block HTTPS -> HTTP downgrade when --https-only is set
             if self.config.http.https_only && !redirect_url.scheme.is_secure() {
-                warn!("blocking HTTPS->HTTP downgrade (https_only): {} -> {}",
-                    url.display(), redirect_url.display());
-                return Err(RetrieveError::Protocol(WgetError::Other(
-                    format!("HTTPS->HTTP redirect blocked (--https-only): {}", redirect_url.display())
-                )));
+                warn!(
+                    "blocking HTTPS->HTTP downgrade (https_only): {} -> {}",
+                    url.display(),
+                    redirect_url.display()
+                );
+                return Err(RetrieveError::Protocol(WgetError::Other(format!(
+                    "HTTPS->HTTP redirect blocked (--https-only): {}",
+                    redirect_url.display()
+                ))));
             }
 
             // Warn about cross-scheme or cross-host redirects for security awareness
             if url.scheme != redirect_url.scheme {
-                warn!("Cross-scheme redirect: {} -> {}", url.scheme, redirect_url.scheme);
+                warn!(
+                    "Cross-scheme redirect: {} -> {}",
+                    url.scheme, redirect_url.scheme
+                );
             }
             if url.host != redirect_url.host {
                 debug!("Cross-host redirect: {} -> {}", url.host, redirect_url.host);
@@ -840,10 +903,16 @@ impl Retriever {
                 if is_private_ip(ip) {
                     // 同时打 log 和 stderr，因为 warn! 在 -q 模式下被静音，
                     // 而 SSRF 是用户应该始终看到的安全信号。
-                    warn!("SSRF risk: redirect targets private/loopback IP {}: {}",
-                        ip, redirect_url.display());
-                    eprintln!("utwget: WARNING: redirect to private/loopback IP {} (potential SSRF): {}",
-                        ip, redirect_url.display());
+                    warn!(
+                        "SSRF risk: redirect targets private/loopback IP {}: {}",
+                        ip,
+                        redirect_url.display()
+                    );
+                    eprintln!(
+                        "utwget: WARNING: redirect to private/loopback IP {} (potential SSRF): {}",
+                        ip,
+                        redirect_url.display()
+                    );
 
                     // --block-private-redirects: 阻断重定向到私有 IP
                     if self.config.block_private_redirects {
@@ -855,7 +924,8 @@ impl Retriever {
                 }
             }
 
-            self.registry().register_redirection(&url.display(), &redirect_url.display());
+            self.registry()
+                .register_redirection(&url.display(), &redirect_url.display());
             self.progress.set_redirected(&redirect_url.display());
             info!("redirected to {}", redirect_url.display());
             // Drain the (usually tiny) redirect body so the keep-alive
@@ -882,10 +952,7 @@ impl Retriever {
         // 返回带状态码的 Http 错误，不再构造自引用重定向。
         Err(RetrieveError::Response(WgetError::Http {
             status: response.status_code,
-            message: format!(
-                "redirection ({}) without location",
-                response.status_code
-            ),
+            message: format!("redirection ({}) without location", response.status_code),
         }))
     }
 
@@ -901,7 +968,8 @@ impl Retriever {
         {
             if self.config.hsts.enabled && url.scheme == Scheme::Https {
                 if let Some(sts) = response.headers.get("strict-transport-security") {
-                    self.session.hsts
+                    self.session
+                        .hsts
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .add_from_header(&url.host, url.port, sts);
@@ -922,15 +990,11 @@ impl Retriever {
         }
         for cookie_header in headers.set_cookies() {
             // RFC 6265bis §5.5：非安全连接收到的 cookie 不得覆写 Secure cookie
-            self.session.cookie_jar
+            self.session
+                .cookie_jar
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .parse_set_cookie(
-                    cookie_header,
-                    &url.host,
-                    &url.path,
-                    url.scheme.is_secure(),
-                );
+                .parse_set_cookie(cookie_header, &url.host, &url.path, url.scheme.is_secure());
         }
     }
 
@@ -946,7 +1010,10 @@ impl Retriever {
     /// # Returns
     ///
     /// `Some(Credentials)` if credentials are found, `None` otherwise.
-    pub(crate) fn resolve_credentials(&self, url: &ParsedUrl) -> Option<ut_core::types::Credentials> {
+    pub(crate) fn resolve_credentials(
+        &self,
+        url: &ParsedUrl,
+    ) -> Option<ut_core::types::Credentials> {
         // GNU wget precedence (http.c:1946-1958): URL-embedded user:pass
         // wins over --http-user/--http-password, then .netrc. The previous
         // order preferred the config over the URL, so the two tools picked
@@ -957,7 +1024,8 @@ impl Retriever {
         if let (Some(ref u), Some(ref p)) = (&self.config.http.user, &self.config.http.password) {
             return Some(ut_core::types::Credentials::new(u.clone(), p.as_str()));
         }
-        self.session.netrc
+        self.session
+            .netrc
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .lookup(&url.host)
@@ -976,7 +1044,11 @@ impl Retriever {
     /// # Returns
     ///
     /// A `ResponseMeta` with parsed metadata.
-    pub(crate) fn http_response_to_meta(&self, response: &HttpResponse, ct: Option<&str>) -> ResponseMeta {
+    pub(crate) fn http_response_to_meta(
+        &self,
+        response: &HttpResponse,
+        ct: Option<&str>,
+    ) -> ResponseMeta {
         // 审查 §5.2-a：RFC 6249/3230 信号头采集。
         let link_headers: Vec<String> = response
             .headers
@@ -996,8 +1068,7 @@ impl Retriever {
             flags |= DocumentFlags::ACCEPT_RANGES;
         }
 
-        let last_modified = response.headers.last_modified()
-            .and_then(parse_http_date);
+        let last_modified = response.headers.last_modified().and_then(parse_http_date);
 
         let etag = response.headers.etag().map(|s| s.to_string());
 
@@ -1049,7 +1120,8 @@ impl Retriever {
     ///
     /// `Some(ParsedUrl)` if a redirect target is found, `None` otherwise.
     pub(crate) fn resolve_effective_url(&self, url: &ParsedUrl) -> Option<ParsedUrl> {
-        self.registry().resolve_redirect(&url.display())
+        self.registry()
+            .resolve_redirect(&url.display())
             .and_then(|s| ParsedUrl::parse(&s).ok())
     }
 }
@@ -1069,10 +1141,8 @@ impl Retriever {
         if let Some(mut inflight) = self.inflight.take() {
             if let Some((leftover, mut source)) = inflight.body.take() {
                 let mut reader = io::Cursor::new(leftover).chain(&mut source);
-                let mut capped = crate::response::CappedBodyWriter::new(
-                    &mut body_mem,
-                    MAX_SPIDER_BODY,
-                );
+                let mut capped =
+                    crate::response::CappedBodyWriter::new(&mut body_mem, MAX_SPIDER_BODY);
                 match stream_response_body(
                     &mut reader,
                     &mut capped,

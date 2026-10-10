@@ -3,18 +3,18 @@
 //! This module provides the main `Retriever` struct for downloading files
 //! from HTTP, HTTPS, FTP, and FTPS URLs.
 
+use crate::ProgressDisplay;
+use log::{debug, info, warn};
 use std::fs::{self, File};
-use std::path::PathBuf;
 #[cfg(feature = "warc")]
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
-use log::{debug, info, warn};
 use ut_core::url::ParsedUrl;
-use ut_core::{CompositeFilter, Config, CookieJar, NetrcDb, Scheme};
 #[cfg(feature = "hsts")]
 use ut_core::HstsStore;
+use ut_core::{CompositeFilter, Config, CookieJar, NetrcDb, Scheme};
 use ut_http::auth::AuthDispatcher;
-use crate::ProgressDisplay;
 
 use crate::download_registry::DownloadRegistry;
 use crate::tls_pool::TlsConnectionPool;
@@ -184,10 +184,7 @@ impl Retriever {
                         #[cfg(unix)]
                         {
                             use std::os::unix::fs::PermissionsExt;
-                            let mode = file
-                                .metadata()
-                                .map(|m| m.permissions().mode())
-                                .unwrap_or(0);
+                            let mode = file.metadata().map(|m| m.permissions().mode()).unwrap_or(0);
                             if mode & 0o002 != 0 {
                                 warn!(
                                     "cookie file {} is world-writable; refusing to load (security)",
@@ -204,7 +201,11 @@ impl Retriever {
                             warn!("failed to load cookies: {}", e);
                         }
                     }
-                    Err(e) => warn!("failed to open cookie file {}: {}", cookie_file.display(), e),
+                    Err(e) => warn!(
+                        "failed to open cookie file {}: {}",
+                        cookie_file.display(),
+                        e
+                    ),
                 }
             }
         }
@@ -331,7 +332,11 @@ impl Retriever {
         #[cfg(feature = "warc")]
         {
             if retriever.config.warc.enabled {
-                let warc_path = retriever.config.warc.filename.clone()
+                let warc_path = retriever
+                    .config
+                    .warc
+                    .filename
+                    .clone()
                     .map(PathBuf::from)
                     .unwrap_or_else(|| PathBuf::from("wget-warc"));
                 match WarcWriterImpl::with_options(
@@ -355,7 +360,9 @@ impl Retriever {
                         if let Some(ref dedup_file) = retriever.config.warc.cdx_dedup_filename {
                             match w.load_cdx_dedup_file(Path::new(dedup_file)) {
                                 Ok(n) => debug!("WARC dedup: {} CDX entries loaded", n),
-                                Err(e) => warn!("failed to load WARC dedup file {}: {}", dedup_file, e),
+                                Err(e) => {
+                                    warn!("failed to load WARC dedup file {}: {}", dedup_file, e)
+                                }
                             }
                         }
                         retriever.warc = Some(w);
@@ -440,7 +447,6 @@ impl Retriever {
     ) -> Result<RetrieveOutcome, RetrieveError> {
         self.retry_loop(url, true)
     }
-
 
     /// Core retrieval logic shared by all download entry points.
     ///
@@ -596,23 +602,20 @@ impl Retriever {
             }
         }
     }
-
-
-
 }
 // 2026-09-09: HTTP 响应解析函数（stream_response_body / read_response_head 等）
 // 已抽取到 response.rs 模块。
 use body::InFlightResponse;
 
 mod body;
-mod ui;
 mod connect;
 mod fs_sink;
 mod http_flow;
 mod retry;
-mod wire;
 mod session;
+mod ui;
 mod warc_sink;
+mod wire;
 
 use self::session::SessionContext;
 
@@ -630,11 +633,15 @@ pub(crate) fn filter_glob_entries(
     pattern: &str,
     ignore_case: bool,
 ) -> Vec<ut_ftp::FtpEntry> {
-    let mut matched: Vec<ut_ftp::FtpEntry> = entries.iter()
+    let mut matched: Vec<ut_ftp::FtpEntry> = entries
+        .iter()
         .filter(|e| e.name != "." && e.name != "..")
         .filter(|e| {
             if ignore_case {
-                ut_core::regex_filter::glob_match(&e.name.to_ascii_lowercase(), &pattern.to_ascii_lowercase())
+                ut_core::regex_filter::glob_match(
+                    &e.name.to_ascii_lowercase(),
+                    &pattern.to_ascii_lowercase(),
+                )
             } else {
                 ut_core::regex_filter::glob_match(&e.name, pattern)
             }
@@ -651,18 +658,7 @@ pub(crate) fn filter_glob_entries(
 // read_response_head / try_parse_from_buf / read_one_response_head 已迁移到
 // response.rs 模块。
 
-
 impl Retriever {
-
-
-
-
-
-
-
-
-
-
     /// Returns a clone of the shared registry `Arc`.
     ///
     /// Used by parallel recursive workers to install the same registry into
@@ -750,7 +746,6 @@ impl Retriever {
         self.redirect_method_suspended = false;
     }
 
-
     /// Get a reference to the application configuration.
     pub fn config(&self) -> &Config {
         &self.config
@@ -782,7 +777,10 @@ impl Retriever {
     /// `&mut Config` invited unscoped mutations of the entire tree; the
     /// only legitimate use was this output-document override, so the API
     /// now encodes exactly that.
-    pub(crate) fn set_output_document(&mut self, doc: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {
+    pub(crate) fn set_output_document(
+        &mut self,
+        doc: Option<std::path::PathBuf>,
+    ) -> Option<std::path::PathBuf> {
         let cfg = Arc::make_mut(&mut self.config);
         std::mem::replace(&mut cfg.output_document, doc)
     }
@@ -815,7 +813,11 @@ impl Retriever {
             // open-then-chmod sequence left a world/group-readable window
             // containing session auth tokens (arch M2 — same fix as the
             // HSTS writer, hsts.rs).
-            let jar = self.session.cookie_jar.lock().unwrap_or_else(|e| e.into_inner());
+            let jar = self
+                .session
+                .cookie_jar
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt;
@@ -833,7 +835,11 @@ impl Retriever {
                             warn!("failed to save cookies to {}: {}", cookie_file.display(), e);
                         }
                     }
-                    Err(e) => warn!("failed to create cookie file {}: {}", cookie_file.display(), e),
+                    Err(e) => warn!(
+                        "failed to create cookie file {}: {}",
+                        cookie_file.display(),
+                        e
+                    ),
                 }
             }
             #[cfg(not(unix))]
@@ -851,7 +857,11 @@ impl Retriever {
                             warn!("failed to save cookies to {}: {}", cookie_file.display(), e);
                         }
                     }
-                    Err(e) => warn!("failed to create cookie file {}: {}", cookie_file.display(), e),
+                    Err(e) => warn!(
+                        "failed to create cookie file {}: {}",
+                        cookie_file.display(),
+                        e
+                    ),
                 }
             }
         }
@@ -872,7 +882,6 @@ impl Retriever {
             }
         }
     }
-
 }
 
 /// Key for the basic-auth host memory (P2-2): lowercase "host:port".
@@ -891,7 +900,10 @@ fn split_request_wire(wire: &[u8]) -> (&[u8], &[u8]) {
     }
     let line_end = find(wire, b"\r\n").unwrap_or(0);
     let head_end = find(wire, b"\r\n\r\n").unwrap_or(wire.len());
-    (&wire[line_end + 2..head_end + 2], &wire[(head_end + 4).min(wire.len())..])
+    (
+        &wire[line_end + 2..head_end + 2],
+        &wire[(head_end + 4).min(wire.len())..],
+    )
 }
 
 #[cfg(test)]

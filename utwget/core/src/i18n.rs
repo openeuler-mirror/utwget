@@ -54,8 +54,7 @@ pub fn init_locale() {
 }
 
 pub fn set_locale(locale: &str) {
-    let locale = normalize_to_supported(locale)
-        .unwrap_or_else(|| DEFAULT_LOCALE.to_string());
+    let locale = normalize_to_supported(locale).unwrap_or_else(|| DEFAULT_LOCALE.to_string());
     let _ = CURRENT_LOCALE.set(locale);
 }
 
@@ -208,7 +207,10 @@ mod i18n_internal_tests {
     /// "zh-CN.UTF-8" 无法命中，中文用户静默回退英文。
     #[test]
     fn normalize_strips_codeset_and_underscore() {
-        assert_eq!(normalize_to_supported("zh_CN.UTF-8").as_deref(), Some("zh-CN"));
+        assert_eq!(
+            normalize_to_supported("zh_CN.UTF-8").as_deref(),
+            Some("zh-CN")
+        );
         assert_eq!(normalize_to_supported("zh_CN").as_deref(), Some("zh-CN"));
         assert_eq!(normalize_to_supported("zh-CN").as_deref(), Some("zh-CN"));
         assert_eq!(normalize_to_supported("en").as_deref(), Some("en"));
@@ -244,7 +246,7 @@ mod i18n_internal_tests {
         assert!(MoCatalog::parse(&[]).is_none());
         assert!(MoCatalog::parse(&[0u8; 4]).is_none());
         assert!(MoCatalog::parse(&[0u8; 100]).is_none()); // 错误 magic
-        // 正确 magic + 截断的表：边界检查返回 None。
+                                                          // 正确 magic + 截断的表：边界检查返回 None。
         let mut truncated = MO_ZH_CN.to_vec();
         truncated.truncate(40);
         assert!(MoCatalog::parse(&truncated).is_none());
@@ -262,8 +264,14 @@ mod gettext_migration_tests {
     fn embedded_catalogs_cover_all_locales_with_matching_keys() {
         let catalogs = catalogs();
         let en = catalogs.get("en").expect("en catalog must be embedded");
-        let zh = catalogs.get("zh-CN").expect("zh-CN catalog must be embedded");
-        assert!(en.map.len() >= 240, "en catalog suspiciously small: {}", en.map.len());
+        let zh = catalogs
+            .get("zh-CN")
+            .expect("zh-CN catalog must be embedded");
+        assert!(
+            en.map.len() >= 240,
+            "en catalog suspiciously small: {}",
+            en.map.len()
+        );
         assert_eq!(en.map.len(), zh.map.len(), "en/zh key counts must match");
         for k in en.map.keys() {
             assert!(zh.map.contains_key(k), "key missing in zh-CN: {}", k);

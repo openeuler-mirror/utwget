@@ -174,9 +174,15 @@ impl AuthChallenge {
                     if let Ok(scheme) = remainder.parse::<AuthScheme>() {
                         challenges.push(AuthChallenge {
                             scheme,
-                            realm: None, nonce: None, opaque: None,
-                            qop: None, algorithm: None, charset: None,
-                            userhash: None, stale: None, domain: None,
+                            realm: None,
+                            nonce: None,
+                            opaque: None,
+                            qop: None,
+                            algorithm: None,
+                            charset: None,
+                            userhash: None,
+                            stale: None,
+                            domain: None,
                             ntlm_type2_msg: None,
                         });
                     }
@@ -221,9 +227,15 @@ impl AuthChallenge {
 
             let mut challenge = AuthChallenge {
                 scheme,
-                realm: None, nonce: None, opaque: None,
-                qop: None, algorithm: None, charset: None,
-                userhash: None, stale: None, domain: None,
+                realm: None,
+                nonce: None,
+                opaque: None,
+                qop: None,
+                algorithm: None,
+                charset: None,
+                userhash: None,
+                stale: None,
+                domain: None,
                 ntlm_type2_msg: ntlm_type2,
             };
 
@@ -236,8 +248,13 @@ impl AuthChallenge {
                     "qop" => challenge.qop = Some(value),
                     "algorithm" => challenge.algorithm = Some(value),
                     "charset" => challenge.charset = Some(value),
-                    "userhash" => challenge.userhash = Some(value.eq_ignore_ascii_case("true") || value == "1"),
-                    "stale" => challenge.stale = Some(value.eq_ignore_ascii_case("true") || value == "1"),
+                    "userhash" => {
+                        challenge.userhash =
+                            Some(value.eq_ignore_ascii_case("true") || value == "1")
+                    }
+                    "stale" => {
+                        challenge.stale = Some(value.eq_ignore_ascii_case("true") || value == "1")
+                    }
                     "domain" => challenge.domain = Some(value),
                     _ => {}
                 }
@@ -279,9 +296,7 @@ fn parse_auth_params(input: &str) -> (Vec<(String, String)>, &str) {
         }
 
         // Skip if next token doesn't look like a key=value parameter
-        if rest.chars().next().map_or(false, |c| c.is_alphabetic())
-            && !rest.contains('=')
-        {
+        if rest.chars().next().map_or(false, |c| c.is_alphabetic()) && !rest.contains('=') {
             break;
         }
 
@@ -344,7 +359,11 @@ fn parse_auth_params(input: &str) -> (Vec<(String, String)>, &str) {
             }
             let after = if closed {
                 let after = &rest[i..].trim_start();
-                if let Some(rest2) = after.strip_prefix(',') { rest2 } else { after }
+                if let Some(rest2) = after.strip_prefix(',') {
+                    rest2
+                } else {
+                    after
+                }
             } else {
                 ""
             };
@@ -356,7 +375,11 @@ fn parse_auth_params(input: &str) -> (Vec<(String, String)>, &str) {
             let val = rest[..token_end].trim().to_string();
             let after = &rest[token_end..];
             let after = after.trim_start();
-            let after = if let Some(rest2) = after.strip_prefix(',') { rest2 } else { after };
+            let after = if let Some(rest2) = after.strip_prefix(',') {
+                rest2
+            } else {
+                after
+            };
             (val, after)
         };
 
@@ -511,7 +534,13 @@ impl AuthDispatcher {
     ) -> Result<Option<String>, AuthError> {
         for auth in &mut self.authenticators {
             if auth.scheme() == challenge.scheme {
-                return auth.authenticate(challenge, credentials, request_method, request_uri, body);
+                return auth.authenticate(
+                    challenge,
+                    credentials,
+                    request_method,
+                    request_uri,
+                    body,
+                );
             }
         }
         Ok(None)
@@ -552,13 +581,7 @@ impl AuthDispatcher {
                     domain: None,
                     ntlm_type2_msg: None,
                 };
-                let result = auth.authenticate(
-                    &challenge,
-                    credentials,
-                    method,
-                    request_uri,
-                    None,
-                );
+                let result = auth.authenticate(&challenge, credentials, method, request_uri, None);
                 if let Ok(Some(header)) = result {
                     return Some(header);
                 }
@@ -594,7 +617,6 @@ pub fn parse_www_authenticate(headers: &[&str]) -> Vec<AuthChallenge> {
     challenges
 }
 
-
 #[cfg(test)]
 mod multi_header_tests {
     use super::*;
@@ -608,9 +630,19 @@ mod multi_header_tests {
             "Digest realm=d, nonce=xyz".to_string(),
         ];
         let challenges = AuthChallenge::from_www_authenticate_headers(&headers);
-        let basic = challenges.iter().find(|c| c.scheme == AuthScheme::Basic).unwrap();
-        assert_eq!(basic.realm.as_deref(), Some("a, b"), "quoted comma realm must survive");
-        let digest = challenges.iter().find(|c| c.scheme == AuthScheme::Digest).unwrap();
+        let basic = challenges
+            .iter()
+            .find(|c| c.scheme == AuthScheme::Basic)
+            .unwrap();
+        assert_eq!(
+            basic.realm.as_deref(),
+            Some("a, b"),
+            "quoted comma realm must survive"
+        );
+        let digest = challenges
+            .iter()
+            .find(|c| c.scheme == AuthScheme::Digest)
+            .unwrap();
         assert_eq!(digest.realm.as_deref(), Some("d"));
     }
 
@@ -623,7 +655,9 @@ mod multi_header_tests {
             "Basic realm=x".to_string(),
         ];
         let challenges = AuthChallenge::from_www_authenticate_headers(&headers);
-        let basic = challenges.iter().find(|c| c.scheme == AuthScheme::Basic)
+        let basic = challenges
+            .iter()
+            .find(|c| c.scheme == AuthScheme::Basic)
             .expect("Basic challenge must survive the NTLM header");
         assert_eq!(basic.realm.as_deref(), Some("x"));
     }

@@ -13,13 +13,13 @@ use ut_http::HeaderMap;
 // 子模块 pub：`ut_retriever::utils::fs_ops::*` 等既有路径保持可用
 // （既有测试经此路径访问）；根模块同时 re-export 保持 `crate::utils::*`
 // 短路径稳定。
+pub mod fs_ops;
 pub mod proxy;
 pub mod retry;
-pub mod fs_ops;
 pub mod ssrf;
 
-pub(crate) use fs_ops::*;
 pub use fs_ops::parse_content_disposition;
+pub(crate) use fs_ops::*;
 pub use proxy::no_proxy_matches;
 pub(crate) use proxy::*;
 pub(crate) use retry::*;
@@ -101,7 +101,6 @@ pub fn redact_set_cookie_value(value: &str) -> String {
     }
 }
 
-
 #[cfg(test)]
 mod redact_tests {
     use super::redact_sensitive_headers;
@@ -166,7 +165,6 @@ mod redact_tests {
     }
 }
 
-
 /// Serialize a HeaderMap into raw HTTP header bytes.
 ///
 /// Key and value 中的 `\r`/`\n` 被剥离，防止 CRLF 注入到 WARC 归档文件中。
@@ -181,7 +179,6 @@ pub(crate) fn serialize_headers(header_map: &HeaderMap) -> Vec<u8> {
     result
 }
 
-
 /// Base64 encoding for proxy authentication. Uses the `base64` crate
 /// instead of a hand-rolled implementation (avoids "don't roll your own
 /// crypto" concerns and is well-tested).
@@ -189,7 +186,6 @@ pub(crate) fn base64_encode(input: &str) -> String {
     use base64::Engine;
     base64::engine::general_purpose::STANDARD.encode(input.as_bytes())
 }
-
 
 /// Decide whether a gzip `Content-Encoding` response body should be
 /// decompressed on write-out (架构 H-5)。
@@ -218,7 +214,6 @@ pub(crate) fn should_decompress_gzip(
     !(url_file.ends_with(".gz") || url_file.ends_with(".tgz"))
 }
 
-
 #[cfg(test)]
 mod compression_decision_tests {
     use super::*;
@@ -226,29 +221,52 @@ mod compression_decision_tests {
 
     #[test]
     fn gzip_decompressed_in_auto_mode() {
-        assert!(should_decompress_gzip(Some("gzip"), CompressionMode::Auto, "index.html"));
-        assert!(should_decompress_gzip(Some("x-gzip"), CompressionMode::Gzip, "index.html"));
+        assert!(should_decompress_gzip(
+            Some("gzip"),
+            CompressionMode::Auto,
+            "index.html"
+        ));
+        assert!(should_decompress_gzip(
+            Some("x-gzip"),
+            CompressionMode::Gzip,
+            "index.html"
+        ));
     }
 
     #[test]
     fn no_compression_never_decompresses() {
         // H-5①：--no-compression 对已收到的 gzip 同样生效
-        assert!(!should_decompress_gzip(Some("gzip"), CompressionMode::None, "index.html"));
+        assert!(!should_decompress_gzip(
+            Some("gzip"),
+            CompressionMode::None,
+            "index.html"
+        ));
     }
 
     #[test]
     fn deflate_never_decompressed() {
         // H-5②：wget 从不解压 deflate，原样保存
-        assert!(!should_decompress_gzip(Some("deflate"), CompressionMode::Auto, "index.html"));
+        assert!(!should_decompress_gzip(
+            Some("deflate"),
+            CompressionMode::Auto,
+            "index.html"
+        ));
     }
 
     #[test]
     fn gz_urls_skip_decompression() {
         // H-5③：wget http.c:3815-3821 workaround
         for f in ["data.gz", "archive.tgz", "pkg.tar.gz"] {
-            assert!(!should_decompress_gzip(Some("gzip"), CompressionMode::Auto, f), "{}", f);
+            assert!(
+                !should_decompress_gzip(Some("gzip"), CompressionMode::Auto, f),
+                "{}",
+                f
+            );
         }
-        assert!(should_decompress_gzip(Some("gzip"), CompressionMode::Auto, "data.gz.txt"));
+        assert!(should_decompress_gzip(
+            Some("gzip"),
+            CompressionMode::Auto,
+            "data.gz.txt"
+        ));
     }
 }
-

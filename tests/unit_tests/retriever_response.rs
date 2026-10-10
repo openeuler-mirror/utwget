@@ -97,9 +97,8 @@ fn body_terminator_lookalike_does_not_misalign_head() {
 #[test]
 fn informational_response_is_skipped() {
     // 100 Continue followed by the final response in one buffer.
-    let mut reader = Cursor::new(
-        b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n\r\nFINAL".to_vec(),
-    );
+    let mut reader =
+        Cursor::new(b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n\r\nFINAL".to_vec());
     let (resp, leftover) = read_response_head(&mut reader).unwrap();
     assert_eq!(resp.status_code, 200);
     assert_eq!(leftover, b"FINAL");

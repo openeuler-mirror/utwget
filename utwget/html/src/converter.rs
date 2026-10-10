@@ -7,8 +7,7 @@
 use std::sync::{Arc, Mutex};
 
 use lol_html::{element, text};
-use lol_html::{HtmlRewriter, Settings, MemorySettings};
-
+use lol_html::{HtmlRewriter, MemorySettings, Settings};
 
 /// Errors that can occur during link conversion.
 ///
@@ -31,7 +30,7 @@ pub enum ConvertError {
     #[error("file not found: {path}")]
     FileNotFound {
         /// Path to the file that was not found.
-        path: String
+        path: String,
     },
 
     /// Failed to create a backup of the original file.
@@ -156,13 +155,11 @@ fn convert_url_value(
         return None;
     }
 
-    let fragment: Option<String> = original_url
-        .split_once('#')
-        .map(|(_, f)| f.to_string());
+    let fragment: Option<String> = original_url.split_once('#').map(|(_, f)| f.to_string());
 
     let resolved_url: Option<String> = if crate::html_extractor::url_has_scheme(original_url) {
         Some(original_url.to_string())
-    } else if let Some(ref b) = base {
+    } else if let Some(b) = base {
         b.merge(original_url).ok().map(|u| u.to_string())
     } else {
         None
@@ -215,7 +212,9 @@ fn convert_srcset_value(
     let mut any_converted = false;
     let mut out = srcset.to_string();
     for url in urls {
-        if let Some(converted) = convert_url_value(&url, base, url_to_local, convert_file_only, current_dir) {
+        if let Some(converted) =
+            convert_url_value(&url, base, url_to_local, convert_file_only, current_dir)
+        {
             out = out.replace(&url, &converted);
             any_converted = true;
         }
@@ -242,7 +241,9 @@ fn convert_css_text(
     for url in urls {
         // CSS 里的 url() 相对路径基于**CSS 文件**的目录解析——style
         // 属性/<style> 块在 HTML 文档内，基于文档自身目录（current_dir）。
-        if let Some(converted) = convert_url_value(&url, base, url_to_local, convert_file_only, current_dir) {
+        if let Some(converted) =
+            convert_url_value(&url, base, url_to_local, convert_file_only, current_dir)
+        {
             out = out.replace(&url, &converted);
             any_converted = true;
         }
@@ -263,19 +264,32 @@ fn convert_meta_refresh_content(
     let url_part = content[idx + 4..].trim();
     let (url, quote): (&str, bool) = if url_part.starts_with('"') || url_part.starts_with('\'') {
         let q = url_part.as_bytes()[0] as char;
-        let end = url_part[1..].find(q).map(|e| e + 1).unwrap_or(url_part.len());
+        let end = url_part[1..]
+            .find(q)
+            .map(|e| e + 1)
+            .unwrap_or(url_part.len());
         (&url_part[1..end], true)
     } else {
-        let end = url_part.find(|c: char| c == ';' || c.is_whitespace()).unwrap_or(url_part.len());
+        let end = url_part
+            .find(|c: char| c == ';' || c.is_whitespace())
+            .unwrap_or(url_part.len());
         (&url_part[..end], false)
     };
     let converted = convert_url_value(url, base, url_to_local, convert_file_only, current_dir)?;
     let tail = if quote {
-        url_part[url.len()..].trim_start_matches('"').trim_start_matches('\'')
+        url_part[url.len()..]
+            .trim_start_matches('"')
+            .trim_start_matches('\'')
     } else {
         &url_part[url.len()..]
     };
-    Some(format!("{}{}{}{}", &content[..idx + 4], &content[idx + 4..idx + 4 + (content[idx + 4..].len() - url_part.len())], converted, tail))
+    Some(format!(
+        "{}{}{}{}",
+        &content[..idx + 4],
+        &content[idx + 4..idx + 4 + (content[idx + 4..].len() - url_part.len())],
+        converted,
+        tail
+    ))
 }
 
 impl Default for LinkConverter {
@@ -439,226 +453,233 @@ impl LinkConverter {
                 // 审查 §5.1-高1：meta charset 检测的编码（默认 utf-8）。
                 encoding: match detected
                     .as_deref()
-                    .map(|label| encoding_rs::Encoding::for_label(label.as_bytes())) {
+                    .map(|label| encoding_rs::Encoding::for_label(label.as_bytes()))
+                {
                     Some(Some(enc)) => lol_html::AsciiCompatibleEncoding::new(enc)
                         .unwrap_or_else(lol_html::AsciiCompatibleEncoding::utf_8),
                     _ => lol_html::AsciiCompatibleEncoding::utf_8(),
                 },
-                element_content_handlers: vec![element!(convert_selector.as_str(), move |el| {
-                    let tag = el.tag_name().to_lowercase();
-                    let tag_str = tag.as_str();
+                element_content_handlers: vec![
+                    element!(convert_selector.as_str(), move |el| {
+                        let tag = el.tag_name().to_lowercase();
+                        let tag_str = tag.as_str();
 
-                    if tag_str == "base" && nullify_base {
-                        el.remove();
-                        return Ok(());
-                    }
+                        if tag_str == "base" && nullify_base {
+                            el.remove();
+                            return Ok(());
+                        }
 
-                    // 审查 §3.4-A1：base 由 nullify 路径专门处理。
-                    if tag_str == "base" {
-                        return Ok(());
-                    }
-                    // 审查 §5.1-中2：meta refresh 目标转换——此前
-                    // meta[content] 直接 return，-k 后跳转页离线仍指远程
-                    // （GNU replace_attr_refresh_hack）。
-                    if tag_str == "meta" {
-                        if let (Some(equiv), Some(content_attr)) =
-                            (el.get_attribute("http-equiv"), el.get_attribute("content"))
-                        {
-                            if equiv.eq_ignore_ascii_case("refresh") {
-                                if let Some(converted) = convert_meta_refresh_content(
-                                    &content_attr,
+                        // 审查 §3.4-A1：base 由 nullify 路径专门处理。
+                        if tag_str == "base" {
+                            return Ok(());
+                        }
+                        // 审查 §5.1-中2：meta refresh 目标转换——此前
+                        // meta[content] 直接 return，-k 后跳转页离线仍指远程
+                        // （GNU replace_attr_refresh_hack）。
+                        if tag_str == "meta" {
+                            if let (Some(equiv), Some(content_attr)) =
+                                (el.get_attribute("http-equiv"), el.get_attribute("content"))
+                            {
+                                if equiv.eq_ignore_ascii_case("refresh") {
+                                    if let Some(converted) = convert_meta_refresh_content(
+                                        &content_attr,
+                                        base_for_resolve.as_ref(),
+                                        &url_to_local_clone,
+                                        convert_file_only,
+                                        &current_dir_owned,
+                                    ) {
+                                        let _ = el.set_attribute("content", &converted);
+                                    }
+                                }
+                            }
+                            return Ok(());
+                        }
+
+                        // 审查 §5.1-中2：srcset 多 URL 转换——img/source 的
+                        // srcset 中的资源被下载却不被转换（URL_ATTR_MAP 无
+                        // srcset 项），-k 后断链。
+                        if matches!(tag_str, "img" | "source") {
+                            if let Some(srcset) = el.get_attribute("srcset") {
+                                if let Some(converted) = convert_srcset_value(
+                                    &srcset,
                                     base_for_resolve.as_ref(),
                                     &url_to_local_clone,
                                     convert_file_only,
                                     &current_dir_owned,
                                 ) {
-                                    let _ = el.set_attribute("content", &converted);
+                                    let _ = el.set_attribute("srcset", &converted);
                                 }
                             }
                         }
-                        return Ok(());
-                    }
 
-                    // 审查 §5.1-中2：srcset 多 URL 转换——img/source 的
-                    // srcset 中的资源被下载却不被转换（URL_ATTR_MAP 无
-                    // srcset 项），-k 后断链。
-                    if matches!(tag_str, "img" | "source") {
-                        if let Some(srcset) = el.get_attribute("srcset") {
-                            if let Some(converted) = convert_srcset_value(
-                                &srcset,
+                        // 审查 §5.1-中2：style 属性中的 CSS url 转换——
+                        // 提取侧下载了 inline style 里的 url() 资源，
+                        // 转换侧不改写则 -k 后断链。
+                        if let Some(style_attr) = el.get_attribute("style") {
+                            if let Some(converted) = convert_css_text(
+                                &style_attr,
                                 base_for_resolve.as_ref(),
                                 &url_to_local_clone,
                                 convert_file_only,
                                 &current_dir_owned,
                             ) {
-                                let _ = el.set_attribute("srcset", &converted);
+                                let _ = el.set_attribute("style", &converted);
                             }
                         }
-                    }
 
-                    // 审查 §5.1-中2：style 属性中的 CSS url 转换——
-                    // 提取侧下载了 inline style 里的 url() 资源，
-                    // 转换侧不改写则 -k 后断链。
-                    if let Some(style_attr) = el.get_attribute("style") {
-                        if let Some(converted) = convert_css_text(
-                            &style_attr,
-                            base_for_resolve.as_ref(),
-                            &url_to_local_clone,
-                            convert_file_only,
-                            &current_dir_owned,
-                        ) {
-                            let _ = el.set_attribute("style", &converted);
-                        }
-                    }
+                        // 遍历该 tag 的全部 URL 属性（旧 .find() 只取第一个，
+                        // video[src]/audio[src/poster]/img[lowsrc/href] 等
+                        // 被下载却不被转换）。重复属性由 get_attribute 的
+                        // 首个命中兜底——HTML 中同名属性仅第一个生效。
+                        for attr_name in crate::types::URL_ATTR_MAP
+                            .iter()
+                            .filter(|(t, _)| *t == tag_str)
+                            .map(|(_, a)| *a)
+                        {
+                            if let Some(original_url) = el.get_attribute(attr_name) {
+                                let original_url = original_url.trim().to_string();
+                                if original_url.starts_with('#')
+                                    || original_url.starts_with("javascript:")
+                                    || original_url.starts_with("data:")
+                                    || original_url.starts_with("mailto:")
+                                    || original_url.starts_with("tel:")
+                                {
+                                    return Ok(());
+                                }
 
-                    // 遍历该 tag 的全部 URL 属性（旧 .find() 只取第一个，
-                    // video[src]/audio[src/poster]/img[lowsrc/href] 等
-                    // 被下载却不被转换）。重复属性由 get_attribute 的
-                    // 首个命中兜底——HTML 中同名属性仅第一个生效。
-                    for attr_name in crate::types::URL_ATTR_MAP
-                        .iter()
-                        .filter(|(t, _)| *t == tag_str)
-                        .map(|(_, a)| *a)
-                    {
-                        if let Some(original_url) = el.get_attribute(attr_name) {
-                            let original_url = original_url.trim().to_string();
-                            if original_url.starts_with('#')
-                                || original_url.starts_with("javascript:")
-                                || original_url.starts_with("data:")
-                                || original_url.starts_with("mailto:")
-                                || original_url.starts_with("tel:")
-                            {
-                                return Ok(());
-                            }
+                                // Remember a fragment on the original URL so it
+                                // can be re-attached to the rewritten link
+                                // (report 8.4-4: fragments were lost, breaking
+                                // same-page anchors after -k).
+                                let fragment: Option<String> =
+                                    original_url.split_once('#').map(|(_, f)| f.to_string());
 
-                            // Remember a fragment on the original URL so it
-                            // can be re-attached to the rewritten link
-                            // (report 8.4-4: fragments were lost, breaking
-                            // same-page anchors after -k).
-                            let fragment: Option<String> = original_url
-                                .split_once('#')
-                                .map(|(_, f)| f.to_string());
-
-                            // Resolve the attribute value to an absolute URL
-                            // for lookup in url_to_local. If the value is
-                            // already absolute, parse it directly; otherwise
-                            // merge against the base URL.
-                            let resolved_url: Option<String> = if crate::html_extractor::url_has_scheme(&original_url) {
-                                Some(original_url.clone())
-                            } else if let Some(ref base) = base_for_resolve {
-                                base.merge(&original_url)
-                                    .ok()
-                                    .map(|u| u.to_string())
-                            } else {
-                                None
-                            };
-
-                            // Strip fragment for lookup (fragments don't change
-                            // the resource, only the location within the page).
-                            let lookup_url = resolved_url
-                                .as_deref()
-                                .map(|u| u.split('#').next().unwrap_or(u).to_string());
-
-                            if let Some(ref lookup) = lookup_url {
-                                if let Some(local_path) = url_to_local_clone.get(lookup) {
-                                    // Found in download map. With
-                                    // --convert-file-only only the basename
-                                    // is rewritten (GNU wget convert.c:331
-                                    // CO_CONVERT_BASENAME_ONLY); otherwise a
-                                    // relative path from the current file's
-                                    // directory is computed (offline browsing
-                                    // regardless of mirror directory depth).
-                                    let target = std::path::Path::new(local_path);
-                                    let mut rel = if convert_file_only {
-                                        // 架构 C1：对齐 wget convert_basename
-                                        //（convert.c:489-527）——提取本地文件
-                                        // 的 basename，若与原链接 basename
-                                        // 不同，则把它**嫁接回原 URL**（保留
-                                        // 目录部分，仅替换最后一段）。此前
-                                        // 直接用本地 basename 作为整个链接
-                                        // 值，跨目录链接（/deep/dir/p.html）
-                                        // 被改坏成裸文件名。
-                                        let local_base = std::path::Path::new(local_path)
-                                            .file_name()
-                                            .map(|f| f.to_string_lossy().to_string())
-                                            .unwrap_or_else(|| local_path.clone());
-                                        match lookup.rfind('/') {
-                                            Some(pos) => {
-                                                let org_base = &lookup[pos + 1..];
-                                                if org_base == local_base {
-                                                    lookup.clone()
-                                                } else {
-                                                    // &lookup[..pos+1] 已含末尾 '/'
-                                                    format!("{}{}", &lookup[..pos + 1], local_base)
-                                                }
-                                            }
-                                            None => local_base,
-                                        }
+                                // Resolve the attribute value to an absolute URL
+                                // for lookup in url_to_local. If the value is
+                                // already absolute, parse it directly; otherwise
+                                // merge against the base URL.
+                                let resolved_url: Option<String> =
+                                    if crate::html_extractor::url_has_scheme(&original_url) {
+                                        Some(original_url.clone())
+                                    } else if let Some(ref base) = base_for_resolve {
+                                        base.merge(&original_url).ok().map(|u| u.to_string())
                                     } else {
-                                        relative_path(&current_dir_owned, target)
+                                        None
                                     };
-                                    if let Some(ref frag) = fragment {
-                                        // GNU wget convert.c re-attaches the
-                                        // fragment to the local link.
-                                        rel.push('#');
-                                        rel.push_str(frag);
+
+                                // Strip fragment for lookup (fragments don't change
+                                // the resource, only the location within the page).
+                                let lookup_url = resolved_url
+                                    .as_deref()
+                                    .map(|u| u.split('#').next().unwrap_or(u).to_string());
+
+                                if let Some(ref lookup) = lookup_url {
+                                    if let Some(local_path) = url_to_local_clone.get(lookup) {
+                                        // Found in download map. With
+                                        // --convert-file-only only the basename
+                                        // is rewritten (GNU wget convert.c:331
+                                        // CO_CONVERT_BASENAME_ONLY); otherwise a
+                                        // relative path from the current file's
+                                        // directory is computed (offline browsing
+                                        // regardless of mirror directory depth).
+                                        let target = std::path::Path::new(local_path);
+                                        let mut rel = if convert_file_only {
+                                            // 架构 C1：对齐 wget convert_basename
+                                            //（convert.c:489-527）——提取本地文件
+                                            // 的 basename，若与原链接 basename
+                                            // 不同，则把它**嫁接回原 URL**（保留
+                                            // 目录部分，仅替换最后一段）。此前
+                                            // 直接用本地 basename 作为整个链接
+                                            // 值，跨目录链接（/deep/dir/p.html）
+                                            // 被改坏成裸文件名。
+                                            let local_base = std::path::Path::new(local_path)
+                                                .file_name()
+                                                .map(|f| f.to_string_lossy().to_string())
+                                                .unwrap_or_else(|| local_path.clone());
+                                            match lookup.rfind('/') {
+                                                Some(pos) => {
+                                                    let org_base = &lookup[pos + 1..];
+                                                    if org_base == local_base {
+                                                        lookup.clone()
+                                                    } else {
+                                                        // &lookup[..pos+1] 已含末尾 '/'
+                                                        format!(
+                                                            "{}{}",
+                                                            &lookup[..pos + 1],
+                                                            local_base
+                                                        )
+                                                    }
+                                                }
+                                                None => local_base,
+                                            }
+                                        } else {
+                                            relative_path(&current_dir_owned, target)
+                                        };
+                                        if let Some(ref frag) = fragment {
+                                            // GNU wget convert.c re-attaches the
+                                            // fragment to the local link.
+                                            rel.push('#');
+                                            rel.push_str(frag);
+                                        }
+                                        let _ = el.set_attribute(attr_name, &rel);
+                                        *count_a.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+                                        // continue to the NEXT attribute of this
+                                        // tag (审查 §3.4-A1：旧 .find()+早退只处
+                                        // 理首个属性)。
+                                        continue;
                                     }
-                                    let _ = el.set_attribute(attr_name, &rel);
-                                    *count_a.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-                                    // continue to the NEXT attribute of this
-                                    // tag (审查 §3.4-A1：旧 .find()+早退只处
-                                    // 理首个属性)。
-                                    continue;
                                 }
-                            }
 
-                            // 架构 C5：真实统计 skipped（此前
-                            // skipped = map 大小 - converted，是凑数）。
-                            skip_a.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                // 架构 C5：真实统计 skipped（此前
+                                // skipped = map 大小 - converted，是凑数）。
+                                skip_a.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
-                            // URL was not downloaded: convert relative URLs to
-                            // absolute URLs so links still work online
-                            // (CO_CONVERT_TO_COMPLETE, convert.c:353-373).
-                            // Only do this if the URL is relative and we have
-                            // a base URL to resolve against.
-                            if !crate::html_extractor::url_has_scheme(&original_url)
-                                && !original_url.starts_with("//")
-                            {
-                                if let Some(ref base) = base_for_resolve {
-                                    if let Ok(absolute) = base.merge(&original_url) {
-                                        let abs_str = absolute.to_string();
-                                        let _ = el.set_attribute(attr_name, &abs_str);
+                                // URL was not downloaded: convert relative URLs to
+                                // absolute URLs so links still work online
+                                // (CO_CONVERT_TO_COMPLETE, convert.c:353-373).
+                                // Only do this if the URL is relative and we have
+                                // a base URL to resolve against.
+                                if !crate::html_extractor::url_has_scheme(&original_url)
+                                    && !original_url.starts_with("//")
+                                {
+                                    if let Some(ref base) = base_for_resolve {
+                                        if let Ok(absolute) = base.merge(&original_url) {
+                                            let abs_str = absolute.to_string();
+                                            let _ = el.set_attribute(attr_name, &abs_str);
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    Ok(())
-                }),
-                // 审查 §5.1-中2：<style> 块的 CSS url 转换——提取侧
-                // 下载了 <style> 块里的 url() 资源，转换侧不改写则
-                // -k 后断链。
-                text!("style", move |t| {
-                    if let Some(converted) = convert_css_text(
-                        t.as_str(),
-                        base_t.as_ref(),
-                        &map_t,
-                        convert_file_only,
-                        &dir_t,
-                    ) {
-                        use lol_html::html_content::ContentType;
-                        t.replace(&converted, ContentType::Text);
-                    }
-                    Ok(())
-                })],
+                        Ok(())
+                    }),
+                    // 审查 §5.1-中2：<style> 块的 CSS url 转换——提取侧
+                    // 下载了 <style> 块里的 url() 资源，转换侧不改写则
+                    // -k 后断链。
+                    text!("style", move |t| {
+                        if let Some(converted) = convert_css_text(
+                            t.as_str(),
+                            base_t.as_ref(),
+                            &map_t,
+                            convert_file_only,
+                            &dir_t,
+                        ) {
+                            use lol_html::html_content::ContentType;
+                            t.replace(&converted, ContentType::Text);
+                        }
+                        Ok(())
+                    }),
+                ],
                 memory_settings: MemorySettings::default(),
                 ..Default::default()
             },
             {
                 let out = rewritten_a.clone();
                 move |chunk: &[u8]| {
-                    out.lock().unwrap_or_else(|e| e.into_inner()).extend_from_slice(chunk);
+                    out.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .extend_from_slice(chunk);
                 }
             },
         );
@@ -703,11 +724,17 @@ pub(crate) fn detect_charset_from_meta(bytes: &[u8]) -> Option<String> {
     if let Some(pos) = text.find("charset=") {
         let rest = &text[pos + "charset=".len()..];
         let rest = rest.trim_start();
-        let value: String = if let Some(stripped) = rest.strip_prefix('"').or_else(|| rest.strip_prefix('\'')) {
-            stripped.chars().take_while(|&c| c != '"' && c != '\'').collect()
-        } else {
-            rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect()
-        };
+        let value: String =
+            if let Some(stripped) = rest.strip_prefix('"').or_else(|| rest.strip_prefix('\'')) {
+                stripped
+                    .chars()
+                    .take_while(|&c| c != '"' && c != '\'')
+                    .collect()
+            } else {
+                rest.chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                    .collect()
+            };
         if !value.is_empty() {
             return Some(value);
         }
@@ -736,17 +763,23 @@ pub fn relative_path(from_dir: &std::path::Path, to_path: &std::path::Path) -> S
     // Collect the path components of both the source directory and the
     // target file. We use `components()` which yields normalized components
     // (no `.` or `..` after resolution).
-    let from_parts: Vec<_> = from_dir.components().filter_map(|c| match c {
-        std::path::Component::Normal(s) => Some(s.to_owned()),
-        _ => None,
-    }).collect();
+    let from_parts: Vec<_> = from_dir
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s.to_owned()),
+            _ => None,
+        })
+        .collect();
 
     // For the target, the last component is the filename; everything before
     // it is the directory.
-    let to_components: Vec<_> = to_path.components().filter_map(|c| match c {
-        std::path::Component::Normal(s) => Some(s.to_owned()),
-        _ => None,
-    }).collect();
+    let to_components: Vec<_> = to_path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s.to_owned()),
+            _ => None,
+        })
+        .collect();
 
     if to_components.is_empty() {
         return to_path.to_string_lossy().to_string();

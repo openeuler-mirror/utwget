@@ -6,26 +6,25 @@
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
-use std::io::Write;
-use ut_net::TlsConnector;
+use super::basic_auth_host_key;
+use super::body::InFlightResponse;
+use super::connect::{BodySource, OwnedTransportRead, ReturnInfo, TransportRead};
+use super::Retriever;
+use crate::response::read_response_head;
+use crate::types::{RequestOptions, RetrieveError};
+use crate::utils::{base64_encode, build_proxy_request, is_url_proxied, resolve_proxy};
 use log::debug;
 #[cfg(feature = "http2")]
 use log::info;
 use std::fs;
-use ut_core::{WgetError};
+use std::io::Write;
 use ut_core::url::ParsedUrl;
-use ut_http::request::{build_request, HttpRequest};
-use ut_http::response::{HttpResponse};
+use ut_core::WgetError;
 #[cfg(feature = "http2")]
 use ut_http::h2::H2BodyStream;
-use crate::types::{RequestOptions, RetrieveError};
-use crate::utils::{base64_encode, build_proxy_request, is_url_proxied, resolve_proxy};
-use crate::response::{read_response_head};
-use super::body::InFlightResponse;
-use super::connect::{BodySource, OwnedTransportRead, ReturnInfo, TransportRead};
-use super::Retriever;
-use super::basic_auth_host_key;
-
+use ut_http::request::{build_request, HttpRequest};
+use ut_http::response::HttpResponse;
+use ut_net::TlsConnector;
 
 /// 审查 §4.6-S5：请求写出失败按幂等性归类——幂等方法（GET/HEAD）
 /// 映射 StaleConnection（可重试，GNU http.c:4433 WRITEFAILED 属非
@@ -60,15 +59,17 @@ impl Retriever {
         resume_pos: Option<u64>,
     ) -> RequestOptions {
         let mut opts = RequestOptions {
-            method: self.config.http.method.unwrap_or(ut_core::types::HttpMethod::Get),
+            method: self
+                .config
+                .http
+                .method
+                .unwrap_or(ut_core::types::HttpMethod::Get),
             ..Default::default()
         };
         // --spider: GNU wget issues HEAD instead of GET to check existence
         // without downloading the body (http.c:1861). Only override when
         // the user hasn't explicitly set --method.
-        if self.config.recursive.spider
-            && self.config.http.method.is_none()
-        {
+        if self.config.recursive.spider && self.config.http.method.is_none() {
             opts.method = ut_core::types::HttpMethod::Head;
         }
         // RFC 9110: after a 301/302/303 redirect of a POST (or other unsafe
@@ -77,8 +78,7 @@ impl Retriever {
         // processed, and enforced here for the follow-up request. The
         // session-level flag additionally covers the case where HSTS rewrote
         // the scheme between hops (the URL-keyed check would miss).
-        if self.redirect_method_suspended
-            || self.redirect_get_method_urls.contains(&url.display())
+        if self.redirect_method_suspended || self.redirect_get_method_urls.contains(&url.display())
         {
             opts.method = ut_core::types::HttpMethod::Get;
             opts.post_data = None;
@@ -154,10 +154,18 @@ impl Retriever {
         &mut self,
         url: &ParsedUrl,
         opts: &RequestOptions,
-    ) -> (Option<String>, Option<ut_core::types::Credentials>, HttpRequest) {
+    ) -> (
+        Option<String>,
+        Option<ut_core::types::Credentials>,
+        HttpRequest,
+    ) {
         // Remove expired cookies before each request
         let cookie_str = {
-            let mut jar = self.session.cookie_jar.lock().unwrap_or_else(|e| e.into_inner());
+            let mut jar = self
+                .session
+                .cookie_jar
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             jar.remove_expired();
             jar.serialize_for_header(&url.host, &url.path, url.scheme)
         };
@@ -165,7 +173,8 @@ impl Retriever {
         let auth_header = if opts.auth_without_challenge {
             if let Some(ref c) = creds {
                 let method = opts.method.as_str();
-                self.auth_dispatcher.preemptive_auth(c, &url.full_path(), method)
+                self.auth_dispatcher
+                    .preemptive_auth(c, &url.full_path(), method)
             } else {
                 None
             }
@@ -209,7 +218,11 @@ impl Retriever {
     /// 请求已发出后的错误是终态——静默重试会双重执行非幂等方法）。
     /// 副作用：整体构造 inflight（InFlightResponse），供正文读取
     /// 阶段 take() 消费（审查 §3.1）。
-    pub(crate) fn send_request(&mut self, url: &ParsedUrl, req: &HttpRequest) -> Result<HttpResponse, RetrieveError> {
+    pub(crate) fn send_request(
+        &mut self,
+        url: &ParsedUrl,
+        req: &HttpRequest,
+    ) -> Result<HttpResponse, RetrieveError> {
         #[cfg(feature = "http2")]
         {
             let mut h2_response: Option<(HttpResponse, H2BodyStream)> = None;
@@ -246,7 +259,13 @@ impl Retriever {
                 }
                 None => {
                     let (r, leftover, source, return_info) = self.do_http_request(req, url)?;
-                    self.inflight = Some(InFlightResponse::from_head(&r, leftover, source, return_info, req.method));
+                    self.inflight = Some(InFlightResponse::from_head(
+                        &r,
+                        leftover,
+                        source,
+                        return_info,
+                        req.method,
+                    ));
                     Ok(r)
                 }
             }
@@ -254,7 +273,13 @@ impl Retriever {
         #[cfg(not(feature = "http2"))]
         {
             let (r, leftover, source, return_info) = self.do_http_request(req, url)?;
-            self.inflight = Some(InFlightResponse::from_head(&r, leftover, source, return_info, req.method));
+            self.inflight = Some(InFlightResponse::from_head(
+                &r,
+                leftover,
+                source,
+                return_info,
+                req.method,
+            ));
             Ok(r)
         }
     }
@@ -298,7 +323,11 @@ impl Retriever {
             let proxy_host = proxy.host.clone();
             let proxy_port = proxy.port;
             // Use URL-embedded credentials as fallback for --proxy-user/--proxy-password
-            let proxy_user = self.config.proxy.proxy_user.as_deref()
+            let proxy_user = self
+                .config
+                .proxy
+                .proxy_user
+                .as_deref()
                 .or(proxy.user.as_ref().map(|s| s.as_str()));
             let proxy_pass = self
                 .config
@@ -313,22 +342,40 @@ impl Retriever {
 
             if url.scheme.is_secure() {
                 // Use HTTP CONNECT method to establish tunnel for HTTPS
-                let (tunneled_stream, leftover) = self.establish_connect_tunnel(&mut stream, host, port, proxy_user, proxy_pass)?;
-                debug!("CONNECT tunnel established for {}:{} ({} leftover bytes)", host, port, leftover.len());
+                let (tunneled_stream, leftover) =
+                    self.establish_connect_tunnel(&mut stream, host, port, proxy_user, proxy_pass)?;
+                debug!(
+                    "CONNECT tunnel established for {}:{} ({} leftover bytes)",
+                    host,
+                    port,
+                    leftover.len()
+                );
 
                 // Now wrap with TLS, injecting leftover bytes so the TLS layer sees them first
                 let tls_config = ut_net::tls::TlsConfig::from_core(&self.config.tls);
                 let tls_connector = ut_net::tls::RustlsConnector::new();
-                let mut tls_stream = tls_connector.connect(
-                    Box::new(ut_net::transport::TcpTransport::with_prefix(tunneled_stream, leftover)),
-                    host,
-                    port,
-                    &tls_config,
-                ).map_err(|e| RetrieveError::Protocol(WgetError::Tls(ut_core::error::TlsError::HandshakeFailed(e.to_string()))))?;
+                let mut tls_stream = tls_connector
+                    .connect(
+                        Box::new(ut_net::transport::TcpTransport::with_prefix(
+                            tunneled_stream,
+                            leftover,
+                        )),
+                        host,
+                        port,
+                        &tls_config,
+                    )
+                    .map_err(|e| {
+                        RetrieveError::Protocol(WgetError::Tls(
+                            ut_core::error::TlsError::HandshakeFailed(e.to_string()),
+                        ))
+                    })?;
 
                 // Send request over TLS
                 let serialized = request.serialize().map_err(RetrieveError::Io)?;
-                debug!("HTTPS request over proxy tunnel:\n{}", crate::utils::redact_sensitive_headers(&String::from_utf8_lossy(&serialized)));
+                debug!(
+                    "HTTPS request over proxy tunnel:\n{}",
+                    crate::utils::redact_sensitive_headers(&String::from_utf8_lossy(&serialized))
+                );
                 // Transport::write has write-all semantics by contract:
                 // rustls_impl.rs absorbs the whole buffer via
                 // writer().write_all() and then drains every pending TLS
@@ -341,9 +388,12 @@ impl Retriever {
                 // alive 在 is_alive 探测与写出之间被服务器关闭的竞态
                 // 窗口内，幂等请求在新连接重试安全）；非幂等方法维持
                 // 终态（重试会重放可能已到达服务器的请求）。
-                tls_stream.write(&serialized).map_err(|e| RetrieveError::Protocol(
-                    classify_write_failure(request.method.as_str(), e.to_string())
-                ))?;
+                tls_stream.write(&serialized).map_err(|e| {
+                    RetrieveError::Protocol(classify_write_failure(
+                        request.method.as_str(),
+                        e.to_string(),
+                    ))
+                })?;
 
                 let (response, leftover) = {
                     let mut reader = TransportRead::new(&mut tls_stream);
@@ -354,13 +404,8 @@ impl Retriever {
                 Ok((response, leftover, source, None))
             } else {
                 // Plain HTTP over proxy
-                let proxy_req = build_proxy_request(
-                    request,
-                    &url.host,
-                    url.port,
-                    proxy_user,
-                    proxy_pass,
-                );
+                let proxy_req =
+                    build_proxy_request(request, &url.host, url.port, proxy_user, proxy_pass);
                 let serialized = proxy_req.serialize().map_err(RetrieveError::Io)?;
                 stream.write_all(&serialized).map_err(RetrieveError::Io)?;
                 stream.flush().map_err(RetrieveError::Io)?;
@@ -374,28 +419,41 @@ impl Retriever {
 
             if url.scheme.is_secure() {
                 // Try to reuse a pooled TLS connection (Keep-Alive)
-                let mut tls_stream = if let Some(pooled) = self.connection_pool.get_tls(host, port) {
+                let mut tls_stream = if let Some(pooled) = self.connection_pool.get_tls(host, port)
+                {
                     debug!("reusing pooled TLS connection to {}:{}", host, port);
                     pooled
                 } else {
                     let stream = self.create_tcp_stream(host, port)?;
                     let tls_config = ut_net::tls::TlsConfig::from_core(&self.config.tls);
                     let tls_connector = ut_net::tls::RustlsConnector::new();
-                    tls_connector.connect(
-                        Box::new(ut_net::transport::TcpTransport::new(stream)),
-                        host,
-                        port,
-                        &tls_config,
-                    ).map_err(|e| RetrieveError::Protocol(WgetError::Tls(ut_core::error::TlsError::HandshakeFailed(e.to_string()))))?
+                    tls_connector
+                        .connect(
+                            Box::new(ut_net::transport::TcpTransport::new(stream)),
+                            host,
+                            port,
+                            &tls_config,
+                        )
+                        .map_err(|e| {
+                            RetrieveError::Protocol(WgetError::Tls(
+                                ut_core::error::TlsError::HandshakeFailed(e.to_string()),
+                            ))
+                        })?
                 };
 
                 let serialized = request.serialize().map_err(RetrieveError::Io)?;
-                debug!("HTTPS request:\n{}", crate::utils::redact_sensitive_headers(&String::from_utf8_lossy(&serialized)));
+                debug!(
+                    "HTTPS request:\n{}",
+                    crate::utils::redact_sensitive_headers(&String::from_utf8_lossy(&serialized))
+                );
                 // write-all semantics: see the proxy-tunnel call site above.
                 // 协议审查 Y2 + §4.6-S5：同上——按幂等性区分。
-                tls_stream.write(&serialized).map_err(|e| RetrieveError::Protocol(
-                    classify_write_failure(request.method.as_str(), e.to_string())
-                ))?;
+                tls_stream.write(&serialized).map_err(|e| {
+                    RetrieveError::Protocol(classify_write_failure(
+                        request.method.as_str(),
+                        e.to_string(),
+                    ))
+                })?;
 
                 let (response, leftover) = {
                     let mut reader = TransportRead::new(&mut tls_stream);
@@ -408,7 +466,10 @@ impl Retriever {
             } else {
                 let mut stream = self.create_tcp_stream(host, port)?;
                 let serialized = request.serialize().map_err(RetrieveError::Io)?;
-                debug!("HTTP request:\n{}", crate::utils::redact_sensitive_headers(&String::from_utf8_lossy(&serialized)));
+                debug!(
+                    "HTTP request:\n{}",
+                    crate::utils::redact_sensitive_headers(&String::from_utf8_lossy(&serialized))
+                );
                 stream.write_all(&serialized).map_err(RetrieveError::Io)?;
                 stream.flush().map_err(RetrieveError::Io)?;
 

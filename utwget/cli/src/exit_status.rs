@@ -151,9 +151,7 @@ impl ExitStatus {
     ///     current = new
     /// ```
     pub fn aggregate(current: ExitStatus, new: ExitStatus) -> ExitStatus {
-        if new != ExitStatus::Success
-            && (current == ExitStatus::Success || new < current)
-        {
+        if new != ExitStatus::Success && (current == ExitStatus::Success || new < current) {
             new
         } else {
             current

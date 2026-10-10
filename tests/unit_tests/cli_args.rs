@@ -36,7 +36,8 @@ fn apply_args_default_keeps_certificate_verification() {
 fn apply_args_check_certificate_enables_verification() {
     let mut config = Config::default();
     // Explicit positive flag (no-op vs default, but must not disable).
-    let args = Args::try_parse_from(["utwget", "--check-certificate", "http://example.com/"]).unwrap();
+    let args =
+        Args::try_parse_from(["utwget", "--check-certificate", "http://example.com/"]).unwrap();
     let _ = apply_args(&mut config, &args);
     assert_eq!(config.tls.check_certificate, ut_core::CheckCertMode::On);
 }
@@ -45,7 +46,10 @@ fn apply_args_check_certificate_enables_verification() {
 fn apply_args_ca_certificate_sets_path() {
     let mut config = Config::default();
     let args = Args::try_parse_from([
-        "utwget", "--ca-certificate", "/tmp/opencode/ca.pem", "http://example.com/",
+        "utwget",
+        "--ca-certificate",
+        "/tmp/opencode/ca.pem",
+        "http://example.com/",
     ])
     .unwrap();
     let _ = apply_args(&mut config, &args);
@@ -61,7 +65,8 @@ fn apply_args_no_check_certificate_survives_wgetrc_overrides() {
     // (apply_args runs after wgetrc application, see cli/main.rs).
     let mut config = Config::default();
     config.tls.check_certificate = ut_core::CheckCertMode::On;
-    let args = Args::try_parse_from(["utwget", "--no-check-certificate", "http://example.com/"]).unwrap();
+    let args =
+        Args::try_parse_from(["utwget", "--no-check-certificate", "http://example.com/"]).unwrap();
     let _ = apply_args(&mut config, &args);
     assert_eq!(config.tls.check_certificate, ut_core::CheckCertMode::Off);
 }
@@ -126,7 +131,13 @@ fn short_options_with_value_includes_j_and_common_wget_shorts() {
 #[test]
 fn long_options_with_value_includes_core_wget_options() {
     let longs = utwget_cli::args::long_options_with_value();
-    for expected in ["level", "output-document", "directory-prefix", "timeout", "user-agent"] {
+    for expected in [
+        "level",
+        "output-document",
+        "directory-prefix",
+        "timeout",
+        "user-agent",
+    ] {
         assert!(
             longs.iter().any(|l| l == expected),
             "--{} must be recognized as value-taking, got {:?}",
@@ -190,10 +201,15 @@ fn progress_dot_default_form_accepted() {
 #[test]
 fn progress_dot_bytes_form_customizes_geometry() {
     let mut config = Config::default();
-    let args = Args::try_parse_from(["utwget", "--progress=dot:bytes=2048,5,40", "http://x/"]).unwrap();
+    let args =
+        Args::try_parse_from(["utwget", "--progress=dot:bytes=2048,5,40", "http://x/"]).unwrap();
     let _ = utwget_cli::app::apply_args(&mut config, &args);
     match config.progress.style {
-        ut_core::ProgressStyle::Dot { bytes_per_dot, dots_per_line, spacing } => {
+        ut_core::ProgressStyle::Dot {
+            bytes_per_dot,
+            dots_per_line,
+            spacing,
+        } => {
             assert_eq!(bytes_per_dot, 2048);
             assert_eq!(spacing, 5);
             assert_eq!(dots_per_line, 40);
@@ -209,15 +225,21 @@ fn progress_bar_force_overrides_noscroll() {
     let _ = utwget_cli::app::apply_args(&mut config, &args);
     // 测试进程的 stdout 不是 tty：无 force 时 force_noscroll 应为 true，
     // bar:force 必须显式覆盖为 false（非 tty 也绘制进度条）。
-    assert!(!config.progress.force_noscroll,
-        "bar:force must override non-tty noscroll detection");
+    assert!(
+        !config.progress.force_noscroll,
+        "bar:force must override non-tty noscroll detection"
+    );
 
     let mut config2 = Config::default();
     let args2 = Args::try_parse_from(["utwget", "--progress=bar", "http://x/"]).unwrap();
     let _ = utwget_cli::app::apply_args(&mut config2, &args2);
-    assert!(config2.progress.force_noscroll,
-        "non-tty default should keep noscroll");
-    let Ok((style, force)) = utwget_cli::app::parse_progress_style_full("bar:force") else { panic!("bar:force must parse"); };
+    assert!(
+        config2.progress.force_noscroll,
+        "non-tty default should keep noscroll"
+    );
+    let Ok((style, force)) = utwget_cli::app::parse_progress_style_full("bar:force") else {
+        panic!("bar:force must parse");
+    };
     assert!(matches!(style, ut_core::ProgressStyle::Bar));
     assert_eq!(force, Some(false));
 }
@@ -233,7 +255,10 @@ fn strict_comments_flag_wired_into_config() {
     let mut config = Config::default();
     let args = Args::try_parse_from(["utwget", "--strict-comments", "http://x/"]).unwrap();
     let _ = utwget_cli::app::apply_args(&mut config, &args);
-    assert!(config.recursive.strict_comments, "--strict-comments must set the flag");
+    assert!(
+        config.recursive.strict_comments,
+        "--strict-comments must set the flag"
+    );
 }
 
 #[test]
@@ -241,7 +266,10 @@ fn strict_comments_default_is_off() {
     let mut config = Config::default();
     let args = Args::try_parse_from(["utwget", "http://x/"]).unwrap();
     let _ = utwget_cli::app::apply_args(&mut config, &args);
-    assert!(!config.recursive.strict_comments, "default must be lenient (wget default)");
+    assert!(
+        !config.recursive.strict_comments,
+        "default must be lenient (wget default)"
+    );
 }
 
 // ============================================================================
@@ -265,7 +293,8 @@ fn rearrange_moves_options_before_urls() {
 #[test]
 fn rearrange_double_dash_keeps_lookalike_option_as_url() {
     // A URL that looks like an option must stay a URL after `--`.
-    let out = rearrange_args_from(&argv(&["-O", "out.txt", "--", "--use-askpass=/tmp/evil"])).unwrap();
+    let out =
+        rearrange_args_from(&argv(&["-O", "out.txt", "--", "--use-askpass=/tmp/evil"])).unwrap();
     assert_eq!(
         out,
         argv(&["-O", "out.txt", "--", "--use-askpass=/tmp/evil"])
@@ -274,7 +303,14 @@ fn rearrange_double_dash_keeps_lookalike_option_as_url() {
 
 #[test]
 fn rearrange_double_dash_mixed_with_normal_urls() {
-    let out = rearrange_args_from(&argv(&["http://a.com", "--", "-O", "out.txt", "http://b.com"])).unwrap();
+    let out = rearrange_args_from(&argv(&[
+        "http://a.com",
+        "--",
+        "-O",
+        "out.txt",
+        "http://b.com",
+    ]))
+    .unwrap();
     assert_eq!(
         out,
         argv(&["http://a.com", "--", "-O", "out.txt", "http://b.com"])
@@ -287,7 +323,8 @@ fn rearrange_no_foo_rewrite_skipped_after_double_dash() {
     // declared clap flag, so before `--` it is rewritten to the hidden
     // `--_no-timestamping` form; after `--` the identical token is a URL
     // and must be left untouched.
-    let out = rearrange_args_from(&argv(&["--no-timestamping", "--", "--no-timestamping"])).unwrap();
+    let out =
+        rearrange_args_from(&argv(&["--no-timestamping", "--", "--no-timestamping"])).unwrap();
     assert_eq!(
         out,
         argv(&["--_no-timestamping", "--", "--no-timestamping"])
@@ -311,8 +348,7 @@ fn rearrange_missing_option_value_errors() {
 fn rearrange_short_option_takes_dash_prefixed_value() {
     // 回归（M8）：`-O http://x` 此前把 URL 当 URL（拒绝 '-' 开头的
     // 值），与 getopt/wget 相反——下一参数即值。
-    let out = rearrange_args_from(&argv(&["-O", "-weird-name.txt"]))
-        .unwrap();
+    let out = rearrange_args_from(&argv(&["-O", "-weird-name.txt"])).unwrap();
     assert_eq!(out, argv(&["-O", "-weird-name.txt"]));
 }
 
@@ -322,19 +358,44 @@ fn positive_flags_are_consumed_into_config() {
     use utwget_cli::app::apply_args;
     use utwget_cli::args::Args;
 
-    let args = Args::try_parse_from(["utwget", "--cookies", "--passive-ftp",
-        "--proxy", "--if-modified-since", "--use-server-timestamps",
-        "--iri", "--check-certificate", "--dns-cache", "--parent",
-        "--host-directories", "--directories", "--clobber", "--remove-listing"])
-        .expect("parse");
+    let args = Args::try_parse_from([
+        "utwget",
+        "--cookies",
+        "--passive-ftp",
+        "--proxy",
+        "--if-modified-since",
+        "--use-server-timestamps",
+        "--iri",
+        "--check-certificate",
+        "--dns-cache",
+        "--parent",
+        "--host-directories",
+        "--directories",
+        "--clobber",
+        "--remove-listing",
+    ])
+    .expect("parse");
     let mut config = ut_core::Config {
-        cookie: ut_core::config::CookieConfig { enabled: false, ..Default::default() },
-        proxy: ut_core::config::ProxyConfig { use_proxy: false, ..Default::default() },
-        recursive: ut_core::config::RecursiveConfig { no_parent: true, ..Default::default() },
+        cookie: ut_core::config::CookieConfig {
+            enabled: false,
+            ..Default::default()
+        },
+        proxy: ut_core::config::ProxyConfig {
+            use_proxy: false,
+            ..Default::default()
+        },
+        recursive: ut_core::config::RecursiveConfig {
+            no_parent: true,
+            ..Default::default()
+        },
         no_host_directories: true,
         no_directories: true,
         noclobber: true,
-        ftp: ut_core::config::FtpConfig { passive: false, remove_listing: false, ..Default::default() },
+        ftp: ut_core::config::FtpConfig {
+            passive: false,
+            remove_listing: false,
+            ..Default::default()
+        },
         ..Default::default()
     };
     apply_args(&mut config, &args).unwrap();
@@ -350,7 +411,10 @@ fn positive_flags_are_consumed_into_config() {
     assert!(config.if_modified_since);
     assert!(config.use_server_timestamps);
     assert!(config.iri.enabled);
-    assert_eq!(config.tls.check_certificate, ut_core::types::CheckCertMode::On);
+    assert_eq!(
+        config.tls.check_certificate,
+        ut_core::types::CheckCertMode::On
+    );
     assert!(!config.no_dns_cache);
 }
 
@@ -361,7 +425,8 @@ fn positive_flags_are_consumed_into_config() {
 #[test]
 fn sanity_timestamping_with_noclobber_is_fatal() {
     let mut config = Config::default();
-    let args = Args::try_parse_from(["utwget", "-N", "--no-clobber", "http://example.com/"]).unwrap();
+    let args =
+        Args::try_parse_from(["utwget", "-N", "--no-clobber", "http://example.com/"]).unwrap();
     config.timestamping = true;
     config.noclobber = true;
     let err = utwget_cli::app::sanity_checks(&mut config, &args);
@@ -371,18 +436,20 @@ fn sanity_timestamping_with_noclobber_is_fatal() {
 #[test]
 fn sanity_inet4_with_inet6_is_fatal() {
     let mut config = Config::default();
-    let args =
-        Args::try_parse_from(["utwget", "-4", "-6", "http://example.com/"]).unwrap();
+    let args = Args::try_parse_from(["utwget", "-4", "-6", "http://example.com/"]).unwrap();
     let err = utwget_cli::app::sanity_checks(&mut config, &args);
     assert!(err.is_err(), "-4 + -6 must be rejected (GNU main.c:1653)");
 }
 
 #[test]
 fn sanity_noclobber_with_convert_links_disables_nc() {
-    let mut config = Config::default();
-    config.noclobber = true;
-    config.convert_links = true;
-    let args = Args::try_parse_from(["utwget", "--no-clobber", "-k", "http://example.com/"]).unwrap();
+    let mut config = Config {
+        noclobber: true,
+        convert_links: true,
+        ..Default::default()
+    };
+    let args =
+        Args::try_parse_from(["utwget", "--no-clobber", "-k", "http://example.com/"]).unwrap();
     let _ = utwget_cli::app::sanity_checks(&mut config, &args);
     assert!(
         !config.noclobber,
@@ -406,8 +473,7 @@ fn sanity_spider_forces_no_dirstruct() {
 fn sanity_method_head_enables_spider() {
     let mut config = Config::default();
     config.http.method = Some(ut_core::types::HttpMethod::Head);
-    let args =
-        Args::try_parse_from(["utwget", "--method=HEAD", "http://example.com/"]).unwrap();
+    let args = Args::try_parse_from(["utwget", "--method=HEAD", "http://example.com/"]).unwrap();
     let _ = utwget_cli::app::sanity_checks(&mut config, &args);
     assert!(
         config.recursive.spider,
@@ -417,12 +483,26 @@ fn sanity_method_head_enables_spider() {
 
 #[test]
 fn sanity_output_document_with_convert_and_recursive_is_fatal() {
-    let mut config = Config::default();
-    config.output_document = Some(std::path::PathBuf::from("out.bin"));
-    config.convert_links = true;
-    let args = Args::try_parse_from(["utwget", "-k", "-r", "-O", "out.bin", "http://a/", "http://b/"]).unwrap();
+    let mut config = Config {
+        output_document: Some(std::path::PathBuf::from("out.bin")),
+        convert_links: true,
+        ..Default::default()
+    };
+    let args = Args::try_parse_from([
+        "utwget",
+        "-k",
+        "-r",
+        "-O",
+        "out.bin",
+        "http://a/",
+        "http://b/",
+    ])
+    .unwrap();
     let err = utwget_cli::app::sanity_checks(&mut config, &args);
-    assert!(err.is_err(), "-O + -k + -r must be rejected (GNU main.c:1662)");
+    assert!(
+        err.is_err(),
+        "-O + -k + -r must be rejected (GNU main.c:1662)"
+    );
 }
 
 #[test]
@@ -443,14 +523,18 @@ fn execute_commands_apply_at_position() {
 
     // `-e tries=5 --tries=1` → GNU 语义 tries=1（后续选项覆盖）。
     let argv: Vec<String> = ["utwget", "-e", "tries=5", "--tries=1"]
-        .iter().map(|s| s.to_string()).collect();
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     let mut config = Config::default();
     apply_cli_positional(&mut config, &argv).unwrap();
     assert_eq!(config.tries, 1);
 
     // `--tries=1 -e tries=5` → GNU 语义 tries=5（-e 位置在后）。
     let argv: Vec<String> = ["utwget", "--tries=1", "-e", "tries=5"]
-        .iter().map(|s| s.to_string()).collect();
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     let mut config = Config::default();
     apply_cli_positional(&mut config, &argv).unwrap();
     assert_eq!(config.tries, 5);

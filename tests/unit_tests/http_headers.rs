@@ -3,15 +3,12 @@
 //! Tests cover header line parsing, status line parsing, and header formatting.
 
 use ut_http::headers::{
-    parse_header_line, parse_status_line, format_header_line,
-    CONTENT_LENGTH, CONTENT_TYPE, TRANSFER_ENCODING, LOCATION,
-    WWW_AUTHENTICATE, AUTHORIZATION, HOST, USER_AGENT, CONNECTION,
-    ACCEPT, ACCEPT_ENCODING, RANGE, IF_MODIFIED_SINCE, ETAG,
-    SET_COOKIE, COOKIE, CONTENT_DISPOSITION, LAST_MODIFIED,
-    ACCEPT_RANGES, CONTENT_ENCODING, CACHE_CONTROL, EXPIRES,
-    DATE, SERVER, RETRY_AFTER, CONTENT_RANGE, VARY,
-    STRICT_TRANSPORT_SECURITY, PROXY_AUTHENTICATE, PROXY_AUTHORIZATION,
-    REFERER, KEEP_ALIVE,
+    format_header_line, parse_header_line, parse_status_line, ACCEPT, ACCEPT_ENCODING,
+    ACCEPT_RANGES, AUTHORIZATION, CACHE_CONTROL, CONNECTION, CONTENT_DISPOSITION, CONTENT_ENCODING,
+    CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, DATE, ETAG, EXPIRES, HOST,
+    IF_MODIFIED_SINCE, KEEP_ALIVE, LAST_MODIFIED, LOCATION, PROXY_AUTHENTICATE,
+    PROXY_AUTHORIZATION, RANGE, REFERER, RETRY_AFTER, SERVER, SET_COOKIE,
+    STRICT_TRANSPORT_SECURITY, TRANSFER_ENCODING, USER_AGENT, VARY, WWW_AUTHENTICATE,
 };
 
 // =============================================================================
@@ -67,7 +64,8 @@ fn test_parse_header_line_multiple_colons() {
 
 #[test]
 fn test_parse_header_line_quoted_value() {
-    let (key, value) = parse_header_line(r#"Content-Disposition: attachment; filename="test.txt""#).unwrap();
+    let (key, value) =
+        parse_header_line(r#"Content-Disposition: attachment; filename="test.txt""#).unwrap();
     assert_eq!(key, "Content-Disposition");
     assert_eq!(value, r#"attachment; filename="test.txt""#);
 }
@@ -115,7 +113,8 @@ fn test_parse_status_line_404_not_found() {
 
 #[test]
 fn test_parse_status_line_500_internal_error() {
-    let (version, code, reason) = parse_status_line("HTTP/1.1 500 Internal Server Error\r\n").unwrap();
+    let (version, code, reason) =
+        parse_status_line("HTTP/1.1 500 Internal Server Error\r\n").unwrap();
     assert_eq!(version, "HTTP/1.1");
     assert_eq!(code, 500);
     assert_eq!(reason, "Internal Server Error");
@@ -266,14 +265,21 @@ fn test_multiple_headers_parsing() {
         "Connection: keep-alive\r\n",
     ];
 
-    let parsed: Vec<_> = headers.iter()
+    let parsed: Vec<_> = headers
+        .iter()
         .map(|h| parse_header_line(h).unwrap())
         .collect();
 
     assert_eq!(parsed[0], ("Host".to_string(), "example.com".to_string()));
-    assert_eq!(parsed[1], ("Content-Type".to_string(), "text/html".to_string()));
+    assert_eq!(
+        parsed[1],
+        ("Content-Type".to_string(), "text/html".to_string())
+    );
     assert_eq!(parsed[2], ("Content-Length".to_string(), "123".to_string()));
-    assert_eq!(parsed[3], ("Connection".to_string(), "keep-alive".to_string()));
+    assert_eq!(
+        parsed[3],
+        ("Connection".to_string(), "keep-alive".to_string())
+    );
 }
 
 #[test]

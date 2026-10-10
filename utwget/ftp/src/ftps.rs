@@ -23,8 +23,8 @@ use std::time::Duration;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection};
 
+use crate::client::{validate_ftp_input, FtpError};
 use crate::command::FtpResponse;
-use crate::client::{FtpError, validate_ftp_input};
 use ut_core::types::SecureProtocol;
 
 /// HTTP CONNECT proxy tunnel for FTPS connections.
@@ -211,7 +211,8 @@ pub fn validate_pasv_ip(
 
 /// Injected TCP connector for direct connections: shared DNS-cache /
 /// family-filter / SSRF pipeline provided by the retriever.
-pub type TcpConnector = std::sync::Arc<dyn Fn(&str, u16) -> std::io::Result<TcpStream> + Send + Sync>;
+pub type TcpConnector =
+    std::sync::Arc<dyn Fn(&str, u16) -> std::io::Result<TcpStream> + Send + Sync>;
 
 /// FTPS client supporting FTP over TLS/SSL
 pub struct FtpsClient {
@@ -281,7 +282,8 @@ impl TlsConnection {
             // before blocking on the socket for more (a handshake flight and
             // trailing data may arrive in the same TCP segment; read_tls()
             // itself only pulls new bytes from the socket).
-            self.conn.process_new_packets()
+            self.conn
+                .process_new_packets()
                 .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
 
             // Processing may have queued output (e.g. the TLS 1.3 client
@@ -292,7 +294,10 @@ impl TlsConnection {
 
             if self.conn.wants_read() {
                 if self.conn.read_tls(&mut self.stream)? == 0 {
-                    return Err(io::Error::new(io::ErrorKind::ConnectionReset, "connection closed"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::ConnectionReset,
+                        "connection closed",
+                    ));
                 }
                 continue;
             }
@@ -308,14 +313,16 @@ impl TlsConnection {
             // Process any records already buffered from a previous read_tls
             // before blocking on the socket for more (records may have been
             // pulled in the same TCP segment as the handshake flight).
-            self.conn.process_new_packets()
+            self.conn
+                .process_new_packets()
                 .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
             // Try to read from the TLS reader first
             match self.conn.reader().read(buf) {
                 Ok(0) => {}
                 Ok(n) => return Ok(n),
-                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof
-                    || e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(e)
+                    if e.kind() == io::ErrorKind::UnexpectedEof
+                        || e.kind() == io::ErrorKind::WouldBlock => {}
                 Err(e) => return Err(e),
             }
             // No buffered data: pull more TLS records from the network
@@ -395,10 +402,7 @@ impl FtpsClient {
     /// 审查（架构详评 1）：FTPS 直连此前走裸 `TcpStream::connect`，
     /// 绕过 retriever 的 DNS 缓存 / --force-ipv4v6 / 连接期 SSRF 检查。
     /// retriever 注入其共享连接管线后，FTPS 与 HTTP/plain-FTP 同源。
-    pub fn with_tcp_connector(
-        mut self,
-        connector: TcpConnector,
-    ) -> Self {
+    pub fn with_tcp_connector(mut self, connector: TcpConnector) -> Self {
         self.tcp_connector = Some(connector);
         self
     }
@@ -412,12 +416,7 @@ impl FtpsClient {
     /// starting the TLS/FTP session out of sync would corrupt the whole
     /// transfer (review bug#11: the old BufReader implementation silently
     /// DROPPED those bytes instead, desyncing the TLS handshake).
-    fn open_tcp(
-        &self,
-        host: &str,
-        port: u16,
-        timeout: Duration,
-    ) -> Result<TcpStream, FtpError> {
+    fn open_tcp(&self, host: &str, port: u16, timeout: Duration) -> Result<TcpStream, FtpError> {
         if let Some(p) = &self.http_proxy {
             let (stream, leftover) = ut_net::proxy::connect_via_proxy(
                 &p.host,
@@ -536,7 +535,8 @@ impl FtpsClient {
 
         if !welcome.is_positive_completion {
             return Err(FtpError::Connect(format!(
-                "server refused connection: {} {}", welcome.code, welcome.text
+                "server refused connection: {} {}",
+                welcome.code, welcome.text
             )));
         }
 
@@ -583,11 +583,14 @@ impl FtpsClient {
         let first_line = read_line(stream)?;
         let trimmed = first_line.trim_end_matches(['\r', '\n']);
         if trimmed.len() < 3 {
-            return Err(FtpError::ParseError(format!("response too short: {}", trimmed)));
+            return Err(FtpError::ParseError(format!(
+                "response too short: {}",
+                trimmed
+            )));
         }
-        let code: u16 = trimmed[..3].parse().map_err(|_| {
-            FtpError::ParseError(format!("invalid code: {}", &trimmed[..3]))
-        })?;
+        let code: u16 = trimmed[..3]
+            .parse()
+            .map_err(|_| FtpError::ParseError(format!("invalid code: {}", &trimmed[..3])))?;
         log::debug!("FTPS < {}", trimmed);
 
         let classify = |code: u16| -> (bool, bool, bool, bool, bool) {
@@ -651,11 +654,15 @@ impl FtpsClient {
     /// Send command to plain TCP stream
     fn send_cmd_to_stream(&self, stream: &mut TcpStream, cmd: &str) -> Result<(), FtpError> {
         let cmd_bytes = format!("{}\r\n", cmd);
-        stream.write_all(cmd_bytes.as_bytes())
+        stream
+            .write_all(cmd_bytes.as_bytes())
             .map_err(FtpError::Io)?;
-        stream.flush()
-            .map_err(FtpError::Io)?;
-        let log_cmd = if cmd.starts_with("PASS ") { "PASS <redacted>" } else { cmd };
+        stream.flush().map_err(FtpError::Io)?;
+        let log_cmd = if cmd.starts_with("PASS ") {
+            "PASS <redacted>"
+        } else {
+            cmd
+        };
         log::debug!("FTPS > {}", log_cmd);
         Ok(())
     }
@@ -663,7 +670,9 @@ impl FtpsClient {
     /// Upgrade plain FTP connection to TLS (AUTH TLS)
     fn upgrade_to_tls(&mut self, host: &str) -> Result<(), FtpError> {
         // Get the raw stream
-        let mut stream = self.raw_stream.take()
+        let mut stream = self
+            .raw_stream
+            .take()
             .ok_or_else(|| FtpError::Connect("no control connection".into()))?;
 
         // Send AUTH TLS command
@@ -676,7 +685,8 @@ impl FtpsClient {
             let resp2 = self.read_response_from_stream(&mut stream)?;
             if !resp2.is_positive_completion {
                 return Err(FtpError::Connect(format!(
-                    "server does not support TLS: {} {}", resp2.code, resp2.text
+                    "server does not support TLS: {} {}",
+                    resp2.code, resp2.text
                 )));
             }
         }
@@ -699,7 +709,10 @@ impl FtpsClient {
                 self.config.require_data_tls = false;
                 log::debug!("FTPS: data channel set to cleartext (PROT C)");
             } else {
-                log::warn!("FTPS: server refused PROT C ({}); data channel may be encrypted", resp.text.trim());
+                log::warn!(
+                    "FTPS: server refused PROT C ({}); data channel may be encrypted",
+                    resp.text.trim()
+                );
             }
         } else {
             self.send_cmd("PROT P")?;
@@ -798,20 +811,24 @@ impl FtpsClient {
     fn send_cmd(&mut self, cmd: &str) -> Result<(), FtpError> {
         if let Some(ref mut tls) = self.ctrl_tls {
             let mut writer = tls.conn.writer();
-            writer.write_all(format!("{}\r\n", cmd).as_bytes())
+            writer
+                .write_all(format!("{}\r\n", cmd).as_bytes())
                 .map_err(FtpError::Io)?;
             writer.flush().map_err(FtpError::Io)?;
 
             // Flush TLS layer
             while tls.conn.wants_write() {
-                tls.conn.write_tls(&mut tls.stream)
-                    .map_err(FtpError::Io)?;
+                tls.conn.write_tls(&mut tls.stream).map_err(FtpError::Io)?;
             }
         } else {
             return Err(FtpError::Connect("not connected (TLS required)".into()));
         }
 
-        let log_cmd = if cmd.starts_with("PASS ") { "PASS <redacted>" } else { cmd };
+        let log_cmd = if cmd.starts_with("PASS ") {
+            "PASS <redacted>"
+        } else {
+            cmd
+        };
         log::debug!("FTPS > {}", log_cmd);
         Ok(())
     }
@@ -830,7 +847,9 @@ impl FtpsClient {
         // Seed with unconsumed plaintext from a previous response burst (M10).
         let mut data: Vec<u8> = std::mem::take(&mut self.pending_response_bytes);
 
-        let tls = self.ctrl_tls.as_mut()
+        let tls = self
+            .ctrl_tls
+            .as_mut()
             .ok_or_else(|| FtpError::Connect("not connected (TLS required)".into()))?;
 
         loop {
@@ -840,7 +859,8 @@ impl FtpsClient {
             // in rustls' internal deframer buffer; read_tls() blocks for NEW
             // socket data regardless, so skipping this step deadlocks until
             // the peer sends more (or times out).
-            tls.conn.process_new_packets()
+            tls.conn
+                .process_new_packets()
                 .map_err(|e| FtpError::Connect(format!("TLS error: {}", e)))?;
 
             // Drain any plaintext rustls has already produced BEFORE pulling
@@ -1046,7 +1066,10 @@ impl FtpsClient {
     /// # Returns
     ///
     /// `Some(datetime)` if the command succeeds, `None` if unsupported.
-    pub fn mdtm(&mut self, filename: &str) -> Result<Option<chrono::DateTime<chrono::Utc>>, FtpError> {
+    pub fn mdtm(
+        &mut self,
+        filename: &str,
+    ) -> Result<Option<chrono::DateTime<chrono::Utc>>, FtpError> {
         validate_ftp_input(filename)?;
         self.send_cmd(&format!("MDTM {}", filename))?;
         let resp = self.read_response()?;
@@ -1107,7 +1130,8 @@ impl FtpsClient {
 
         if !resp.is_positive_completion {
             return Err(FtpError::DataConnectFailed(format!(
-                "PASV failed: {} {}", resp.code, resp.text
+                "PASV failed: {} {}",
+                resp.code, resp.text
             )));
         }
 
@@ -1142,7 +1166,9 @@ impl FtpsClient {
                     log::warn!(
                         "FTPS PASV address {}:{} does not match control connection peer {}; \
                          connecting anyway (possible FTP bounce attack, GNU wget behavior)",
-                        host, port, peer_ip
+                        host,
+                        port,
+                        peer_ip
                     );
                 }
             } else {
@@ -1205,8 +1231,10 @@ impl FtpsClient {
                 let octets = v4.octets();
                 let port_hi = port / 256;
                 let port_lo = port % 256;
-                format!("PORT {},{},{},{},{},{}",
-                    octets[0], octets[1], octets[2], octets[3], port_hi, port_lo)
+                format!(
+                    "PORT {},{},{},{},{},{}",
+                    octets[0], octets[1], octets[2], octets[3], port_hi, port_lo
+                )
             }
             std::net::IpAddr::V6(v6) => {
                 format!("EPRT |2|{}|{}|", v6, port)
@@ -1217,7 +1245,8 @@ impl FtpsClient {
         let resp = self.read_response()?;
         if !resp.is_positive_completion {
             return Err(FtpError::DataConnectFailed(format!(
-                "{} failed: {} {}", cmd, resp.code, resp.text
+                "{} failed: {} {}",
+                cmd, resp.code, resp.text
             )));
         }
         log::debug!("FTPS active mode: {}", cmd);
@@ -1279,21 +1308,25 @@ impl FtpsClient {
             // 其余 5xx → CommandFailed（FtpServerError → exit 8）。
             if transfer_resp.code == 550 {
                 return Err(FtpError::FileNotFound(format!(
-                    "RETR {}: {}", filename, transfer_resp.text
+                    "RETR {}: {}",
+                    filename, transfer_resp.text
                 )));
             }
             return Err(FtpError::CommandFailed {
                 code: transfer_resp.code,
-                message: format!("expected 1xx for RETR, got {}: {}",
-                    transfer_resp.code, transfer_resp.text),
+                message: format!(
+                    "expected 1xx for RETR, got {}: {}",
+                    transfer_resp.code, transfer_resp.text
+                ),
             });
         }
 
         // Establish data connection: accept (active) or connect (passive)
         let mut data_tcp = if let Some(listener) = listener {
             // Active mode: accept the server's incoming connection
-            let (stream, addr) = listener.accept()
-                .map_err(|e| FtpError::DataConnectFailed(format!("active mode accept failed: {}", e)))?;
+            let (stream, addr) = listener.accept().map_err(|e| {
+                FtpError::DataConnectFailed(format!("active mode accept failed: {}", e))
+            })?;
             log::debug!("FTPS active mode data connection from {}", addr);
             stream
         } else {
@@ -1322,9 +1355,15 @@ impl FtpsClient {
             let mut buf = [0u8; 64 * 1024];
 
             loop {
-                let n = data_tls.read(&mut buf).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
-                if n == 0 { break; }
-                output.write_all(&buf[..n]).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
+                let n = data_tls
+                    .read(&mut buf)
+                    .map_err(|e| FtpError::TransferFailed(e.to_string()))?;
+                if n == 0 {
+                    break;
+                }
+                output
+                    .write_all(&buf[..n])
+                    .map_err(|e| FtpError::TransferFailed(e.to_string()))?;
                 total_bytes += n as u64;
             }
 
@@ -1332,7 +1371,8 @@ impl FtpsClient {
             let done_resp = self.read_response()?;
             if !done_resp.is_positive_completion {
                 return Err(FtpError::TransferFailed(format!(
-                    "transfer not confirmed: {} {}", done_resp.code, done_resp.text
+                    "transfer not confirmed: {} {}",
+                    done_resp.code, done_resp.text
                 )));
             }
 
@@ -1347,9 +1387,14 @@ impl FtpsClient {
         let mut buf = [0u8; 64 * 1024];
 
         loop {
-            let n = std::io::Read::read(&mut data_tcp, &mut buf).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
-            if n == 0 { break; }
-            output.write_all(&buf[..n]).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
+            let n = std::io::Read::read(&mut data_tcp, &mut buf)
+                .map_err(|e| FtpError::TransferFailed(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            output
+                .write_all(&buf[..n])
+                .map_err(|e| FtpError::TransferFailed(e.to_string()))?;
             total_bytes += n as u64;
         }
 
@@ -1357,7 +1402,8 @@ impl FtpsClient {
         let done_resp = self.read_response()?;
         if !done_resp.is_positive_completion {
             return Err(FtpError::TransferFailed(format!(
-                "transfer not confirmed: {} {}", done_resp.code, done_resp.text
+                "transfer not confirmed: {} {}",
+                done_resp.code, done_resp.text
             )));
         }
 
@@ -1373,7 +1419,11 @@ impl FtpsClient {
     /// Run a directory-listing command (NLST/LIST) over a data connection
     /// and return the raw listing text. Shared by [`Self::nlst`] and
     /// [`Self::list`].
-    fn dir_transfer(&mut self, directory: Option<&str>, cmd_name: &str) -> Result<String, FtpError> {
+    fn dir_transfer(
+        &mut self,
+        directory: Option<&str>,
+        cmd_name: &str,
+    ) -> Result<String, FtpError> {
         if let Some(dir) = directory {
             validate_ftp_input(dir)?;
         }
@@ -1396,13 +1446,15 @@ impl FtpsClient {
         let transfer_resp = self.read_response()?;
         if !transfer_resp.is_positive_preliminary {
             return Err(FtpError::DataConnectFailed(format!(
-                "expected 1xx for {}, got {}: {}", cmd_name, transfer_resp.code, transfer_resp.text
+                "expected 1xx for {}, got {}: {}",
+                cmd_name, transfer_resp.code, transfer_resp.text
             )));
         }
 
         let mut data_tcp = if let Some(listener) = listener {
-            let (stream, addr) = listener.accept()
-                .map_err(|e| FtpError::DataConnectFailed(format!("active mode accept failed: {}", e)))?;
+            let (stream, addr) = listener.accept().map_err(|e| {
+                FtpError::DataConnectFailed(format!("active mode accept failed: {}", e))
+            })?;
             log::debug!("FTPS active mode data connection from {}", addr);
             stream
         } else {
@@ -1423,21 +1475,32 @@ impl FtpsClient {
             let mut data_tls = self.wrap_tls(data_tcp, &host)?;
             let mut buf = [0u8; 64 * 1024];
             loop {
-                let n = data_tls.read(&mut buf).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
-                if n == 0 { break; }
+                let n = data_tls
+                    .read(&mut buf)
+                    .map_err(|e| FtpError::TransferFailed(e.to_string()))?;
+                if n == 0 {
+                    break;
+                }
                 data.extend_from_slice(&buf[..n]);
                 if data.len() > MAX_NLST_SIZE {
-                    return Err(FtpError::TransferFailed("NLST response too large (exceeds 64MB)".into()));
+                    return Err(FtpError::TransferFailed(
+                        "NLST response too large (exceeds 64MB)".into(),
+                    ));
                 }
             }
         } else {
             let mut buf = [0u8; 64 * 1024];
             loop {
-                let n = std::io::Read::read(&mut data_tcp, &mut buf).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
-                if n == 0 { break; }
+                let n = std::io::Read::read(&mut data_tcp, &mut buf)
+                    .map_err(|e| FtpError::TransferFailed(e.to_string()))?;
+                if n == 0 {
+                    break;
+                }
                 data.extend_from_slice(&buf[..n]);
                 if data.len() > MAX_NLST_SIZE {
-                    return Err(FtpError::TransferFailed("NLST response too large (exceeds 64MB)".into()));
+                    return Err(FtpError::TransferFailed(
+                        "NLST response too large (exceeds 64MB)".into(),
+                    ));
                 }
             }
         }
@@ -1445,7 +1508,8 @@ impl FtpsClient {
         let done_resp = self.read_response()?;
         if !done_resp.is_positive_completion {
             return Err(FtpError::TransferFailed(format!(
-                "transfer not confirmed: {} {}", done_resp.code, done_resp.text
+                "transfer not confirmed: {} {}",
+                done_resp.code, done_resp.text
             )));
         }
 
@@ -1455,14 +1519,21 @@ impl FtpsClient {
     /// List directory entry NAMES via NLST.
     pub fn nlst(&mut self, directory: Option<&str>) -> Result<Vec<String>, FtpError> {
         let text = self.dir_transfer(directory, "NLST")?;
-        Ok(text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect())
+        Ok(text
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect())
     }
 
     /// List a directory with full details via LIST and parse the entries
     /// (permissions, sizes, types) — the FTPS counterpart of
     /// `FtpClient::list`, needed for directory downloads and `.listing`
     /// output (GNU wget ftp_get_listing).
-    pub fn list(&mut self, directory: Option<&str>) -> Result<Vec<crate::listing::FtpEntry>, FtpError> {
+    pub fn list(
+        &mut self,
+        directory: Option<&str>,
+    ) -> Result<Vec<crate::listing::FtpEntry>, FtpError> {
         let text = self.dir_transfer(directory, "LIST")?;
         Ok(crate::listing::parse_listing(&text))
     }
@@ -1492,6 +1563,3 @@ impl Drop for FtpsClient {
         let _ = self.quit();
     }
 }
-
-
-

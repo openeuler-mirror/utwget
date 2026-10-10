@@ -11,10 +11,7 @@ use ut_html::converter::relative_path;
 
 #[test]
 fn test_same_directory() {
-    let result = relative_path(
-        Path::new("example.com"),
-        Path::new("example.com/page.html"),
-    );
+    let result = relative_path(Path::new("example.com"), Path::new("example.com/page.html"));
     assert_eq!(result, "page.html");
 }
 
@@ -75,7 +72,10 @@ fn convert_preserves_fragment_on_local_links() {
     std::fs::write(&in_path, html).unwrap();
 
     let mut url_to_local = std::collections::HashMap::new();
-    url_to_local.insert("http://x.com/page2.html".to_string(), "page2.html".to_string());
+    url_to_local.insert(
+        "http://x.com/page2.html".to_string(),
+        "page2.html".to_string(),
+    );
 
     let converter = ut_html::LinkConverter::new();
     let opts = ut_html::ConvertOptions {
@@ -84,12 +84,14 @@ fn convert_preserves_fragment_on_local_links() {
         nullify_base: false,
         backup_converted: false,
     };
-    converter.convert_links_with_base(
-        in_path.to_str().unwrap(),
-        &url_to_local,
-        &opts,
-        Some("http://x.com/page1.html"),
-    ).unwrap();
+    converter
+        .convert_links_with_base(
+            in_path.to_str().unwrap(),
+            &url_to_local,
+            &opts,
+            Some("http://x.com/page1.html"),
+        )
+        .unwrap();
 
     let converted = std::fs::read_to_string(&in_path).unwrap();
     assert!(
@@ -116,7 +118,10 @@ fn convert_file_only_rewrites_basename_only() {
 
     let mut url_to_local = std::collections::HashMap::new();
     // Local file is at the FLAT dir root, not deep/dir/.
-    url_to_local.insert("http://x.com/deep/dir/page2.html".to_string(), "page2.html".to_string());
+    url_to_local.insert(
+        "http://x.com/deep/dir/page2.html".to_string(),
+        "page2.html".to_string(),
+    );
 
     let converter = ut_html::LinkConverter::new();
     let opts = ut_html::ConvertOptions {
@@ -125,12 +130,14 @@ fn convert_file_only_rewrites_basename_only() {
         nullify_base: false,
         backup_converted: false,
     };
-    converter.convert_links_with_base(
-        in_path.to_str().unwrap(),
-        &url_to_local,
-        &opts,
-        Some("http://x.com/page1.html"),
-    ).unwrap();
+    converter
+        .convert_links_with_base(
+            in_path.to_str().unwrap(),
+            &url_to_local,
+            &opts,
+            Some("http://x.com/page1.html"),
+        )
+        .unwrap();
 
     let converted = std::fs::read_to_string(&in_path).unwrap();
     // 架构 C1：wget convert_basename——本地 basename 与原 URL basename
@@ -158,7 +165,10 @@ fn convert_file_only_grafts_basename_onto_original_url() {
     std::fs::write(dir.join("page.html"), b"<html>p</html>").unwrap();
 
     let mut url_to_local = std::collections::HashMap::new();
-    url_to_local.insert("http://x.com/deep/dir/page".to_string(), "page.html".to_string());
+    url_to_local.insert(
+        "http://x.com/deep/dir/page".to_string(),
+        "page.html".to_string(),
+    );
 
     let converter = ut_html::LinkConverter::new();
     let opts = ut_html::ConvertOptions {
@@ -167,12 +177,14 @@ fn convert_file_only_grafts_basename_onto_original_url() {
         nullify_base: false,
         backup_converted: false,
     };
-    converter.convert_links_with_base(
-        in_path.to_str().unwrap(),
-        &url_to_local,
-        &opts,
-        Some("http://x.com/page1.html"),
-    ).unwrap();
+    converter
+        .convert_links_with_base(
+            in_path.to_str().unwrap(),
+            &url_to_local,
+            &opts,
+            Some("http://x.com/page1.html"),
+        )
+        .unwrap();
 
     let converted = std::fs::read_to_string(&in_path).unwrap();
     assert!(
@@ -231,17 +243,23 @@ fn convert_rewrites_all_attributes_from_shared_map() {
         nullify_base: false,
         backup_converted: false,
     };
-    converter.convert_links_with_base(
-        in_path.to_str().unwrap(),
-        &url_to_local,
-        &opts,
-        Some("http://x.com/page.html"),
-    ).unwrap();
+    converter
+        .convert_links_with_base(
+            in_path.to_str().unwrap(),
+            &url_to_local,
+            &opts,
+            Some("http://x.com/page.html"),
+        )
+        .unwrap();
 
     let converted = std::fs::read_to_string(&in_path).unwrap();
     for remote in [
-        "http://x.com/v.mp4", "http://x.com/a.mp3", "http://x.com/i.png",
-        "http://x.com/lo.png", "http://x.com/t.png", "http://x.com/c.png",
+        "http://x.com/v.mp4",
+        "http://x.com/a.mp3",
+        "http://x.com/i.png",
+        "http://x.com/lo.png",
+        "http://x.com/t.png",
+        "http://x.com/c.png",
     ] {
         assert!(
             !converted.contains(remote),
@@ -270,7 +288,10 @@ fn convert_does_not_touch_meta_or_base_href() {
     std::fs::write(&in_path, html).unwrap();
 
     let mut url_to_local = std::collections::HashMap::new();
-    url_to_local.insert("http://x.com/next.html".to_string(), "next.html".to_string());
+    url_to_local.insert(
+        "http://x.com/next.html".to_string(),
+        "next.html".to_string(),
+    );
 
     let converter = ut_html::LinkConverter::new();
     let opts = ut_html::ConvertOptions {
@@ -279,15 +300,21 @@ fn convert_does_not_touch_meta_or_base_href() {
         nullify_base: false,
         backup_converted: false,
     };
-    converter.convert_links_with_base(
-        in_path.to_str().unwrap(),
-        &url_to_local,
-        &opts,
-        Some("http://x.com/page.html"),
-    ).unwrap();
+    converter
+        .convert_links_with_base(
+            in_path.to_str().unwrap(),
+            &url_to_local,
+            &opts,
+            Some("http://x.com/page.html"),
+        )
+        .unwrap();
 
     let converted = std::fs::read_to_string(&in_path).unwrap();
-    assert!(converted.contains("<base href=\"http://x.com/dir/\">"), "base href must survive: {}", converted);
+    assert!(
+        converted.contains("<base href=\"http://x.com/dir/\">"),
+        "base href must survive: {}",
+        converted
+    );
     // 审查 §5.1-中2：meta refresh 目标**转换**（GNU
     // replace_attr_refresh_hack）——此前直接 return，-k 后跳转页
     // 离线仍指远程（原断言固化了旧行为）。
@@ -305,11 +332,10 @@ fn convert_does_not_touch_meta_or_base_href() {
 
 #[test]
 fn convert_links_preserves_latin1_bytes() {
-    use ut_html::{ConvertOptions, LinkConverter};
+    use ut_html::LinkConverter;
 
     // latin-1（ISO-8859-1）页面：0xC0-0xFF 高位字节 + meta charset 声明。
-    let mut html = b"<html><head><meta charset=\"iso-8859-1\"></head><body>"
-        .to_vec();
+    let mut html = b"<html><head><meta charset=\"iso-8859-1\"></head><body>".to_vec();
     html.extend_from_slice(&[0xC9, 0xC0]); // ÉÀ in latin-1
     html.extend_from_slice(b"<a href=\"page2.html\">link</a></body></html>");
     html.extend_from_slice(&[0xC8]); // È in latin-1
@@ -320,7 +346,10 @@ fn convert_links_preserves_latin1_bytes() {
     std::fs::write(&path, &html).unwrap();
 
     let mut url_to_local = std::collections::HashMap::new();
-    url_to_local.insert("http://x.com/page2.html".to_string(), "page2.html".to_string());
+    url_to_local.insert(
+        "http://x.com/page2.html".to_string(),
+        "page2.html".to_string(),
+    );
     let converter = LinkConverter::new();
     let opts = ut_html::ConvertOptions {
         convert_to_relative: true,
@@ -328,12 +357,14 @@ fn convert_links_preserves_latin1_bytes() {
         nullify_base: false,
         backup_converted: false,
     };
-    converter.convert_links_with_base(
-        path.to_str().unwrap(),
-        &url_to_local,
-        &opts,
-        Some("http://x.com/page.html"),
-    ).unwrap();
+    converter
+        .convert_links_with_base(
+            path.to_str().unwrap(),
+            &url_to_local,
+            &opts,
+            Some("http://x.com/page.html"),
+        )
+        .unwrap();
 
     let out = std::fs::read(&path).unwrap();
     // 字节保真：latin-1 高位字节原样保留（此前 from_utf8_lossy 替换为

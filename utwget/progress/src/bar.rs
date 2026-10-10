@@ -132,7 +132,11 @@ impl BarProgress {
         let effective = self.initial_bytes + self.downloaded;
         let total = self.total_size.unwrap_or(effective).max(effective);
         let pct = if total > 0 {
-            if effective >= total { 100 } else { (effective * 100) / total }
+            if effective >= total {
+                100
+            } else {
+                (effective * 100) / total
+            }
         } else {
             100
         };
@@ -175,7 +179,10 @@ impl BarProgress {
             } else {
                 format!("{:.1}s", elapsed_secs)
             };
-            let label = ut_core::i18n::translate_with_args("utwget.progress_elapsed", &[("time", time_str)]);
+            let label = ut_core::i18n::translate_with_args(
+                "utwget.progress_elapsed",
+                &[("time", time_str)],
+            );
             let label_width = label.width();
             if label_width < ETA_COLS {
                 format!("{}{}", label, " ".repeat(ETA_COLS - label_width))
@@ -189,7 +196,8 @@ impl BarProgress {
             let remaining = total - (self.initial_bytes + self.downloaded);
             let eta_secs = (remaining as f64 / speed) as u64;
             let time_str = format_eta(eta_secs);
-            let label = ut_core::i18n::translate_with_args("utwget.progress_eta", &[("time", time_str)]);
+            let label =
+                ut_core::i18n::translate_with_args("utwget.progress_eta", &[("time", time_str)]);
             let label_width = label.width();
             if label_width < ETA_COLS {
                 format!("{}{}", label, " ".repeat(ETA_COLS - label_width))
@@ -265,12 +273,7 @@ impl BarProgress {
         // Assemble the line (exactly term_width display columns)
         let line = format!(
             "{}{}{}{}{}{}",
-            filename_padded,
-            pct_str,
-            bar,
-            size_padded,
-            speed_str,
-            eta_str,
+            filename_padded, pct_str, bar, size_padded, speed_str, eta_str,
         );
 
         // Safety net: if line is still wider than term_width (shouldn't happen),
@@ -303,11 +306,7 @@ impl BarProgress {
             crate::format_speed_with_prefix(speed)
         };
 
-        format!(
-            "{:>10}{}",
-            format_size(self.downloaded),
-            speed_str,
-        )
+        format!("{:>10}{}", format_size(self.downloaded), speed_str,)
     }
 
     /// Flushes both stderr and stdout to ensure output is displayed immediately.
@@ -332,9 +331,15 @@ impl ProgressDisplay for BarProgress {
     /// * `resume_from` - Resume offset if continuing a partial download.
     fn begin(&mut self, url: &str, total_size: Option<u64>, resume_from: Option<u64>) {
         self.url = url.to_string();
-        self.filename = url.rsplit('/').next().unwrap_or(url)
-            .split('?').next().unwrap_or("")
-            .trim_end_matches('#').to_string();
+        self.filename = url
+            .rsplit('/')
+            .next()
+            .unwrap_or(url)
+            .split('?')
+            .next()
+            .unwrap_or("")
+            .trim_end_matches('#')
+            .to_string();
         self.total_size = total_size;
         self.resume_from = resume_from.unwrap_or(0);
         self.downloaded = 0;
@@ -351,7 +356,13 @@ impl ProgressDisplay for BarProgress {
         self.flush_line();
     }
 
-    fn begin_with_output_path(&mut self, url: &str, output_path: &str, total_size: Option<u64>, resume_from: Option<u64>) {
+    fn begin_with_output_path(
+        &mut self,
+        url: &str,
+        output_path: &str,
+        total_size: Option<u64>,
+        resume_from: Option<u64>,
+    ) {
         self.url = url.to_string();
         self.filename = output_path.to_string();
         self.total_size = total_size;
@@ -392,7 +403,8 @@ impl ProgressDisplay for BarProgress {
         let since_last = now.duration_since(self.last_update);
 
         // Sliding-window sample for the speed estimate (8.3-2).
-        self.samples.push_back((now, self.initial_bytes + self.downloaded));
+        self.samples
+            .push_back((now, self.initial_bytes + self.downloaded));
         while self.samples.len() > 32 {
             self.samples.pop_front();
         }
@@ -441,7 +453,10 @@ impl ProgressDisplay for BarProgress {
         // Terminal mechanics only; the message text is rendered by the
         // pure functions in crate::status (架构 M6).
         match status {
-            FinishStatus::Success { downloaded, elapsed } => {
+            FinishStatus::Success {
+                downloaded,
+                elapsed,
+            } => {
                 // 架构 #8（功能实测）：亚毫秒级小文件下载 elapsed 为 0，
                 // 原实现直接显示 0.00 B/s。用 1ms 下限作分母，得到
                 // 符合直觉的瞬时速率（wget 对极快下载同样显示非零）。
@@ -531,4 +546,3 @@ impl ProgressDisplay for BarProgress {
         true
     }
 }
-

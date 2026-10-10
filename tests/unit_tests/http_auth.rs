@@ -4,11 +4,10 @@
 //! Tests cover Basic, Digest, and NTLM authentication schemes,
 //! as well as WWW-Authenticate header parsing.
 
-use ut_http::auth::{
-    AuthChallenge, AuthDispatcher, AuthScheme, Authenticator,
-    basic::BasicAuthenticator,
-};
 use ut_core::types::Credentials;
+use ut_http::auth::{
+    basic::BasicAuthenticator, AuthChallenge, AuthDispatcher, AuthScheme, Authenticator,
+};
 
 /// Helper to create credentials.
 fn make_credentials(username: &str, password: &str) -> Credentials {
@@ -42,7 +41,9 @@ fn test_basic_auth_simple() {
     let challenge = make_basic_challenge(Some("test"));
     let creds = make_credentials("alice", "secret");
 
-    let result = auth.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
+    let result = auth
+        .authenticate(&challenge, &creds, "GET", "/", None)
+        .unwrap();
     assert!(result.is_some());
 
     let header = result.unwrap();
@@ -57,7 +58,9 @@ fn test_basic_auth_empty_password() {
     let challenge = make_basic_challenge(None);
     let creds = make_credentials("user", "");
 
-    let result = auth.authenticate(&challenge, &creds, "POST", "/api", None).unwrap();
+    let result = auth
+        .authenticate(&challenge, &creds, "POST", "/api", None)
+        .unwrap();
     assert!(result.is_some());
 
     let header = result.unwrap();
@@ -70,7 +73,9 @@ fn test_basic_auth_special_characters() {
     let challenge = make_basic_challenge(Some("realm"));
     let creds = make_credentials("user@domain.com", "p@ss:w0rd!");
 
-    let result = auth.authenticate(&challenge, &creds, "GET", "/path", None).unwrap();
+    let result = auth
+        .authenticate(&challenge, &creds, "GET", "/path", None)
+        .unwrap();
     assert!(result.is_some());
 
     let header = result.unwrap();
@@ -83,7 +88,9 @@ fn test_basic_auth_unicode() {
     let challenge = make_basic_challenge(None);
     let creds = make_credentials("用户", "密码");
 
-    let result = auth.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
+    let result = auth
+        .authenticate(&challenge, &creds, "GET", "/", None)
+        .unwrap();
     assert!(result.is_some());
 }
 
@@ -105,9 +112,7 @@ fn test_basic_scheme() {
 
 #[test]
 fn test_parse_basic_challenge() {
-    let challenges = AuthChallenge::from_www_authenticate(
-        r#"Basic realm="WallyWorld""#
-    );
+    let challenges = AuthChallenge::from_www_authenticate(r#"Basic realm="WallyWorld""#);
 
     assert_eq!(challenges.len(), 1);
     assert_eq!(challenges[0].scheme, AuthScheme::Basic);
@@ -131,10 +136,16 @@ fn test_parse_digest_challenge_md5() {
     assert_eq!(challenges.len(), 1);
     assert_eq!(challenges[0].scheme, AuthScheme::Digest);
     assert_eq!(challenges[0].realm.as_deref(), Some("testrealm@host.com"));
-    assert_eq!(challenges[0].nonce.as_deref(), Some("dcd98b7102dd2f0e8b11d0f600bfb0c093"));
+    assert_eq!(
+        challenges[0].nonce.as_deref(),
+        Some("dcd98b7102dd2f0e8b11d0f600bfb0c093")
+    );
     assert_eq!(challenges[0].qop.as_deref(), Some("auth,auth-int"));
     assert_eq!(challenges[0].algorithm.as_deref(), Some("MD5"));
-    assert_eq!(challenges[0].opaque.as_deref(), Some("5ccc069c403ebaf9f0171e9517a40e"));
+    assert_eq!(
+        challenges[0].opaque.as_deref(),
+        Some("5ccc069c403ebaf9f0171e9517a40e")
+    );
 }
 
 #[test]
@@ -157,9 +168,8 @@ fn test_parse_ntlm_challenge() {
 
 #[test]
 fn test_parse_bearer_challenge() {
-    let challenges = AuthChallenge::from_www_authenticate(
-        r#"Bearer realm="api", scope="read write""#
-    );
+    let challenges =
+        AuthChallenge::from_www_authenticate(r#"Bearer realm="api", scope="read write""#);
 
     assert_eq!(challenges.len(), 1);
     assert_eq!(challenges[0].scheme, AuthScheme::Bearer);
@@ -217,18 +227,39 @@ fn test_parse_challenge_with_charset() {
 
 #[test]
 fn test_auth_scheme_from_str() {
-    assert_eq!(("Basic").parse::<AuthScheme>().ok(), Some(AuthScheme::Basic));
-    assert_eq!(("basic").parse::<AuthScheme>().ok(), Some(AuthScheme::Basic));
-    assert_eq!(("BASIC").parse::<AuthScheme>().ok(), Some(AuthScheme::Basic));
+    assert_eq!(
+        ("Basic").parse::<AuthScheme>().ok(),
+        Some(AuthScheme::Basic)
+    );
+    assert_eq!(
+        ("basic").parse::<AuthScheme>().ok(),
+        Some(AuthScheme::Basic)
+    );
+    assert_eq!(
+        ("BASIC").parse::<AuthScheme>().ok(),
+        Some(AuthScheme::Basic)
+    );
 
-    assert_eq!(("Digest").parse::<AuthScheme>().ok(), Some(AuthScheme::Digest));
-    assert_eq!(("digest").parse::<AuthScheme>().ok(), Some(AuthScheme::Digest));
+    assert_eq!(
+        ("Digest").parse::<AuthScheme>().ok(),
+        Some(AuthScheme::Digest)
+    );
+    assert_eq!(
+        ("digest").parse::<AuthScheme>().ok(),
+        Some(AuthScheme::Digest)
+    );
 
     assert_eq!(("NTLM").parse::<AuthScheme>().ok(), Some(AuthScheme::Ntlm));
     assert_eq!(("ntlm").parse::<AuthScheme>().ok(), Some(AuthScheme::Ntlm));
 
-    assert_eq!(("Bearer").parse::<AuthScheme>().ok(), Some(AuthScheme::Bearer));
-    assert_eq!(("bearer").parse::<AuthScheme>().ok(), Some(AuthScheme::Bearer));
+    assert_eq!(
+        ("Bearer").parse::<AuthScheme>().ok(),
+        Some(AuthScheme::Bearer)
+    );
+    assert_eq!(
+        ("bearer").parse::<AuthScheme>().ok(),
+        Some(AuthScheme::Bearer)
+    );
 
     assert_eq!(("Unknown").parse::<AuthScheme>().ok(), None);
 }
@@ -251,7 +282,9 @@ fn test_dispatcher_basic_auth() {
     let challenge = make_basic_challenge(Some("test"));
     let creds = make_credentials("user", "pass");
 
-    let result = dispatcher.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
+    let result = dispatcher
+        .authenticate(&challenge, &creds, "GET", "/", None)
+        .unwrap();
     assert!(result.is_some());
     assert!(result.unwrap().starts_with("Basic "));
 }
@@ -284,7 +317,9 @@ fn test_dispatcher_unknown_scheme() {
     };
     let creds = make_credentials("user", "pass");
 
-    let result = dispatcher.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
+    let result = dispatcher
+        .authenticate(&challenge, &creds, "GET", "/", None)
+        .unwrap();
     // Bearer authenticator is not registered by default
     assert!(result.is_none());
 }
@@ -299,7 +334,12 @@ mod digest_tests {
     use ut_http::auth::digest::DigestAuthenticator;
     use ut_http::auth::AuthError;
 
-    fn make_digest_challenge(realm: &str, nonce: &str, qop: Option<&str>, algorithm: &str) -> AuthChallenge {
+    fn make_digest_challenge(
+        realm: &str,
+        nonce: &str,
+        qop: Option<&str>,
+        algorithm: &str,
+    ) -> AuthChallenge {
         AuthChallenge {
             scheme: AuthScheme::Digest,
             realm: Some(realm.to_string()),
@@ -326,7 +366,9 @@ mod digest_tests {
         );
         let creds = make_credentials("Mufasa", "Circle Of Life");
 
-        let result = auth.authenticate(&challenge, &creds, "GET", "/dir/index.html", None).unwrap();
+        let result = auth
+            .authenticate(&challenge, &creds, "GET", "/dir/index.html", None)
+            .unwrap();
         assert!(result.is_some());
 
         let header = result.unwrap();
@@ -341,15 +383,12 @@ mod digest_tests {
     #[test]
     fn test_digest_auth_sha256() {
         let mut auth = DigestAuthenticator::new();
-        let challenge = make_digest_challenge(
-            "api",
-            "abc123",
-            Some("auth"),
-            "SHA-256",
-        );
+        let challenge = make_digest_challenge("api", "abc123", Some("auth"), "SHA-256");
         let creds = make_credentials("user", "password");
 
-        let result = auth.authenticate(&challenge, &creds, "GET", "/resource", None).unwrap();
+        let result = auth
+            .authenticate(&challenge, &creds, "GET", "/resource", None)
+            .unwrap();
         assert!(result.is_some());
 
         let header = result.unwrap();
@@ -364,7 +403,9 @@ mod digest_tests {
         challenge.qop = None;
         let creds = make_credentials("user", "pass");
 
-        let result = auth.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
+        let result = auth
+            .authenticate(&challenge, &creds, "GET", "/", None)
+            .unwrap();
         assert!(result.is_some());
 
         let header = result.unwrap();
@@ -404,7 +445,10 @@ mod digest_tests {
 
         let result = auth.authenticate(&challenge, &creds, "GET", "/", None);
         assert!(result.is_err());
-        assert!(matches!(result.unwrap_err(), AuthError::AlgorithmUnsupported(_)));
+        assert!(matches!(
+            result.unwrap_err(),
+            AuthError::AlgorithmUnsupported(_)
+        ));
     }
 
     #[test]
@@ -414,9 +458,12 @@ mod digest_tests {
         let creds = make_credentials("user", "pass");
 
         // First authentication
-        auth.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
+        auth.authenticate(&challenge, &creds, "GET", "/", None)
+            .unwrap();
         // Second authentication - nc should increment
-        let result = auth.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
+        let result = auth
+            .authenticate(&challenge, &creds, "GET", "/", None)
+            .unwrap();
 
         let header = result.unwrap();
         // nc should be 00000002 for second request
@@ -435,46 +482,64 @@ mod digest_tests {
         assert_eq!(auth.scheme(), AuthScheme::Digest);
     }
 
+    #[test]
+    fn digest_qop_prefers_auth_over_auth_int() {
+        // GNU wget only implements qop="auth"; a server offering "auth,auth-int"
+        // must get "auth" (the previous code preferred "auth-int", whose
+        // body-hash never matched what wget sends, causing persistent 401s).
+        let challenge = make_digest_challenge("r", "n1", Some("auth-int,auth"), "MD5");
+        let mut dispatcher = AuthDispatcher::new();
+        let creds = make_credentials("u", "p");
+        let header = dispatcher
+            .authenticate(&challenge, &creds, "GET", "/", None)
+            .unwrap()
+            .unwrap();
+        assert!(
+            header.contains("qop=auth,")
+                || header.ends_with("qop=auth")
+                || header.contains("qop=auth"),
+            "must select qop=auth, got: {}",
+            header
+        );
+    }
 
-#[test]
-fn digest_qop_prefers_auth_over_auth_int() {
-    // GNU wget only implements qop="auth"; a server offering "auth,auth-int"
-    // must get "auth" (the previous code preferred "auth-int", whose
-    // body-hash never matched what wget sends, causing persistent 401s).
-    let challenge = make_digest_challenge("r", "n1", Some("auth-int,auth"), "MD5");
-    let mut dispatcher = AuthDispatcher::new();
-    let creds = make_credentials("u", "p");
-    let header = dispatcher
-        .authenticate(&challenge, &creds, "GET", "/", None)
-        .unwrap()
-        .unwrap();
-    assert!(
-        header.contains("qop=auth,") || header.ends_with("qop=auth") || header.contains("qop=auth"),
-        "must select qop=auth, got: {}",
-        header
-    );
-}
+    #[test]
+    fn digest_nc_resets_on_nonce_change() {
+        // RFC 7616 §3.4: nc counts requests per nonce. A server that rotates
+        // nonces must see nc restart at 00000001 (a shared monotonic counter
+        // produced 00000002+ on the first request of each new nonce → 401).
+        let creds = make_credentials("u", "p");
+        let mut auth = DigestAuthenticator::default();
 
-#[test]
-fn digest_nc_resets_on_nonce_change() {
-    // RFC 7616 §3.4: nc counts requests per nonce. A server that rotates
-    // nonces must see nc restart at 00000001 (a shared monotonic counter
-    // produced 00000002+ on the first request of each new nonce → 401).
-    let creds = make_credentials("u", "p");
-    let mut auth = DigestAuthenticator::default();
+        let c1 = make_digest_challenge("r", "nonce-one", Some("auth"), "MD5");
+        let h1 = auth
+            .authenticate(&c1, &creds, "GET", "/", None)
+            .unwrap()
+            .unwrap();
+        assert!(h1.contains("nc=00000001"), "first request: {}", h1);
 
-    let c1 = make_digest_challenge("r", "nonce-one", Some("auth"), "MD5");
-    let h1 = auth.authenticate(&c1, &creds, "GET", "/", None).unwrap().unwrap();
-    assert!(h1.contains("nc=00000001"), "first request: {}", h1);
+        let h2 = auth
+            .authenticate(&c1, &creds, "GET", "/", None)
+            .unwrap()
+            .unwrap();
+        assert!(
+            h2.contains("nc=00000002"),
+            "second request, same nonce: {}",
+            h2
+        );
 
-    let h2 = auth.authenticate(&c1, &creds, "GET", "/", None).unwrap().unwrap();
-    assert!(h2.contains("nc=00000002"), "second request, same nonce: {}", h2);
-
-    // Server rotates the nonce → nc restarts.
-    let c2 = make_digest_challenge("r", "nonce-two", Some("auth"), "MD5");
-    let h3 = auth.authenticate(&c2, &creds, "GET", "/", None).unwrap().unwrap();
-    assert!(h3.contains("nc=00000001"), "nc must reset on nonce change: {}", h3);
-}
+        // Server rotates the nonce → nc restarts.
+        let c2 = make_digest_challenge("r", "nonce-two", Some("auth"), "MD5");
+        let h3 = auth
+            .authenticate(&c2, &creds, "GET", "/", None)
+            .unwrap()
+            .unwrap();
+        assert!(
+            h3.contains("nc=00000001"),
+            "nc must reset on nonce change: {}",
+            h3
+        );
+    }
 }
 
 // =============================================================================
@@ -484,9 +549,9 @@ fn digest_nc_resets_on_nonce_change() {
 #[cfg(feature = "auth-ntlm")]
 mod ntlm_tests {
     use super::*;
-    use ut_http::auth::ntlm::NtlmAuthenticator;
-    use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    use ut_http::auth::ntlm::NtlmAuthenticator;
 
     #[test]
     fn test_ntlm_type1_message() {
@@ -506,7 +571,9 @@ mod ntlm_tests {
         };
         let creds = make_credentials("user", "pass");
 
-        let result = auth.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
+        let result = auth
+            .authenticate(&challenge, &creds, "GET", "/", None)
+            .unwrap();
         assert!(result.is_some());
 
         let header = result.unwrap();
@@ -579,8 +646,6 @@ fn ntlm_type2_must_not_corrupt_params_of_other_schemes() {
 #[cfg(feature = "auth-ntlm")]
 #[test]
 fn ntlm_authenticator_produces_type3_from_type2() {
-    
-
     let challenges = AuthChallenge::from_www_authenticate(&format!("NTLM {}", NTLM_TYPE2_B64));
     let mut dispatcher = AuthDispatcher::new();
     let creds = make_credentials("user", "password");
@@ -606,13 +671,18 @@ fn ntlm_authenticator_produces_type3_from_type2() {
 #[cfg(feature = "auth-ntlm")]
 #[test]
 fn ntlm_no_challenge_data_emits_type1() {
-    
-
     let challenge = AuthChallenge {
         scheme: AuthScheme::Ntlm,
-        realm: None, nonce: None, opaque: None, qop: None,
-        algorithm: None, charset: None, userhash: None,
-        stale: None, domain: None, ntlm_type2_msg: None,
+        realm: None,
+        nonce: None,
+        opaque: None,
+        qop: None,
+        algorithm: None,
+        charset: None,
+        userhash: None,
+        stale: None,
+        domain: None,
+        ntlm_type2_msg: None,
     };
     let mut dispatcher = AuthDispatcher::new();
     let creds = make_credentials("user", "password");

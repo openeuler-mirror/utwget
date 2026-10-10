@@ -263,9 +263,8 @@ impl RobotParser {
                 // 组 "Googlebot"）。
                 let ua_lc = self.user_agent.to_ascii_lowercase();
                 let a_lc = agent.to_ascii_lowercase();
-                let agent_match = a_lc == "*"
-                    || a_lc == "wget"
-                    || ua_lc.split([' ', '/']).any(|t| t == a_lc);
+                let agent_match =
+                    a_lc == "*" || a_lc == "wget" || ua_lc.split([' ', '/']).any(|t| t == a_lc);
                 let specificity = if a_lc == "*" {
                     0
                 } else if agent_match {
@@ -409,10 +408,9 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(byte) = u8::from_str_radix(
-                std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""),
-                16,
-            ) {
+            if let Ok(byte) =
+                u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16)
+            {
                 if byte != b'/' {
                     result.push(byte);
                     i += 3;
@@ -425,4 +423,3 @@ fn percent_decode(s: &str) -> String {
     }
     String::from_utf8_lossy(&result).to_string()
 }
-

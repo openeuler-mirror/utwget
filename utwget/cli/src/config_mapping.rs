@@ -90,9 +90,17 @@ pub fn parse_restrict_file_names(value: &str, config: &mut ut_core::Config) -> R
         let part = part.trim();
         match part.to_ascii_lowercase().as_str() {
             "unix" => config.filename_restrictions.restrict_os = ut_core::types::RestrictOs::Unix,
-            "windows" => config.filename_restrictions.restrict_os = ut_core::types::RestrictOs::Windows,
-            "lowercase" => config.filename_restrictions.case_restriction = ut_core::types::CaseRestriction::Lowercase,
-            "uppercase" => config.filename_restrictions.case_restriction = ut_core::types::CaseRestriction::Uppercase,
+            "windows" => {
+                config.filename_restrictions.restrict_os = ut_core::types::RestrictOs::Windows
+            }
+            "lowercase" => {
+                config.filename_restrictions.case_restriction =
+                    ut_core::types::CaseRestriction::Lowercase
+            }
+            "uppercase" => {
+                config.filename_restrictions.case_restriction =
+                    ut_core::types::CaseRestriction::Uppercase
+            }
             "nocontrol" => config.filename_restrictions.restrict_ctrl_chars = false,
             "ascii" => config.filename_restrictions.restrict_nonascii = true,
             _ => {
@@ -139,9 +147,15 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     // For clap bool fields with ArgAction::SetTrue (default), false means
     // the flag was not given → preserve wgetrc value. --no-FOO flags
     // are handled separately below.
-    if args.debug { config.debug = true; }
-    if args.server_response { config.server_response = true; }
-    if args.background { config.background = true; }
+    if args.debug {
+        config.debug = true;
+    }
+    if args.server_response {
+        config.server_response = true;
+    }
+    if args.background {
+        config.background = true;
+    }
     // Only override wgetrc values when the CLI explicitly provides a value;
     // otherwise preserve the value loaded from wgetrc (GNU wget init.c
     // semantics: command-line overrides wgetrc, but absent CLI flags leave
@@ -174,26 +188,39 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     if args.input_file.is_some() {
         config.input_filename = args.input_file.clone();
     }
-    if args.force_html { config.force_html = true; }
+    if args.force_html {
+        config.force_html = true;
+    }
     if args.directory_prefix.is_some() {
         config.dir_prefix = args.directory_prefix.clone();
     }
-    if args.no_clobber { config.noclobber = true; }
-    if args.unlink { config.unlink = true; }
+    if args.no_clobber {
+        config.noclobber = true;
+    }
+    if args.unlink {
+        config.unlink = true;
+    }
     if args.backups.is_some() {
         config.backups = args.backups;
     }
-    if args.continue_download { config.continue_download = true; }
+    if args.continue_download {
+        config.continue_download = true;
+    }
     if args.start_pos.is_some() {
         config.start_position = args.start_pos;
         // GNU wget main.c:1773-1780: 同时指定 --start-pos 与 --continue
         // 时打印警告并禁用 --continue（start-pos 优先）。
         if args.continue_download {
-            eprintln!("{}", crate::i18n::translate("utwget.warning_start_pos_continue"));
+            eprintln!(
+                "{}",
+                crate::i18n::translate("utwget.warning_start_pos_continue")
+            );
             config.continue_download = false;
         }
     }
-    if args.timestamping { config.timestamping = true; }
+    if args.timestamping {
+        config.timestamping = true;
+    }
 
     if args.no_if_modified_since {
         config.if_modified_since = false;
@@ -233,17 +260,29 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     if let Some(d) = args.wait_retry {
         config.wait_retry = safe_duration_f64(d);
     }
-    if args.random_wait { config.random_wait = true; }
-    if args.delete_after { config.delete_after = true; }
-    if args.content_disposition { config.content_disposition = true; }
-    if args.auth_no_challenge { config.auth_without_challenge = true; }
+    if args.random_wait {
+        config.random_wait = true;
+    }
+    if args.delete_after {
+        config.delete_after = true;
+    }
+    if args.content_disposition {
+        config.content_disposition = true;
+    }
+    if args.auth_no_challenge {
+        config.auth_without_challenge = true;
+    }
     config.concurrent_downloads = args.concurrency;
 
     if args.no_netrc {
         config.use_netrc = false;
     }
 
-    config.http.user = args.http_user.clone().or(args.user.clone()).or(config.http.user.take());
+    config.http.user = args
+        .http_user
+        .clone()
+        .or(args.user.clone())
+        .or(config.http.user.take());
     let http_password = args
         .http_password
         .clone()
@@ -255,7 +294,8 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     // Handle --ask-password: prompt for password interactively
     if args.ask_password && config.http.password.is_none() {
         if let Some(ref user) = config.http.user {
-            config.http.password = prompt_password(&format!("Password for {}: ", user)).map(ut_core::types::Secret::new);
+            config.http.password = prompt_password(&format!("Password for {}: ", user))
+                .map(ut_core::types::Secret::new);
         } else {
             config.http.password = prompt_password("Password: ").map(ut_core::types::Secret::new);
         }
@@ -276,14 +316,12 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     // "Error reading response from command" exit 1），此前静默继续无
     // 凭据裸跑。FTP 凭据同样填充（此前只覆盖 HTTP 密码）。
     if config.http.password.is_none() && args.use_askpass.is_some() {
-        let program = resolve_askpass(args.use_askpass.as_deref()).ok_or_else(|| {
-            "no askpass program available".to_string()
-        })?;
+        let program = resolve_askpass(args.use_askpass.as_deref())
+            .ok_or_else(|| "no askpass program available".to_string())?;
         // 先问用户名（GNU use_askpass 顺序）。
         if config.http.user.is_none() {
-            let name = run_askpass(&program, "Username: ").ok_or_else(|| {
-                "Error reading response from askpass command".to_string()
-            })?;
+            let name = run_askpass(&program, "Username: ")
+                .ok_or_else(|| "Error reading response from askpass command".to_string())?;
             if !name.is_empty() {
                 config.ftp.user = Some(name.clone());
                 config.http.user = Some(name);
@@ -293,9 +331,8 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
             Some(ref user) => format!("Password for {}: ", user),
             None => "Password: ".to_string(),
         };
-        let pass = run_askpass(&program, &prompt).ok_or_else(|| {
-            "Error reading response from askpass command".to_string()
-        })?;
+        let pass = run_askpass(&program, &prompt)
+            .ok_or_else(|| "Error reading response from askpass command".to_string())?;
         if !pass.is_empty() {
             config.ftp.password = Some(ut_core::types::Secret::new(pass.clone()));
             config.http.password = Some(ut_core::types::Secret::new(pass));
@@ -368,8 +405,12 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Resu
     }
 
     if args.no_http_keep_alive || args.http_keep_alive {
-        if args.no_http_keep_alive { config.http.keep_alive = false; }
-        if args.http_keep_alive { config.http.keep_alive = true; }
+        if args.no_http_keep_alive {
+            config.http.keep_alive = false;
+        }
+        if args.http_keep_alive {
+            config.http.keep_alive = true;
+        }
     }
 
     // --no-cache: send Cache-Control: no-cache + Pragma: no-cache
@@ -387,7 +428,10 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Resu
         // 审查 §4.3-M9：非法方法报错（此前 if let Ok 静默丢弃 → 按
         // GET 发出；wgetrc 路径同一选项却报错）。
         let m = method.parse().map_err(|_| {
-            format!("Invalid method '{}' (expected GET, POST, PUT, PATCH, DELETE or HEAD)", method)
+            format!(
+                "Invalid method '{}' (expected GET, POST, PUT, PATCH, DELETE or HEAD)",
+                method
+            )
         })?;
         config.http.method = Some(m);
     }
@@ -439,7 +483,11 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Resu
         config.http.default_page = page.clone();
     }
 
-    config.ftp.user = args.ftp_user.clone().or(args.user.clone()).or(config.ftp.user.take());
+    config.ftp.user = args
+        .ftp_user
+        .clone()
+        .or(args.user.clone())
+        .or(config.ftp.user.take());
     let ftp_password = args
         .ftp_password
         .clone()
@@ -486,8 +534,10 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
         config.tls.check_certificate = ut_core::CheckCertMode::Off;
         // 代码审查 P1 #2.4：在 CLI 设置点也加 stderr warning（log::warn! 在 -q 模式下被静音，
         // 但 --no-check-certificate 是用户应该始终意识到后果的安全开关）
-        eprintln!("utwget: WARNING: TLS certificate verification disabled (--no-check-certificate). \
-                   The connection will be vulnerable to man-in-the-middle attacks.");
+        eprintln!(
+            "utwget: WARNING: TLS certificate verification disabled (--no-check-certificate). \
+                   The connection will be vulnerable to man-in-the-middle attacks."
+        );
     }
     if args.certificate.is_some() {
         config.tls.cert_file = args.certificate.clone();
@@ -518,7 +568,12 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
             "pem" => ut_core::types::KeyFileType::Pem,
             "asn1" => ut_core::types::KeyFileType::Asn1,
             "der" => ut_core::types::KeyFileType::Der,
-            _ => return Err(format!("Invalid certificate type '{}' (expected pem, asn1 or der)", ct)),
+            _ => {
+                return Err(format!(
+                    "Invalid certificate type '{}' (expected pem, asn1 or der)",
+                    ct
+                ))
+            }
         };
     }
     if let Some(ref pt) = args.private_key_type {
@@ -527,7 +582,12 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
             "pem" => ut_core::types::KeyFileType::Pem,
             "asn1" => ut_core::types::KeyFileType::Asn1,
             "der" => ut_core::types::KeyFileType::Der,
-            _ => return Err(format!("Invalid private-key type '{}' (expected pem, asn1 or der)", pt)),
+            _ => {
+                return Err(format!(
+                    "Invalid private-key type '{}' (expected pem, asn1 or der)",
+                    pt
+                ))
+            }
         };
     }
 
@@ -550,7 +610,9 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
         }
     }
 
-    if args.recursive { config.recursive.enabled = true; }
+    if args.recursive {
+        config.recursive.enabled = true;
+    }
     // -l 0 means unlimited depth (like original wget), so set to None.
     // clap's default_value is "5" (wget's own default), so args.level is
     // always populated and needs no default-detection guard — the previous
@@ -558,7 +620,9 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
     if let Some(l) = args.level {
         config.recursive.max_level = if l == 0 { None } else { Some(l) };
     }
-    if args.page_requisites { config.page_requisites = true; }
+    if args.page_requisites {
+        config.page_requisites = true;
+    }
 
     Ok(())
 }
@@ -573,16 +637,32 @@ fn apply_recursive_options(config: &mut ut_core::Config, args: &Args) -> Result<
         config.recursive.max_level = Some(0);
     }
 
-    if args.span_hosts { config.recursive.span_hosts = true; }
-    if args.no_parent { config.recursive.no_parent = true; }
-    if args.relative { config.recursive.relative_only = true; }
-    if args.spider { config.recursive.spider = true; }
+    if args.span_hosts {
+        config.recursive.span_hosts = true;
+    }
+    if args.no_parent {
+        config.recursive.no_parent = true;
+    }
+    if args.relative {
+        config.recursive.relative_only = true;
+    }
+    if args.spider {
+        config.recursive.spider = true;
+    }
 
-    if args.ignore_length { config.ignore_length = true; }
-    if args.ignore_case { config.ignore_case = true; }
+    if args.ignore_length {
+        config.ignore_length = true;
+    }
+    if args.ignore_case {
+        config.ignore_case = true;
+    }
 
-    if args.xattr { config.xattr = true; }
-    if args.preserve_permissions { config.preserve_permissions = true; }
+    if args.xattr {
+        config.xattr = true;
+    }
+    if args.preserve_permissions {
+        config.preserve_permissions = true;
+    }
 
     if let Some(ref tags) = args.follow_tags {
         config.recursive.follow_tags = tags.split(',').map(String::from).collect();
@@ -629,11 +709,21 @@ fn apply_recursive_options(config: &mut ut_core::Config, args: &Args) -> Result<
         config.recursive.use_robots = false;
     }
 
-    if args.convert_links { config.convert_links = true; }
-    if args.convert_file_only { config.convert_file_only = true; }
-    if args.backup_converted { config.backup_converted = true; }
-    if args.adjust_extension { config.adjust_extension = true; }
-    if args.html_extension { config.adjust_extension = true; }
+    if args.convert_links {
+        config.convert_links = true;
+    }
+    if args.convert_file_only {
+        config.convert_file_only = true;
+    }
+    if args.backup_converted {
+        config.backup_converted = true;
+    }
+    if args.adjust_extension {
+        config.adjust_extension = true;
+    }
+    if args.html_extension {
+        config.adjust_extension = true;
+    }
 
     if args.mirror {
         // --mirror is equivalent to -N -r -l inf --no-remove-listing in GNU wget
@@ -648,7 +738,6 @@ fn apply_recursive_options(config: &mut ut_core::Config, args: &Args) -> Result<
 }
 /// 网络层：超时族、DNS 缓存、绑定地址、并发、重定向上限等。
 fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
-
     if let Some(m) = args.max_redirect {
         config.max_redirect = m;
     }
@@ -679,7 +768,9 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
     if let Some(s) = args.dns_timeout {
         config.dns_timeout = safe_duration_f64(s);
     }
-    if args.no_dns_cache { config.no_dns_cache = true; }
+    if args.no_dns_cache {
+        config.no_dns_cache = true;
+    }
 
     if args.no_cookies {
         config.cookie.enabled = false;
@@ -717,15 +808,21 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
     // variable. The wgetrc loader may have set proxy_* from the `http_proxy`
     // / `https_proxy` / `ftp_proxy` wgetrc commands; we preserve that value
     // when neither a CLI flag nor an environment variable is present.
-    config.proxy.http_proxy = args.http_proxy.clone()
+    config.proxy.http_proxy = args
+        .http_proxy
+        .clone()
         .or(config.proxy.http_proxy.take())
         .or_else(|| std::env::var("http_proxy").ok())
         .or_else(|| std::env::var("HTTP_PROXY").ok());
-    config.proxy.https_proxy = args.https_proxy.clone()
+    config.proxy.https_proxy = args
+        .https_proxy
+        .clone()
         .or(config.proxy.https_proxy.take())
         .or_else(|| std::env::var("https_proxy").ok())
         .or_else(|| std::env::var("HTTPS_PROXY").ok());
-    config.proxy.ftp_proxy = args.ftp_proxy.clone()
+    config.proxy.ftp_proxy = args
+        .ftp_proxy
+        .clone()
         .or(config.proxy.ftp_proxy.take())
         .or_else(|| std::env::var("ftp_proxy").ok())
         .or_else(|| std::env::var("FTP_PROXY").ok());
@@ -750,10 +847,18 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
         }
     }
 
-    if args.no_host_directories { config.no_host_directories = true; }
-    if args.protocol_directories { config.protocol_directories = true; }
-    if args.no_directories { config.no_directories = true; }
-    if args.force_directories { config.force_directories = true; }
+    if args.no_host_directories {
+        config.no_host_directories = true;
+    }
+    if args.protocol_directories {
+        config.protocol_directories = true;
+    }
+    if args.no_directories {
+        config.no_directories = true;
+    }
+    if args.force_directories {
+        config.force_directories = true;
+    }
     if let Some(c) = args.cut_dirs {
         config.cut_dirs = c;
     }
@@ -761,8 +866,12 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
     if args.bind_address.is_some() {
         config.bind_address = args.bind_address.clone();
     }
-    if args.inet4_only { config.force_ipv4 = true; }
-    if args.inet6_only { config.force_ipv6 = true; }
+    if args.inet4_only {
+        config.force_ipv4 = true;
+    }
+    if args.inet6_only {
+        config.force_ipv6 = true;
+    }
 
     // Handle compression options
     #[cfg(feature = "compression")]
@@ -799,7 +908,12 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
 /// WARC 记录选项。
 fn apply_warc_options(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
     // WARC configuration
-    if args.warc_file.is_some() || args.warc_cdx || args.warc_dedup.is_some() || args.warc_compression || args.warc_digests {
+    if args.warc_file.is_some()
+        || args.warc_cdx
+        || args.warc_dedup.is_some()
+        || args.warc_compression
+        || args.warc_digests
+    {
         config.warc.enabled = true;
         if args.warc_file.is_some() {
             config.warc.filename = args.warc_file.clone();
@@ -864,8 +978,8 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
     }
     // 8.3-4: `bar:force` 等显式 force 参数优先于 tty 探测；未给出时
     // 默认按 --show-progress 与 tty 状态决定。
-    config.progress.force_noscroll = force_override
-        .unwrap_or(!args.show_progress || !io::stderr().is_terminal());
+    config.progress.force_noscroll =
+        force_override.unwrap_or(!args.show_progress || !io::stderr().is_terminal());
 
     // Apply --restrict-file-names (comma-separated list of restrictions)
     if let Some(ref rfn) = args.restrict_file_names {
@@ -877,7 +991,10 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
         // GNU cmd_spec_report_speed（init.c）：只接受 bits，其余报错
         // （此前任意非 bits 值静默按 bytes）。
         if !rs.eq_ignore_ascii_case("bits") {
-            return Err(format!("Invalid report-speed value '{}' (expected bits)", rs));
+            return Err(format!(
+                "Invalid report-speed value '{}' (expected bits)",
+                rs
+            ));
         }
         config.report_bps = true;
     }
@@ -895,7 +1012,9 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
         eprintln!("utwget: warning: --random-file is obsolete; ignoring.");
     }
     if let Some(ref ds) = args.dot_style {
-        eprintln!("utwget: warning: --dot-style is deprecated (use --progress=dot:STYLE); ignoring.");
+        eprintln!(
+            "utwget: warning: --dot-style is deprecated (use --progress=dot:STYLE); ignoring."
+        );
         let _ = ds;
     }
     if args.bind_dns_address.is_some() {
@@ -906,10 +1025,14 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
     }
 
     // Apply --trust-server-names
-    if args.trust_server_names { config.trust_server_names = true; }
+    if args.trust_server_names {
+        config.trust_server_names = true;
+    }
 
     // Apply --block-private-redirects (SSRF protection, utwget extension)
-    if args.block_private_redirects { config.block_private_redirects = true; }
+    if args.block_private_redirects {
+        config.block_private_redirects = true;
+    }
 
     if args.reject_log.is_some() {
         config.reject_log = args.reject_log.clone();
@@ -925,30 +1048,79 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
     // flags are produced by rearrange_args and set the corresponding config
     // field to false, overriding both the default and any wgetrc value.
     // Field paths must match the struct hierarchy in core/src/config.rs.
-    if args._no_recursive { config.recursive.enabled = false; }
-    if args._no_quiet { config.quiet = false; config.verbose = 1; }
-    if args._no_debug { config.debug = false; }
-    if args._no_background { config.background = false; }
-    if args._no_timestamping { config.timestamping = false; }
-    if args._no_continue { config.continue_download = false; }
-    if args._no_page_requisites { config.page_requisites = false; }
-    if args._no_convert_links { config.convert_links = false; }
-    if args._no_backup_converted { config.backup_converted = false; }
-    if args._no_convert_file_only { config.convert_file_only = false; }
-    if args._no_delete_after { config.delete_after = false; }
-    if args._no_content_disposition { config.content_disposition = false; }
-    if args._no_auth_no_challenge { config.auth_without_challenge = false; }
-    if args._no_content_on_error { config.http.content_on_error = false; }
-    if args._no_save_headers { config.http.save_headers = false; }
-    if args._no_https_only { config.http.https_only = false; }
-    if args._no_span_hosts { config.recursive.span_hosts = false; }
-    if args._no_relative { config.recursive.relative_only = false; }
-    if args._no_protocol_directories { config.protocol_directories = false; }
-    if args._no_force_directories { config.force_directories = false; }
-    if args._no_retr_symlinks { config.ftp.retrieve_symlinks = false; }
-    if args._no_retry_connrefused { config.retry_connrefused = false; }
-    if args._no_retry_on_host_error { config.retry_on_host_error = false; }
-    if args._no_spider { config.recursive.spider = false; }
+    if args._no_recursive {
+        config.recursive.enabled = false;
+    }
+    if args._no_quiet {
+        config.quiet = false;
+        config.verbose = 1;
+    }
+    if args._no_debug {
+        config.debug = false;
+    }
+    if args._no_background {
+        config.background = false;
+    }
+    if args._no_timestamping {
+        config.timestamping = false;
+    }
+    if args._no_continue {
+        config.continue_download = false;
+    }
+    if args._no_page_requisites {
+        config.page_requisites = false;
+    }
+    if args._no_convert_links {
+        config.convert_links = false;
+    }
+    if args._no_backup_converted {
+        config.backup_converted = false;
+    }
+    if args._no_convert_file_only {
+        config.convert_file_only = false;
+    }
+    if args._no_delete_after {
+        config.delete_after = false;
+    }
+    if args._no_content_disposition {
+        config.content_disposition = false;
+    }
+    if args._no_auth_no_challenge {
+        config.auth_without_challenge = false;
+    }
+    if args._no_content_on_error {
+        config.http.content_on_error = false;
+    }
+    if args._no_save_headers {
+        config.http.save_headers = false;
+    }
+    if args._no_https_only {
+        config.http.https_only = false;
+    }
+    if args._no_span_hosts {
+        config.recursive.span_hosts = false;
+    }
+    if args._no_relative {
+        config.recursive.relative_only = false;
+    }
+    if args._no_protocol_directories {
+        config.protocol_directories = false;
+    }
+    if args._no_force_directories {
+        config.force_directories = false;
+    }
+    if args._no_retr_symlinks {
+        config.ftp.retrieve_symlinks = false;
+    }
+    if args._no_retry_connrefused {
+        config.retry_connrefused = false;
+    }
+    if args._no_retry_on_host_error {
+        config.retry_on_host_error = false;
+    }
+    if args._no_spider {
+        config.recursive.spider = false;
+    }
     if args.strict_comments {
         // 审查 §5.1-中3：--strict-comments 静默 no-op 告警——lol_html
         // 只支持浏览器宽松规则（C 版 MHT_STRICT_COMMENTS 真实改变
@@ -959,53 +1131,125 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
     if args._no_strict_comments {
         config.recursive.strict_comments = false;
     }
-    if args._no_trust_server_names { config.trust_server_names = false; }
-    if args._no_unlink { config.unlink = false; }
-    if args._no_xattr { config.xattr = false; }
-    if args._no_preserve_permissions { config.preserve_permissions = false; }
-    if args._no_backups { config.backups = None; }
-    if args._no_follow_ftp { config.ftp.follow_ftp = false; }
+    if args._no_trust_server_names {
+        config.trust_server_names = false;
+    }
+    if args._no_unlink {
+        config.unlink = false;
+    }
+    if args._no_xattr {
+        config.xattr = false;
+    }
+    if args._no_preserve_permissions {
+        config.preserve_permissions = false;
+    }
+    if args._no_backups {
+        config.backups = None;
+    }
+    if args._no_follow_ftp {
+        config.ftp.follow_ftp = false;
+    }
     // show_progress maps to progress.force_noscroll logic; skip for now.
     let _ = args._no_show_progress;
-    if args._no_keep_session_cookies { config.cookie.keep_session_cookies = false; }
-    if args._no_parent { config.recursive.no_parent = false; }
-    if args._no_clobber { config.noclobber = false; }
-    if args._no_directories { config.no_directories = false; }
-    if args._no_host_directories { config.no_host_directories = false; }
-    if args._no_remove_listing { config.ftp.remove_listing = true; }
-    if args._no_glob { config.ftp.glob = true; }
-    if args._no_passive_ftp { config.ftp.passive = false; }
-    if args._no_check_certificate { config.tls.check_certificate = ut_core::types::CheckCertMode::On; }
-    if args._no_iri { config.iri.enabled = false; }
-    if args._no_netrc { config.use_netrc = false; }
-    if args.netrc { config.use_netrc = true; }
+    if args._no_keep_session_cookies {
+        config.cookie.keep_session_cookies = false;
+    }
+    if args._no_parent {
+        config.recursive.no_parent = false;
+    }
+    if args._no_clobber {
+        config.noclobber = false;
+    }
+    if args._no_directories {
+        config.no_directories = false;
+    }
+    if args._no_host_directories {
+        config.no_host_directories = false;
+    }
+    if args._no_remove_listing {
+        config.ftp.remove_listing = true;
+    }
+    if args._no_glob {
+        config.ftp.glob = true;
+    }
+    if args._no_passive_ftp {
+        config.ftp.passive = false;
+    }
+    if args._no_check_certificate {
+        config.tls.check_certificate = ut_core::types::CheckCertMode::On;
+    }
+    if args._no_iri {
+        config.iri.enabled = false;
+    }
+    if args._no_netrc {
+        config.use_netrc = false;
+    }
+    if args.netrc {
+        config.use_netrc = true;
+    }
     let _ = args.glob; // glob=true is the default; --no-glob handled above
 
-    if args._no_cache { config.http.no_cache = true; }
-    if args._no_use_server_timestamps { config.use_server_timestamps = true; }
-    if args._no_if_modified_since { config.if_modified_since = true; }
-    if args._no_cookies { config.cookie.enabled = true; }
-    if args._no_hsts { config.hsts.enabled = true; }
-    if args.hsts { config.hsts.enabled = true; }
+    if args._no_cache {
+        config.http.no_cache = true;
+    }
+    if args._no_use_server_timestamps {
+        config.use_server_timestamps = true;
+    }
+    if args._no_if_modified_since {
+        config.if_modified_since = true;
+    }
+    if args._no_cookies {
+        config.cookie.enabled = true;
+    }
+    if args._no_hsts {
+        config.hsts.enabled = true;
+    }
+    if args.hsts {
+        config.hsts.enabled = true;
+    }
 
     // ── 审查 §3.4-A7/M19：正向旗标显式消费 ──
     // 这些 default-on 选项的正向形式此前从未被读取（编译器静默、
     // 未来改默认值即成 bug）。全部映射到对应的 config 字段。
-    if args.clobber { config.noclobber = false; }
-    if args.parent { config.recursive.no_parent = false; }
-    if args.host_directories { config.no_host_directories = false; }
-    if args.directories { config.no_directories = false; }
-    if args.passive_ftp { config.ftp.passive = true; }
-    if args.cookies { config.cookie.enabled = true; }
-    if args.dns_cache { config.no_dns_cache = false; }
-    if args.if_modified_since { config.if_modified_since = true; }
-    if args.use_server_timestamps { config.use_server_timestamps = true; }
-    if args.iri { config.iri.enabled = true; }
+    if args.clobber {
+        config.noclobber = false;
+    }
+    if args.parent {
+        config.recursive.no_parent = false;
+    }
+    if args.host_directories {
+        config.no_host_directories = false;
+    }
+    if args.directories {
+        config.no_directories = false;
+    }
+    if args.passive_ftp {
+        config.ftp.passive = true;
+    }
+    if args.cookies {
+        config.cookie.enabled = true;
+    }
+    if args.dns_cache {
+        config.no_dns_cache = false;
+    }
+    if args.if_modified_since {
+        config.if_modified_since = true;
+    }
+    if args.use_server_timestamps {
+        config.use_server_timestamps = true;
+    }
+    if args.iri {
+        config.iri.enabled = true;
+    }
     if args.check_certificate {
         config.tls.check_certificate = ut_core::types::CheckCertMode::On;
     }
-    if args.remove_listing { config.ftp.remove_listing = true; }
-    if args.proxy { config.proxy.use_proxy = true; }
+    if args.remove_listing {
+        config.ftp.remove_listing = true;
+    }
+    if args.proxy {
+        config.proxy.use_proxy = true;
+    }
     Ok(())
 }
 
@@ -1020,7 +1264,9 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
 ///
 /// 审查 §4.3-M9：非法类型报错（GNU cmd_spec_progress init.c:1628
 /// "Invalid progress type" → exit 2）——此前未知值静默回落 Bar。
-pub fn parse_progress_style_full(s: &str) -> Result<(ut_core::ProgressStyle, Option<bool>), String> {
+pub fn parse_progress_style_full(
+    s: &str,
+) -> Result<(ut_core::ProgressStyle, Option<bool>), String> {
     let lowered = s.to_ascii_lowercase();
     let (kind, params) = match lowered.split_once(':') {
         Some((k, p)) => (k, Some(p)),
@@ -1086,7 +1332,6 @@ pub fn parse_progress_style_full(s: &str) -> Result<(ut_core::ProgressStyle, Opt
     }
 }
 
-
 /// Apply `--execute` commands to a configuration object.
 ///
 /// Each command in the slice is expected to be a `key=value` pair. If the value
@@ -1097,23 +1342,25 @@ pub fn parse_progress_style_full(s: &str) -> Result<(ut_core::ProgressStyle, Opt
 /// # Arguments
 /// * `config` — The mutable configuration to modify.
 /// * `commands` — The list of `key=value` command strings from `--execute`.
-pub fn apply_execute_commands(config: &mut ut_core::Config, commands: &[String]) -> Result<(), String> {
+pub fn apply_execute_commands(
+    config: &mut ut_core::Config,
+    commands: &[String],
+) -> Result<(), String> {
     for cmd in commands {
         let parts: Vec<&str> = cmd.splitn(2, '=').collect();
         if parts.len() != 2 {
             // GNU wget: invalid --execute command (no '=') → exit 2
-            return Err(format!("invalid --execute command \"{}\" (expected key=value)", cmd));
+            return Err(format!(
+                "invalid --execute command \"{}\" (expected key=value)",
+                cmd
+            ));
         }
         let key = parts[0].trim();
         let value = parts[1].trim();
         // GNU wget accepts on/yes/1 → true, off/no/0 → false
         let v = value.trim();
-        let is_true = v.eq_ignore_ascii_case("on")
-            || v.eq_ignore_ascii_case("yes")
-            || v == "1";
-        let is_false = v.eq_ignore_ascii_case("off")
-            || v.eq_ignore_ascii_case("no")
-            || v == "0";
+        let is_true = v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("yes") || v == "1";
+        let is_false = v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("no") || v == "0";
         let result = if is_true || is_false {
             crate::wgetrc::WgetrcParser::apply_onoff(key, is_true, config)
         } else {
@@ -1132,13 +1379,18 @@ pub fn apply_execute_commands(config: &mut ut_core::Config, commands: &[String])
 /// 审查 §4.2-H6：互斥/组合 sanity check（GNU wget main.c:1600-1930）。
 ///
 /// 在全部选项（wgetrc + CLI + -e）应用后运行；致命冲突返回 `Err`
-/// （GNU exit WGET_EXIT_GENERIC_ERROR，main.c 各 check 的 print_usage
-/// + exit 1），可调和的组合打警告并按 GNU 语义禁用其一。此前
-/// utwget 全部缺失（唯一 clap 冲突是 -q/-v）。
+/// （GNU exit WGET_EXIT_GENERIC_ERROR，即 main.c 各 check 的
+/// print_usage + exit 1），可调和的组合打警告并按 GNU 语义禁用其一。
+///
+/// 此前 utwget 全部缺失（唯一 clap 冲突是 -q/-v）。
 pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
     // main.c:1603-1612: -nc 与 -k/--convert-file-only → 警告并禁用 -nc。
     if config.noclobber && (config.convert_links || config.convert_file_only) {
-        let which = if config.convert_links { "--convert-links" } else { "--convert-file-only" };
+        let which = if config.convert_links {
+            "--convert-links"
+        } else {
+            "--convert-file-only"
+        };
         eprintln!(
             "utwget: Both --no-clobber and {} were specified, only {} will be used.",
             which, which
@@ -1191,13 +1443,20 @@ pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), St
             config.timestamping = false;
         }
         if config.noclobber && std::path::Path::new(doc).exists() {
-            return Err(format!("File {} already there; not retrieving.", doc.display()));
+            return Err(format!(
+                "File {} already there; not retrieving.",
+                doc.display()
+            ));
         }
         if doc.as_os_str() == "-"
-            && (config.convert_links || config.convert_file_only || args.recursive || args.page_requisites)
+            && (config.convert_links
+                || config.convert_file_only
+                || args.recursive
+                || args.page_requisites)
         {
             return Err(
-                "-O - is not compatible with -k, -r, or -p. See the manual for details.".to_string(),
+                "-O - is not compatible with -k, -r, or -p. See the manual for details."
+                    .to_string(),
             );
         }
     }
@@ -1221,7 +1480,9 @@ pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), St
             config.start_position = None;
         }
         if config.warc.cdx_dedup_filename.is_some() && !config.warc.digests {
-            eprintln!("utwget: Digests are disabled; WARC deduplication will not find duplicate records.");
+            eprintln!(
+                "utwget: Digests are disabled; WARC deduplication will not find duplicate records."
+            );
         }
     }
 

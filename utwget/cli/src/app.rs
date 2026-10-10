@@ -1,17 +1,16 @@
 use std::fs;
 use std::io::{self, BufRead, BufReader, Cursor, IsTerminal};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
 
 use ut_core::error::WgetError;
 use ut_core::url::ParsedUrl;
-use ut_retriever::{Retriever, RetrieveOutcome, RecursiveRetriever};
+use ut_retriever::{RecursiveRetriever, RetrieveOutcome, Retriever};
 
 #[cfg(feature = "metalink")]
-use ut_metalink::{MetalinkParser, MetalinkDownloader};
-
+use ut_metalink::{MetalinkDownloader, MetalinkParser};
 
 pub use crate::exit_status::ExitStatus;
 
@@ -19,8 +18,7 @@ pub use crate::exit_status::ExitStatus;
 // app/link_convert.rs；此处 re-export 保持既有调用方（entry.rs / 测试）
 // 的 `crate::app::…` 路径稳定。
 pub use crate::config_mapping::{
-    apply_args, apply_execute_commands, build_config, parse_progress_style_full,
-    sanity_checks,
+    apply_args, apply_execute_commands, build_config, parse_progress_style_full, sanity_checks,
     validate_regex_type,
 };
 
@@ -77,8 +75,7 @@ impl App {
         // 审查 §5.4-中1：--show-progress 在 quiet 模式也显示进度条
         // （GNU main.c:1633-1646 明确支持 -q --show-progress）——此前
         // quiet 分支硬编码 Silent，show_progress 根本到不了 bar。
-        let progress = if ((!config.quiet && config.verbose != 0)
-            || config.progress.show_progress)
+        let progress = if ((!config.quiet && config.verbose != 0) || config.progress.show_progress)
             && !config.recursive.spider
         {
             let style = config.progress.style;
@@ -133,7 +130,12 @@ impl App {
                     if path.is_file() {
                         match self.read_html_file_urls(&path) {
                             Ok(file_urls) => force_html_urls.push((url.clone(), file_urls)),
-                            Err(_) => return Err(WgetError::ProtocolIo(format!("failed to read HTML input file: {}", url))),
+                            Err(_) => {
+                                return Err(WgetError::ProtocolIo(format!(
+                                    "failed to read HTML input file: {}",
+                                    url
+                                )))
+                            }
                         }
                     }
                 }
@@ -173,7 +175,12 @@ impl App {
                                         all_urls.push(trimmed.to_string());
                                     }
                                 }
-                                Err(e) => return Err(WgetError::ProtocolIo(format!("error reading input file: {}", e))),
+                                Err(e) => {
+                                    return Err(WgetError::ProtocolIo(format!(
+                                        "error reading input file: {}",
+                                        e
+                                    )))
+                                }
                             }
                         }
                     }
@@ -184,8 +191,8 @@ impl App {
 
         // --input-metalink processes a local metalink file without any URL
         // (GNU wget main.c: no URL check when input_metalink is set).
-        let input_metalink_active = self.config.metalink.enabled
-            && self.config.metalink.input_file.is_some();
+        let input_metalink_active =
+            self.config.metalink.enabled && self.config.metalink.input_file.is_some();
 
         if all_urls.is_empty() && !input_metalink_active {
             return Err(WgetError::Other("no URLs specified".to_string()));
@@ -234,10 +241,7 @@ impl App {
                     self.urls_attempted += 1;
                     // URL parse failures should produce exit code 1 (Error),
                     // not be silently swallowed as exit 0.
-                    self.worst_status = ExitStatus::aggregate(
-                        self.worst_status,
-                        ExitStatus::Error,
-                    );
+                    self.worst_status = ExitStatus::aggregate(self.worst_status, ExitStatus::Error);
                     if self.config.verbose >= 1 || self.config.debug {
                         eprintln!("utwget: {}", e);
                     }
@@ -277,7 +281,13 @@ impl App {
                 }
                 Ok(RetrieveOutcome::Redirected(new_url)) => {
                     if self.config.verbose >= 1 {
-                        eprintln!("{}", crate::i18n::translate_with_args("utwget.status_redirected_to", &[("url", new_url.clone())]));
+                        eprintln!(
+                            "{}",
+                            crate::i18n::translate_with_args(
+                                "utwget.status_redirected_to",
+                                &[("url", new_url.clone())]
+                            )
+                        );
                     }
                     let mut redirect_url = new_url;
                     // The first redirect already occurred in the initial request,
@@ -290,12 +300,13 @@ impl App {
                         // With max=1: count(1) > 1 → false → follow, then count(2) > 1 → stop.
                         if redirect_count > max_redirects {
                             if self.config.verbose >= 1 {
-                                eprintln!("{}", crate::i18n::translate("utwget.error_too_many_redirects"));
+                                eprintln!(
+                                    "{}",
+                                    crate::i18n::translate("utwget.error_too_many_redirects")
+                                );
                             }
-                            self.worst_status = ExitStatus::aggregate(
-                                self.worst_status,
-                                ExitStatus::ServerError,
-                            );
+                            self.worst_status =
+                                ExitStatus::aggregate(self.worst_status, ExitStatus::ServerError);
                             break;
                         }
                         redirect_count += 1;
@@ -309,25 +320,43 @@ impl App {
                                 break;
                             }
                         };
-                        match self.retriever.retrieve_with_retry(&redirect_parsed.display_with_credentials()) {
+                        match self
+                            .retriever
+                            .retrieve_with_retry(&redirect_parsed.display_with_credentials())
+                        {
                             Ok(RetrieveOutcome::Success(body_result)) => {
                                 self.urls_downloaded += 1;
                                 if let Some(ref file) = body_result.local_file {
                                     if self.config.verbose >= 1 {
-                                        eprintln!("{}", crate::i18n::translate_with_args("utwget.status_saved_to", &[("path", file.display().to_string())]));
+                                        eprintln!(
+                                            "{}",
+                                            crate::i18n::translate_with_args(
+                                                "utwget.status_saved_to",
+                                                &[("path", file.display().to_string())]
+                                            )
+                                        );
                                     }
                                 }
                                 break;
                             }
                             Ok(RetrieveOutcome::NotModified) => {
                                 if self.config.verbose >= 1 {
-                                    eprintln!("{}", crate::i18n::translate("utwget.status_not_modified"));
+                                    eprintln!(
+                                        "{}",
+                                        crate::i18n::translate("utwget.status_not_modified")
+                                    );
                                 }
                                 break;
                             }
                             Ok(RetrieveOutcome::Redirected(next_url)) => {
                                 if self.config.verbose >= 1 {
-                                    eprintln!("{}", crate::i18n::translate_with_args("utwget.status_redirected_to", &[("url", next_url.clone())]));
+                                    eprintln!(
+                                        "{}",
+                                        crate::i18n::translate_with_args(
+                                            "utwget.status_redirected_to",
+                                            &[("url", next_url.clone())]
+                                        )
+                                    );
                                 }
                                 redirect_url = next_url;
                             }
@@ -337,12 +366,16 @@ impl App {
                             Err(e) => {
                                 let wg_err: WgetError = e.into();
                                 let status = ExitStatus::from_error(&wg_err);
-                                self.worst_status = ExitStatus::aggregate(self.worst_status, status);
+                                self.worst_status =
+                                    ExitStatus::aggregate(self.worst_status, status);
                                 if self.config.verbose >= 1 || self.config.debug {
-                                    eprintln!("{}", crate::i18n::translate_with_args("utwget.error_downloading", &[
-                                        ("url", redirect_url),
-                                        ("error", wg_err.to_string()),
-                                    ]));
+                                    eprintln!(
+                                        "{}",
+                                        crate::i18n::translate_with_args(
+                                            "utwget.error_downloading",
+                                            &[("url", redirect_url), ("error", wg_err.to_string()),]
+                                        )
+                                    );
                                 }
                                 break;
                             }
@@ -357,10 +390,13 @@ impl App {
                     let status = ExitStatus::from_error(&wg_err);
                     self.worst_status = ExitStatus::aggregate(self.worst_status, status);
                     if self.config.verbose >= 1 || self.config.debug {
-                        eprintln!("{}", crate::i18n::translate_with_args("utwget.error_downloading", &[
-                            ("url", url_str.to_string()),
-                            ("error", wg_err.to_string()),
-                        ]));
+                        eprintln!(
+                            "{}",
+                            crate::i18n::translate_with_args(
+                                "utwget.error_downloading",
+                                &[("url", url_str.to_string()), ("error", wg_err.to_string()),]
+                            )
+                        );
                     }
                 }
             }
@@ -401,7 +437,11 @@ impl App {
     ///
     /// * `ExitStatus::Success` if all downloads succeeded.
     /// * `ExitStatus::Error` if any download failed.
-    fn run_concurrent(&mut self, urls: &[String], concurrency: usize) -> Result<ExitStatus, WgetError> {
+    fn run_concurrent(
+        &mut self,
+        urls: &[String],
+        concurrency: usize,
+    ) -> Result<ExitStatus, WgetError> {
         use ut_retriever::RetrieveOutcome;
 
         if urls.is_empty() {
@@ -475,11 +515,8 @@ impl App {
                         config.progress.style
                     };
                     let progress = ut_progress::create_progress_display(style, true);
-                    let mut retriever = ut_retriever::Retriever::with_connection_pool(
-                        config,
-                        progress,
-                        pool,
-                    );
+                    let mut retriever =
+                        ut_retriever::Retriever::with_connection_pool(config, progress, pool);
                     retriever.adopt_session_context(session_ctx);
 
                     loop {
@@ -495,9 +532,7 @@ impl App {
                         // download itself, so a panicking worker cannot poison
                         // the queue for its peers.
                         let url = {
-                            let mut q = queue
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner());
+                            let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
                             q.pop_front()
                         };
                         let url = match url {
@@ -581,7 +616,6 @@ impl App {
         self.urls_downloaded = urls_downloaded.load(Ordering::Relaxed);
         self.worst_status = ExitStatus::from_u8(worst_status.load(Ordering::Relaxed));
 
-
         self.print_summary();
 
         if self.urls_attempted == 0 {
@@ -615,7 +649,11 @@ impl App {
         let progress = if !self.config.quiet {
             let style = self.config.progress.style;
             let force_noscroll = !is_interactive;
-            ut_progress::create_progress_display_with_bps(style, force_noscroll, self.config.report_bps)
+            ut_progress::create_progress_display_with_bps(
+                style,
+                force_noscroll,
+                self.config.report_bps,
+            )
         } else {
             ut_progress::create_progress_display(ut_core::ProgressStyle::Silent, true)
         };
@@ -644,7 +682,13 @@ impl App {
             };
 
             if self.config.verbose >= 1 {
-                eprintln!("{}", crate::i18n::translate_with_args("utwget.starting_recursive", &[("url", parsed.display())]));
+                eprintln!(
+                    "{}",
+                    crate::i18n::translate_with_args(
+                        "utwget.starting_recursive",
+                        &[("url", parsed.display())]
+                    )
+                );
             }
 
             match recursive_retriever.retrieve_tree(&parsed.display_with_credentials()) {
@@ -695,13 +739,21 @@ impl App {
     /// Uses `RecursiveRetriever::retrieve_tree_parallel` with N worker threads.
     /// Each worker has its own `Retriever` instance but shares the TLS connection
     /// pool and `UrlQueue` via `Arc<Mutex<>>`.
-    fn run_recursive_parallel(&mut self, urls: &[String], num_workers: usize) -> Result<ExitStatus, WgetError> {
+    fn run_recursive_parallel(
+        &mut self,
+        urls: &[String],
+        num_workers: usize,
+    ) -> Result<ExitStatus, WgetError> {
         // stderr probe — see the comment in App::new (审查架构9).
         let is_interactive = io::stderr().is_terminal();
         let progress = if !self.config.quiet {
             let style = self.config.progress.style;
             let force_noscroll = !is_interactive;
-            ut_progress::create_progress_display_with_bps(style, force_noscroll, self.config.report_bps)
+            ut_progress::create_progress_display_with_bps(
+                style,
+                force_noscroll,
+                self.config.report_bps,
+            )
         } else {
             ut_progress::create_progress_display(ut_core::ProgressStyle::Silent, true)
         };
@@ -721,15 +773,21 @@ impl App {
             };
 
             if self.config.verbose >= 1 {
-                eprintln!("{}", crate::i18n::translate_with_args("utwget.starting_parallel", &[
-                    ("workers", num_workers.to_string()),
-                    ("url", parsed.display()),
-                ]));
+                eprintln!(
+                    "{}",
+                    crate::i18n::translate_with_args(
+                        "utwget.starting_parallel",
+                        &[
+                            ("workers", num_workers.to_string()),
+                            ("url", parsed.display()),
+                        ]
+                    )
+                );
             }
 
-            match recursive_retriever.retrieve_tree_parallel(
-                &parsed.display_with_credentials(), num_workers,
-            ) {
+            match recursive_retriever
+                .retrieve_tree_parallel(&parsed.display_with_credentials(), num_workers)
+            {
                 Ok(ut_retriever::RecursiveExitStatus::Success) => {
                     if self.config.verbose >= 1 {
                         eprintln!("{}", crate::i18n::translate("utwget.parallel_done"));
@@ -771,7 +829,6 @@ impl App {
         Ok(overall_status)
     }
 
-
     /// Run in Metalink mode.
     ///
     /// Processes the provided URLs as Metalink resources. Supports:
@@ -789,7 +846,10 @@ impl App {
     /// The combined `ExitStatus` for all Metalink files processed.
     #[cfg(feature = "metalink")]
     fn run_metalink(&mut self, urls: &[String]) -> Result<ExitStatus, WgetError> {
-        let output_dir = self.config.dir_prefix.clone()
+        let output_dir = self
+            .config
+            .dir_prefix
+            .clone()
             .unwrap_or_else(|| std::path::PathBuf::from("."));
 
         // Handle input metalink file
@@ -803,8 +863,8 @@ impl App {
         if over_http {
             for url_str in urls {
                 // Download and check for Metalink headers
-                let parsed = ParsedUrl::parse(url_str)
-                    .map_err(|e| WgetError::UrlParse(format!("{}", e)))?;
+                let parsed =
+                    ParsedUrl::parse(url_str).map_err(|e| WgetError::UrlParse(format!("{}", e)))?;
 
                 match self.retriever.retrieve(&parsed.display_with_credentials()) {
                     Ok(RetrieveOutcome::Success(body_result)) => {
@@ -823,7 +883,8 @@ impl App {
                                 .unwrap_or("")
                                 .trim()
                                 .to_ascii_lowercase();
-                            let ext = local_file.extension()
+                            let ext = local_file
+                                .extension()
                                 .and_then(|e| e.to_str())
                                 .map(|e| e.to_lowercase());
 
@@ -849,10 +910,16 @@ impl App {
                                     &body_result.link_headers,
                                     &body_result.digest_headers,
                                 ) {
-                                    eprintln!("{}", crate::i18n::translate_with_args("utwget.metalink_http_info", &[
-                                        ("mirrors", mfile.resources.len().to_string()),
-                                        ("digests", mfile.hashes.len().to_string()),
-                                    ]));
+                                    eprintln!(
+                                        "{}",
+                                        crate::i18n::translate_with_args(
+                                            "utwget.metalink_http_info",
+                                            &[
+                                                ("mirrors", mfile.resources.len().to_string()),
+                                                ("digests", mfile.hashes.len().to_string()),
+                                            ]
+                                        )
+                                    );
                                     return self.process_metalink_files(vec![mfile], &output_dir);
                                 }
                             }
@@ -870,8 +937,8 @@ impl App {
 
         // Process URLs as Metalink files directly
         for url_str in urls {
-            let parsed = ParsedUrl::parse(url_str)
-                .map_err(|e| WgetError::UrlParse(format!("{}", e)))?;
+            let parsed =
+                ParsedUrl::parse(url_str).map_err(|e| WgetError::UrlParse(format!("{}", e)))?;
 
             match self.retriever.retrieve(&parsed.display_with_credentials()) {
                 Ok(RetrieveOutcome::Success(body_result)) => {
@@ -892,7 +959,7 @@ impl App {
         Ok(ExitStatus::Success)
     }
 
-/// Parse and process a local Metalink file.
+    /// Parse and process a local Metalink file.
     ///
     /// Opens the file at `metalink_path`, parses its Metalink XML content,
     /// and downloads each referenced file using a `MetalinkDownloader`.
@@ -913,9 +980,13 @@ impl App {
         output_dir: &std::path::Path,
     ) -> Result<ExitStatus, WgetError> {
         if self.config.verbose >= 1 {
-            eprintln!("{}", crate::i18n::translate_with_args("utwget.processing_metalink", &[
-                ("path", metalink_path.display().to_string()),
-            ]));
+            eprintln!(
+                "{}",
+                crate::i18n::translate_with_args(
+                    "utwget.processing_metalink",
+                    &[("path", metalink_path.display().to_string()),]
+                )
+            );
         }
 
         let file = fs::File::open(metalink_path)
@@ -934,15 +1005,25 @@ impl App {
             match fs::remove_file(metalink_path) {
                 Ok(()) => {
                     if self.config.verbose >= 1 {
-                        eprintln!("{}", crate::i18n::translate_with_args("utwget.removing", &[
-                            ("path", metalink_path.display().to_string()),
-                        ]));
+                        eprintln!(
+                            "{}",
+                            crate::i18n::translate_with_args(
+                                "utwget.removing",
+                                &[("path", metalink_path.display().to_string()),]
+                            )
+                        );
                     }
                 }
-                Err(e) => eprintln!("{}", crate::i18n::translate_with_args("utwget.failed_unlink", &[
-                    ("path", metalink_path.display().to_string()),
-                    ("error", e.to_string()),
-                ])),
+                Err(e) => eprintln!(
+                    "{}",
+                    crate::i18n::translate_with_args(
+                        "utwget.failed_unlink",
+                        &[
+                            ("path", metalink_path.display().to_string()),
+                            ("error", e.to_string()),
+                        ]
+                    )
+                ),
             }
         }
 
@@ -959,9 +1040,13 @@ impl App {
         use ut_metalink::MetalinkError;
 
         if self.config.verbose >= 1 {
-            eprintln!("{}", crate::i18n::translate_with_args("utwget.found_files_in_metalink", &[
-                ("count", metalink_files.len().to_string()),
-            ]));
+            eprintln!(
+                "{}",
+                crate::i18n::translate_with_args(
+                    "utwget.found_files_in_metalink",
+                    &[("count", metalink_files.len().to_string()),]
+                )
+            );
         }
 
         // 审查 §5.2-a：--metalink-index 消费（GNU cmd_number_inf）——
@@ -973,7 +1058,9 @@ impl App {
                     Some(f) => vec![f.clone()],
                     None => {
                         return Err(WgetError::MetalinkParse(format!(
-                            "metalink-index {} out of range ({} file(s))", n, metalink_files.len()
+                            "metalink-index {} out of range ({} file(s))",
+                            n,
+                            metalink_files.len()
                         )));
                     }
                 }
@@ -1000,27 +1087,36 @@ impl App {
         let session = self.retriever.session_context();
 
         let download_fn = move |url: &str, path: &std::path::Path| -> Result<(), MetalinkError> {
-            eprintln!("{}", crate::i18n::translate_with_args("utwget.downloading_to", &[
-                ("url", url.to_string()),
-                ("path", path.display().to_string()),
-            ]));
+            eprintln!(
+                "{}",
+                crate::i18n::translate_with_args(
+                    "utwget.downloading_to",
+                    &[
+                        ("url", url.to_string()),
+                        ("path", path.display().to_string()),
+                    ]
+                )
+            );
 
             let mut cfg = (*parent_config).clone();
             // Force the output path (mirror downloads go to a caller-managed
             // temp file before checksum verification + atomic rename).
             cfg.output_document = Some(path.to_path_buf());
 
-            let progress = ut_progress::create_progress_display(ut_core::ProgressStyle::Silent, true);
+            let progress =
+                ut_progress::create_progress_display(ut_core::ProgressStyle::Silent, true);
             let mut retriever = ut_retriever::Retriever::new(std::sync::Arc::new(cfg), progress);
             retriever.adopt_session_context(session.clone());
 
             match retriever.retrieve_with_retry(url) {
                 Ok(ut_retriever::RetrieveOutcome::Success(_)) => Ok(()),
                 Ok(other) => Err(MetalinkError::Download(format!(
-                    "download of {} did not produce a file: {:?}", url, other
+                    "download of {} did not produce a file: {:?}",
+                    url, other
                 ))),
                 Err(e) => Err(MetalinkError::Download(format!(
-                    "download of {} failed: {}", url, e
+                    "download of {} failed: {}",
+                    url, e
                 ))),
             }
         };
@@ -1033,35 +1129,67 @@ impl App {
             downloader = downloader.with_location(loc.clone());
         }
         if !self.config.metalink.preferred_protocols.is_empty() {
-            downloader = downloader.with_protocols(self.config.metalink.preferred_protocols.clone());
+            downloader =
+                downloader.with_protocols(self.config.metalink.preferred_protocols.clone());
         }
         let mut overall_status = ExitStatus::Success;
 
         for metalink_file in &metalink_files {
             if self.config.verbose >= 1 {
-                eprintln!("{}", crate::i18n::translate_with_args("utwget.downloading_to", &[
-                    ("url", metalink_file.name.clone()),
-                    ("path", metalink_file.size.map(|s| s.to_string()).unwrap_or_else(|| "unknown".to_string())),
-                ]));
+                eprintln!(
+                    "{}",
+                    crate::i18n::translate_with_args(
+                        "utwget.downloading_to",
+                        &[
+                            ("url", metalink_file.name.clone()),
+                            (
+                                "path",
+                                metalink_file
+                                    .size
+                                    .map(|s| s.to_string())
+                                    .unwrap_or_else(|| "unknown".to_string())
+                            ),
+                        ]
+                    )
+                );
             }
 
             match downloader.download(metalink_file, output_dir) {
                 Ok(result) => {
                     self.urls_downloaded += 1;
                     if self.config.verbose >= 1 {
-                        eprintln!("{}", crate::i18n::translate_with_args("utwget.downloaded_info", &[
-                            ("url", result.file_path.display().to_string()),
-                            ("size", result.bytes_downloaded.to_string()),
-                            ("checksum", if result.checksum_verified { crate::i18n::translate("utwget.checksum_verified") } else { crate::i18n::translate("utwget.checksum_unverified") }),
-                        ]));
+                        eprintln!(
+                            "{}",
+                            crate::i18n::translate_with_args(
+                                "utwget.downloaded_info",
+                                &[
+                                    ("url", result.file_path.display().to_string()),
+                                    ("size", result.bytes_downloaded.to_string()),
+                                    (
+                                        "checksum",
+                                        if result.checksum_verified {
+                                            crate::i18n::translate("utwget.checksum_verified")
+                                        } else {
+                                            crate::i18n::translate("utwget.checksum_unverified")
+                                        }
+                                    ),
+                                ]
+                            )
+                        );
                     }
                 }
                 Err(e) => {
                     if self.config.verbose >= 1 {
-                        eprintln!("{}", crate::i18n::translate_with_args("utwget.error_downloading", &[
-                            ("url", metalink_file.name.clone()),
-                            ("error", e.to_string()),
-                        ]));
+                        eprintln!(
+                            "{}",
+                            crate::i18n::translate_with_args(
+                                "utwget.error_downloading",
+                                &[
+                                    ("url", metalink_file.name.clone()),
+                                    ("error", e.to_string()),
+                                ]
+                            )
+                        );
                     }
                     overall_status = ExitStatus::Error;
                 }
@@ -1102,7 +1230,8 @@ impl App {
     /// Returns `WgetError::FileNotFound` if the file does not exist, or
     /// `WgetError::Other` if HTML parsing fails.
     fn read_html_file_urls(&self, path: &Path) -> Result<Vec<String>, WgetError> {
-        let content = fs::read_to_string(path).map_err(|_| WgetError::FileNotFound(path.to_path_buf()))?;
+        let content =
+            fs::read_to_string(path).map_err(|_| WgetError::FileNotFound(path.to_path_buf()))?;
         let extractor = ut_html::HtmlExtractor;
         let opts = ut_html::url_position::ExtractOptions::default();
         let mut cursor = Cursor::new(content.as_bytes());
@@ -1146,13 +1275,23 @@ impl App {
 
         if self.config.verbose >= 1 {
             eprintln!("{}", crate::i18n::translate("utwget.progress_finished"));
-            eprintln!("{}", crate::i18n::translate_with_args("utwget.progress_downloaded", &[
-                ("bytes", ut_progress::format_size(total)),
-                ("files", files.to_string()),
-            ]));
-            eprintln!("{}", crate::i18n::translate_with_args("utwget.progress_time", &[
-                ("duration", ut_progress::format_duration(elapsed)),
-            ]));
+            eprintln!(
+                "{}",
+                crate::i18n::translate_with_args(
+                    "utwget.progress_downloaded",
+                    &[
+                        ("bytes", ut_progress::format_size(total)),
+                        ("files", files.to_string()),
+                    ]
+                )
+            );
+            eprintln!(
+                "{}",
+                crate::i18n::translate_with_args(
+                    "utwget.progress_time",
+                    &[("duration", ut_progress::format_duration(elapsed)),]
+                )
+            );
         }
     }
 
@@ -1165,7 +1304,6 @@ impl App {
     }
 }
 
-
 /// 审查 §5.2-a：从 RFC 6249 Metalink/HTTP 信号头构造内存 MetalinkFile：
 /// - `Link: <URL>; rel=duplicate; pri=N; geo=xx` → 镜像资源（GNU
 ///   metalink_from_http http.c:2644-2710 以 Link/Digest 头为权威信号）
@@ -1175,15 +1313,20 @@ fn build_metalink_from_http(
     link_headers: &[String],
     digest_headers: &[String],
 ) -> Option<ut_metalink::parser::MetalinkFile> {
-    use ut_metalink::parser::{MetalinkFile, MetalinkResource};
-    use ut_metalink::checksum::{ChecksumType, FileChecksum};
     use base64::Engine as _;
+    use ut_metalink::checksum::{ChecksumType, FileChecksum};
+    use ut_metalink::parser::{MetalinkFile, MetalinkResource};
 
     let mut resources = Vec::new();
     for link in link_headers {
         // Link: <URL>; rel=duplicate; pri=1; pref; geo=gb
-        let url = link.trim().trim_start_matches('<')
-            .split('>').next().unwrap_or("").trim();
+        let url = link
+            .trim()
+            .trim_start_matches('<')
+            .split('>')
+            .next()
+            .unwrap_or("")
+            .trim();
         if url.is_empty() {
             continue;
         }
@@ -1219,12 +1362,18 @@ fn build_metalink_from_http(
         // Digest: SHA-256=base64, MD5=base64
         for pair in digest.split(',') {
             let pair = pair.trim();
-            let Some((alg, val)) = pair.split_once('=') else { continue };
+            let Some((alg, val)) = pair.split_once('=') else {
+                continue;
+            };
             let alg = alg.trim().to_ascii_lowercase();
             let decoded = base64::engine::general_purpose::STANDARD
                 .decode(val.trim())
                 .ok()?;
-            let hex: String = decoded.iter().map(|b| format!("{:02x}", b)).collect();
+            use std::fmt::Write as _;
+            let mut hex = String::with_capacity(decoded.len() * 2);
+            for b in &decoded {
+                let _ = write!(hex, "{:02x}", b);
+            }
             let hash_type = match alg.as_str() {
                 "md5" => ChecksumType::Md5,
                 "sha" | "sha-1" | "sha1" => ChecksumType::Sha1,
@@ -1232,7 +1381,10 @@ fn build_metalink_from_http(
                 "sha-512" | "sha512" => ChecksumType::Sha512,
                 _ => continue,
             };
-            hashes.push(FileChecksum { hash_type, expected: hex });
+            hashes.push(FileChecksum {
+                hash_type,
+                expected: hex,
+            });
         }
     }
 

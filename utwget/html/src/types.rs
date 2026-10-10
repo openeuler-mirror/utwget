@@ -5,8 +5,8 @@
 
 use std::io::Read;
 
-use crate::url_position::{ExtractOptions, UrlPosition};
 use crate::converter::ConvertError;
+use crate::url_position::{ExtractOptions, UrlPosition};
 
 /// Represents the kind of content being processed.
 ///

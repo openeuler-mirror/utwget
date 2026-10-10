@@ -17,11 +17,11 @@ pub mod response;
 #[cfg(feature = "http2")]
 pub mod h2;
 
-pub use request::{HttpRequest, HttpVersion};
-pub use response::{HeaderMap, HttpResponse};
-pub use auth::{AuthChallenge, AuthDispatcher, Authenticator, AuthScheme, AuthError};
 pub use auth::basic::BasicAuthenticator;
 #[cfg(feature = "auth-digest")]
 pub use auth::digest::DigestAuthenticator;
 #[cfg(feature = "auth-ntlm")]
 pub use auth::ntlm::NtlmAuthenticator;
+pub use auth::{AuthChallenge, AuthDispatcher, AuthError, AuthScheme, Authenticator};
+pub use request::{HttpRequest, HttpVersion};
+pub use response::{HeaderMap, HttpResponse};

@@ -12,14 +12,13 @@
 //! 收敛为单一 `Option<InFlightResponse>` 后：send 侧整体构造（Some），
 //! 消费侧整体 `take()`（move 语义），不存在"半新半旧"的组合状态。
 
-use std::io::{self, Read};
-use ut_http::response::{HttpResponse};
-#[cfg(feature = "http2")]
-use ut_http::h2::H2BodyStream;
-use crate::tls_pool::TlsConnectionPool;
 use super::connect::{BodySource, ReturnInfo};
 use super::Retriever;
-
+use crate::tls_pool::TlsConnectionPool;
+use std::io::{self, Read};
+#[cfg(feature = "http2")]
+use ut_http::h2::H2BodyStream;
+use ut_http::response::HttpResponse;
 
 /// Wire state of the response whose body has not yet been consumed.
 ///
@@ -60,10 +59,7 @@ impl InFlightResponse {
     /// Build for an HTTP/2 streaming response: the body streams from the
     /// h2 RecvStream — no buffering, no pooled connection to return.
     #[cfg(feature = "http2")]
-    pub(crate) fn h2_streaming(
-        reader: H2BodyStream,
-        method: ut_core::types::HttpMethod,
-    ) -> Self {
+    pub(crate) fn h2_streaming(reader: H2BodyStream, method: ut_core::types::HttpMethod) -> Self {
         InFlightResponse {
             body: Some((Vec::new(), BodySource::Plain(Box::new(reader)))),
             return_info: None,
@@ -125,9 +121,7 @@ impl Retriever {
         // 服务器在 304 中回显 Content-Length 也不排空，否则 keep-alive
         // 下每个条件请求阻塞至 --read-timeout。与 stream_response_body
         // 的纯头处理（response.rs）保持一致：连接头部位留空即可复用。
-        if response.status_code == 204
-            || response.status_code == 205
-            || response.status_code == 304
+        if response.status_code == 204 || response.status_code == 205 || response.status_code == 304
         {
             // fall through to the pool-return block below; nothing to drain
         } else if let Some(len) = content_length {

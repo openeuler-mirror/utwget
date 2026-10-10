@@ -16,10 +16,15 @@ fn session_cookie_value_is_redacted() {
 
 #[test]
 fn cookie_name_and_attributes_survive() {
-    let out = redact_set_cookie_value("SID=xyz; Domain=.example.com; Expires=Wed, 21 Oct 2026 07:28:00 GMT");
+    let out = redact_set_cookie_value(
+        "SID=xyz; Domain=.example.com; Expires=Wed, 21 Oct 2026 07:28:00 GMT",
+    );
     assert!(out.starts_with("SID=<redacted>"), "{out}");
     assert!(out.contains("Domain=.example.com"), "{out}");
-    assert!(out.contains("Expires=Wed, 21 Oct 2026 07:28:00 GMT"), "{out}");
+    assert!(
+        out.contains("Expires=Wed, 21 Oct 2026 07:28:00 GMT"),
+        "{out}"
+    );
     assert!(!out.contains("xyz"), "secret value must not appear: {out}");
 }
 

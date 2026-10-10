@@ -31,7 +31,10 @@ fn partially_unknown_cipher_list_is_a_hard_error() {
     let result = RustlsConnector::build_config(&tls_with_ciphers(Some(
         "BOGUS_SUITE,TLS_AES_128_GCM_SHA256",
     )));
-    assert!(result.is_err(), "mixed valid/unknown list must fail, not shrink");
+    assert!(
+        result.is_err(),
+        "mixed valid/unknown list must fail, not shrink"
+    );
 }
 
 #[test]
@@ -52,7 +55,10 @@ fn valid_cipher_list_still_builds() {
 #[test]
 fn no_ciphers_option_still_builds_with_defaults() {
     let result = RustlsConnector::build_config(&tls_with_ciphers(None));
-    assert!(result.is_ok(), "default (no --ciphers) must build: {result:?}");
+    assert!(
+        result.is_ok(),
+        "default (no --ciphers) must build: {result:?}"
+    );
 }
 
 // ============================================================================
@@ -86,11 +92,12 @@ fn tls_with_pin(pin: &str) -> TlsConfig {
 #[test]
 fn pinnedpubkey_public_key_pem_file_is_accepted() {
     let path = write_pin_file("pin.pub", TEST_PUBLIC_KEY_PEM);
-    let result = RustlsConnector::build_config(&tls_with_pin(&format!(
-        "file://{}",
-        path.display()
-    )));
-    assert!(result.is_ok(), "PEM public key file pin must build: {result:?}");
+    let result =
+        RustlsConnector::build_config(&tls_with_pin(&format!("file://{}", path.display())));
+    assert!(
+        result.is_ok(),
+        "PEM public key file pin must build: {result:?}"
+    );
 
     // 裸路径形式（curl/wget 同样接受）
     let result = RustlsConnector::build_config(&tls_with_pin(&path.display().to_string()));
