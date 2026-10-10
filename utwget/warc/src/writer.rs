@@ -501,6 +501,22 @@ impl WarcWriterImpl {
     /// * `response_code` - The HTTP response status code
     /// * `redirect` - The redirect Location value (empty = "-")
     /// * `payload_digest` - The `sha1:<base32>` payload digest (empty = "-")
+    /// 审查 §5.3-a：从原始响应头字节提取 Location 值（CDX redirect
+    /// 字段，GNU warc.c:1565 传 Location——此前硬编码 ""，3xx 的 CDX
+    /// k 字段永远 "-"）。
+    fn location_from_headers(headers: &[u8]) -> String {
+        let text = String::from_utf8_lossy(headers);
+        for line in text.split_inclusive('\n') {
+            if let Some(colon) = line.find(':') {
+                let name = line[..colon].trim();
+                if name.eq_ignore_ascii_case("Location") {
+                    return line[colon + 1..].trim().to_string();
+                }
+            }
+        }
+        String::new()
+    }
+
     fn add_cdx_entry(
         &mut self,
         header: &WarcHeader,
@@ -800,6 +816,9 @@ impl WarcWriterImpl {
                     &payload_digest,
                     &original_date,
                     date,
+                    http_version,
+                    status_code,
+                    headers,
                 );
             }
         }
@@ -827,7 +846,9 @@ impl WarcWriterImpl {
         self.write_record(&header, &payload)?;
 
         if self.cdx_enabled {
-            self.add_cdx_entry(&header, content_type, status_code, "", &compute_sha1(body));
+            // 审查 §5.3-a：CDX redirect 字段传 Location。
+            let redirect = Self::location_from_headers(headers);
+            self.add_cdx_entry(&header, content_type, status_code, &redirect, &compute_sha1(body));
         }
 
         Ok(())
@@ -844,25 +865,23 @@ impl WarcWriterImpl {
     fn write_revisit(
         &mut self,
         url: &str,
-        original_uri: &str,
+        _original_uri: &str,
         refers_to: &str,
         payload_digest: &str,
-        original_date: &str,
+        _original_date: &str,
         date: chrono::DateTime<Utc>,
+        http_version: &str,
+        status_code: u16,
+        headers: &[u8],
     ) -> Result<()> {
-        // 架构 W2（审查 §4.7-M3 重写）：revisit block 存原始响应头
-        //（warc.c:1450-1460，此处以原始 URI/日期伪头近似——与旧实现
-        // 一致但不再做 header_bytes.truncate(-4) 字节手术）；refers_to
-        // / profile / truncated 走 WarcHeader 正规字段序列化；并经
-        // write_record 走 max_size 轮转检查（此前绕过，revisit 可令
-        // 单文件溢出 --warc-max-size）。
-        let block = format!(
-            "HTTP/1.1 200 OK\r\n\
-             WARC-Original-URI: {}\r\n\
-             WARC-Original-Date: {}\r\n",
-            original_uri, original_date
-        )
-        .into_bytes();
+        // 架构 W2 + 审查 §5.3-a：revisit block 存**真实收到的响应头**
+        //（状态行 + headers，build_response_payload 空体构造）——GNU
+        // warc.c:1509-1512 对 body 临时文件 ftruncate(payload_offset)
+        // 后把原始响应头作为 block 写入；此前的"WARC-Original-URI/
+        // Date 伪头"是自造结构，replay 工具无法从 revisit 恢复原始
+        // 响应头。refers_to / profile / truncated 走 WarcHeader 正规
+        // 字段序列化；并经 write_record 走 max_size 轮转检查。
+        let block = Self::build_response_payload(http_version, status_code, headers, b"");
         let mut header = self.make_header(
             WarcRecordType::Revisit,
             url,
@@ -948,7 +967,7 @@ impl WarcWriterImpl {
                 return self.write_revisit(
                     url,
                     self.dedup_urls
-                        .get(&dedup_key)
+                        .get(&payload_digest)
                         .cloned()
                         .unwrap_or_else(|| url.to_string())
                         .as_str(),
@@ -956,6 +975,9 @@ impl WarcWriterImpl {
                     &payload_digest,
                     &original_date,
                     date,
+                    http_version,
+                    status_code,
+                    headers,
                 );
             }
         }
@@ -1065,7 +1087,9 @@ impl WarcWriterImpl {
         }
 
         if self.cdx_enabled {
-            self.add_cdx_entry(&header, content_type, status_code, "", &payload_digest);
+            // 审查 §5.3-a：CDX redirect 字段传 Location。
+            let redirect = Self::location_from_headers(headers);
+            self.add_cdx_entry(&header, content_type, status_code, &redirect, &payload_digest);
         }
         Ok(())
     }
