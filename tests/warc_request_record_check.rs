@@ -5,50 +5,22 @@
 //! 服务器驱动真实 Retriever，断言 WARC 文件同时包含
 //! request 与 response 记录，且 request 载荷为 HTTP/1.1 请求行。
 
-use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use ut_core::Config;
 use ut_retriever::Retriever;
 
-fn one_shot_http_server(counter: Arc<AtomicUsize>) -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        listener.set_nonblocking(true).ok();
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        loop {
-            if std::time::Instant::now() > deadline {
-                return;
-            }
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    counter.fetch_add(1, Ordering::SeqCst);
-                    listener.set_nonblocking(false).ok();
-                    let mut buf = [0u8; 4096];
-                    let _ = stream.read(&mut buf);
-                    let _ = stream.write_all(
-                        b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok",
-                    );
-                    let _ = stream.flush();
-                    let _ = stream.shutdown(std::net::Shutdown::Both);
-                    return;
-                }
-                Err(_) => std::thread::sleep(Duration::from_millis(5)),
-            }
-        }
-    });
-    port
-}
+#[path = "support/http_server.rs"]
+mod http_server;
+
+use http_server::Route;
 
 #[test]
 fn warc_contains_request_record() {
-    let counter = Arc::new(AtomicUsize::new(0));
-    let port = one_shot_http_server(counter.clone());
+    let server = http_server::MockServer::start(vec![Route::ok("/req", "text/plain", b"ok")], 1);
+    let port = server.port;
 
     let out_dir = std::env::temp_dir().join(format!("utwget-warc-request-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out_dir);

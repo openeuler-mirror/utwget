@@ -9,8 +9,6 @@
 //! 拉长运行窗口，期间采样 /proc/self/task 线程数。旧实现峰值 ≥ 20
 //! 个 dl-* 线程；worker 池峰值 ≈ 主线程 + 2 worker + 服务器线程。
 
-use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,34 +16,10 @@ use std::time::Duration;
 use ut_core::Config;
 use utwget_cli::app::App;
 
-/// 单线程延迟 HTTP 服务器：逐个接受连接、读请求、延迟后回 200，
-/// 计数达到 `total` 后退出（listener 随之释放）。
-fn delayed_http_server(total: usize, counter: Arc<AtomicUsize>, delay: Duration) -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        let deadline = std::time::Instant::now() + Duration::from_secs(30);
-        let mut served = 0usize;
-        while served < total && std::time::Instant::now() < deadline {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    let mut buf = [0u8; 4096];
-                    let _ = stream.read(&mut buf);
-                    std::thread::sleep(delay);
-                    let _ = stream.write_all(
-                        b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok",
-                    );
-                    let _ = stream.flush();
-                    let _ = stream.shutdown(std::net::Shutdown::Both);
-                    counter.fetch_add(1, Ordering::SeqCst);
-                    served += 1;
-                }
-                Err(_) => std::thread::sleep(Duration::from_millis(5)),
-            }
-        }
-    });
-    port
-}
+#[path = "support/http_server.rs"]
+mod http_server;
+
+use http_server::Route;
 
 fn sample_thread_count() -> usize {
     // Linux：/proc/self/task 的子目录数 = 线程数
@@ -59,8 +33,16 @@ fn concurrent_mode_thread_count_is_bounded() {
     const URLS: usize = 20;
     const CONCURRENCY: usize = 2;
 
-    let counter = Arc::new(AtomicUsize::new(0));
-    let port = delayed_http_server(URLS, counter.clone(), Duration::from_millis(100));
+    let server = http_server::MockServer::start(
+        (0..URLS)
+            .map(|i| Route {
+                delay: Some(Duration::from_millis(100)),
+                ..Route::ok(&format!("/f{}.bin", i), "application/octet-stream", b"ok")
+            })
+            .collect(),
+        URLS,
+    );
+    let port = server.port;
 
     // 采样线程：每 10ms 记录峰值线程数
     let peak = Arc::new(AtomicUsize::new(0));
@@ -101,11 +83,7 @@ fn concurrent_mode_thread_count_is_bounded() {
         "all downloads must succeed, got {:?}",
         result
     );
-    assert_eq!(
-        counter.load(Ordering::SeqCst),
-        URLS,
-        "all URLs must be downloaded"
-    );
+    assert_eq!(server.recorded().len(), URLS, "all URLs must be downloaded");
 
     let peak_threads = peak.load(Ordering::SeqCst);
     assert!(
