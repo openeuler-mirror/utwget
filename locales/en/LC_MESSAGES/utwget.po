@@ -1115,3 +1115,107 @@ msgstr "utwget: warning: failed to convert links in %{path}: %{error}"
 msgid "utwget.convert_complete"
 msgstr "Link conversion complete: %{count} links converted, %{files} files failed"
 
+#: src/cli/help
+msgid "utwget.help_check_certificate"
+msgstr "  --check-certificate             validate server certificates (on by default)"
+
+#: src/cli/help
+msgid "utwget.help_clobber"
+msgstr "       --clobber                   overwrite existing files (the default)"
+
+#: src/cli/help
+msgid "utwget.help_cookies"
+msgstr "       --cookies                   enable cookie support (on by default)"
+
+#: src/cli/help
+msgid "utwget.help_directories_opt"
+msgstr "  --directories             create directory hierarchy (the default)"
+
+#: src/cli/help
+msgid "utwget.help_dns_cache"
+msgstr "       --dns-cache                 cache DNS lookups (on by default)"
+
+#: src/cli/help
+msgid "utwget.help_ftp_proxy"
+msgstr "       --ftp-proxy=URL             use URL as the FTP proxy"
+
+#: src/cli/help
+msgid "utwget.help_glob"
+msgstr "       --glob                      enable FTP globbing (on by default)"
+
+#: src/cli/help
+msgid "utwget.help_host_directories"
+msgstr "  --host-directories      create host directories (recursive)"
+
+#: src/cli/help
+msgid "utwget.help_hsts"
+msgstr "       --hsts                      enable HSTS (on by default)"
+
+#: src/cli/help
+msgid "utwget.help_html_extension"
+msgstr "  -E,  --html-extension           save with .html/.css extension (alias of --adjust-extension)"
+
+#: src/cli/help
+msgid "utwget.help_http_keep_alive"
+msgstr "     --http-keep-alive      reuse connections (keep-alive, on by default)"
+
+#: src/cli/help
+msgid "utwget.help_http_proxy"
+msgstr "       --http-proxy=URL            use URL as the HTTP proxy"
+
+#: src/cli/help
+msgid "utwget.help_https_proxy"
+msgstr "       --https-proxy=URL           use URL as the HTTPS proxy"
+
+#: src/cli/help
+msgid "utwget.help_if_modified_since"
+msgstr "     --if-modified-since  use conditional requests with -N (on by default)"
+
+#: src/cli/help
+msgid "utwget.help_iri"
+msgstr "       --iri                       enable internationalized URI support (IRI)"
+
+#: src/cli/help
+msgid "utwget.help_metalink"
+msgstr "       --metalink                  process Metalink files / Metalink over HTTP"
+
+#: src/cli/help
+msgid "utwget.help_metalink_index"
+msgstr "     --metalink-index=N     process the Nth file in a Metalink (1-based)"
+
+#: src/cli/help
+msgid "utwget.help_netrc"
+msgstr "       --netrc                     read credentials from ~/.netrc (on by default)"
+
+#: src/cli/help
+msgid "utwget.help_no_compression"
+msgstr "     --no-compression        disable gzip Content-Encoding decompression"
+
+#: src/cli/help
+msgid "utwget.help_parent"
+msgstr "       --parent                    allow ascending to the parent directory (default of --no-parent)"
+
+#: src/cli/help
+msgid "utwget.help_passive_ftp"
+msgstr "       --passive-ftp               use passive FTP (the default)"
+
+#: src/cli/help
+msgid "utwget.help_proxy"
+msgstr "  -Y,  --proxy                     enable proxy (on by default when proxy env set)"
+
+#: src/cli/help
+msgid "utwget.help_remove_listing"
+msgstr "     --remove-listing       remove .listing files after FTP recursion (the default)"
+
+#: src/cli/help
+msgid "utwget.help_use_proxy"
+msgstr "       --use-proxy                 enable proxy (same as --proxy)"
+
+#: src/cli/help
+msgid "utwget.help_use_robots"
+msgstr "       --use-robots                honor robots.txt (on by default)"
+
+#: src/cli/help
+msgid "utwget.help_use_server_timestamps"
+msgstr "     --use-server-timestamps set local file's timestamp to the server's (the default)"
+

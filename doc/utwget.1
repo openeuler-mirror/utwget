@@ -1,0 +1,355 @@
+.\" Manual page for utwget.
+.\" 与 GNU wget 1.21.4 的 doc/wget.1 同构；utwget 特有选项（--concurrency/
+.\" --block-private-redirects/--http2 等）单独标注。
+.TH UTWGET 1 "2026" "utwget 0.1.0" "User Commands"
+.SH NAME
+utwget \- GNU wget 1.21.4 的 Rust 重构版：非交互式网络下载器
+.SH SYNOPSIS
+.B utwget
+.RI [ option ]...
+.RI [ URL ]...
+.SH DESCRIPTION
+.B utwget
+从 HTTP/HTTPS/FTP/FTPS 服务器下载文件。它是一个非交互式工具，
+可以在后台运行，支持递归抓取（镜像站点）、断点续传（
+.B \-c
+）、时间戳更新（
+.B \-N
+）、WARC 归档、Metalink 多源下载与 Cookie/HSTS。
+.PP
+选项可以出现在 URL 之前或之后；短选项支持 GNU wget 的组合形式
+（
+.B \-nX
+语义，如
+.BR \-nc / \-nv / \-nH ）。
+.SH OPTIONS
+.SS 启动
+.TP
+.B \-V\fR, \fB\-\-version
+显示版本与特性信息。
+.TP
+.B \-h\fR, \fB\-\-help
+显示帮助。
+.TP
+.B \-b
+启动后立即转入后台（双 fork 脱离控制终端）。
+.TP
+.B \-e \fIcommand\fR, \fB\-\-execute \fIcommand
+执行 wgetrc 风格命令（如
+.BR "\-e robots=off" ）。
+按命令行位置即时生效（GNU 语义：先前选项 → \-e → 后续选项）。
+.SS 日志与输入文件
+.TP
+.B \-o \fIfile\fR, \fB\-\-output-file \fIfile
+诊断输出写入 file（截断）。
+.TP
+.B \-a \fIfile\fR, \fB\-\-append-output \fIfile
+诊断输出追加写入 file。
+.TP
+.B \-d\fR, \fB\-\-debug
+打开调试输出。
+.TP
+.B \-q\fR, \fB\-\-quiet
+关闭输出。
+.TP
+.B \-v\fR, \fB\-\-verbose
+ verbose 输出（默认）；\fB\-nv\fR 为仅一行结果。
+.TP
+.B \-i \fIfile\fR, \fB\-\-input-file \fIfile
+从 file 逐行读取 URL。
+.TP
+.B \-F\fR, \fB\-\-force\-html
+输入文件是 HTML 文档，抓取其中引用的 URL。
+.TP
+.B \-B \fIurl\fR, \fB\-\-base \fIurl
+相对 URL 的基准。
+.TP
+.B \-\-config \fIfile
+指定配置文件（替换语义：/etc/wgetrc 与 ~/.wgetrc 不再加载）。
+.TP
+.B \-\-no\-config
+不读取任何配置文件。
+.SS 下载
+.TP
+.B \-t \fInumber\fR, \fB\-\-tries \fInumber
+重试次数（0 = 无限；默认 20）。
+.TP
+.B \-O \fIfile\fR, \fB\-\-output\-document \fIfile
+输出到 file（\fB\-O \-\fR 写 stdout）。
+.TP
+.B \-nc\fR, \fB\-\-no\-clobber
+已存在文件不覆盖（命中后仍解析本地文件下钻，GNU recur.c 语义）。
+.TP
+.B \-c\fR, \fB\-\-continue
+断点续传（Range 请求）；无 \-c 的重试也从上次收到的字节继续。
+.TP
+.B \-\-start\-pos \fIoffset
+从 offset 开始下载。
+.TP
+.B \-N\fR, \fB\-\-timestamping
+时间戳：远端比本地新才下载（If-Modified-Since 条件请求）。
+.TP
+.B \-\-use\-server\-timestamps
+本地文件时间戳设为服务器时间（默认）。
+.TP
+.B \-\-no\-use\-server\-timestamps
+不回写服务器时间戳。
+.TP
+.B \-S\fR, \fB\-\-server\-response
+打印服务器响应头。
+.TP
+.B \-\-spider
+只检查 URL 存在性不下载；递归 spider 对 HTML/CSS 再发 GET 解析链接。
+.TP
+.B \-T \fIseconds\fR, \fB\-\-timeout \fIseconds
+一次性设置全部三个超时。
+.TP
+.B \-\-connect\-timeout \fIseconds\fR, \fB\-\-read\-timeout \fIseconds\fR, \fB\-\-dns\-timeout \fIseconds
+分维超时。
+.TP
+.B \-\-limit\-rate \fIrate
+限速（token bucket；gzip 时限制网络字节）。
+.TP
+.B \-w \fIseconds\fR, \fB\-\-wait \fIseconds
+检索之间的等待；\fB\-\-random\-wait\fR 抖动 [0.5w, 1.5w)（仅检索之间，
+重试退避用精确值）。
+.TP
+.B \-\-waitretry \fIseconds
+重试线性退避（count-1 秒封顶）。
+.TP
+.B \-\-random\-wait
+见 \fB\-w\fR。
+.TP
+.B \-\-max\-redirect \fInumber
+每页最大重定向次数（默认 20）。
+.TP
+.B \-\-retry\-connrefused, \-\-retry\-on\-host\-error, \-\-retry\-on\-http\-error \fIlist\fR
+重试门控（默认 504 Gateway Timeout 总是可重试）。
+.TP
+.B \-Q \fIquota\fR, \fB\-\-quota \fIquota
+会话级下载量上限。
+.TP
+.B \-\-delete\-after
+下载后删除。
+.TP
+.B \-\-content\-disposition
+以 Content-Disposition 的文件名保存（路径剥离 + 净化）。
+.TP
+.B \-\-auth\-no\-challenge
+抢先式 Basic 认证（不等待 401 质询）。
+.TP
+.B \-\-ask\-password
+终端提示输入密码；\fB\-\-use\-askpass\fR \fIprogram\fR 用外部程序取凭据。
+.TP
+.B \-\-unlink
+下载前删除已存在文件。
+.TP
+.B \-\-no\-netrc / \-\-netrc
+禁用/启用 ~/.netrc（默认启用）。
+.SS 目录
+.TP
+.B \-P \fIprefix\fR, \fB\-\-directory\-prefix \fIprefix
+输出目录。
+.TP
+.B \-x\fR, \fB\-\-force\-directories
+强制创建目录层级。
+.TP
+.B \-nd\fR, \fB\-\-no\-directories
+平铺（仅文件名）。
+.TP
+.B \-nH\fR, \fB\-\-no\-host\-directories
+不创建主机目录。
+.SS HTTP/HTTPS 选项
+.TP
+.B \-\-http\-user \fIuser\fR, \fB\-\-http\-password \fIpass\fR, \fB\-\-user\fR, \fB\-\-password
+凭据（.netrc 也支持）。
+.TP
+.B \-\-user\-agent \fIagent\-string
+User-Agent。
+.TP
+.B \-\-referer \fIurl
+Referer 头（递归时每个子请求发送父页面）。
+.TP
+.B \-\-post\-data \fIstring\fR, \fB\-\-post\-file \fIfile
+POST 请求体（自动设 method=POST）。
+.TP
+.B \-\-method \fImethod\fR, \fB\-\-body\-data \fIstring\fR, \fB\-\-body\-file \fIfile
+自定义方法与请求体。
+.TP
+.B \-\-max\-redirect, \-\-content\-on\-error, \-\-save\-headers, \-\-ignore\-length
+见上。
+.TP
+.B \-\-default\-page \fIname
+默认页面名（默认 index.html）。
+.TP
+.B \-\-no\-http\-keep\-alive
+不复用连接。
+.TP
+.B \-\-no\-cache
+发送 no-cache 指令。
+.TP
+.B \-\-compression \fIauto\fR|\fIgzip\fR|\fInone
+压缩处理（默认 none，GNU 对齐）。
+.TP
+.B \-\-secure\-protocol \fIauto\fR|\fIpfs\fR|\fItlsv1_2\fR|\fItlsv1_3
+TLS 协议版本（TLS 1.0/1.1 与 SSLv2/v3 硬报错）。
+.TP
+.B \-\-check\-certificate / \-\-no\-check\-certificate
+证书校验（默认开启；关闭时显式告警）。
+.TP
+.B \-\-ca\-certificate \fIfile\fR, \fB\-\-ca\-directory \fIdir\fR, \fB\-\-certificate \fIfile\fR, \fB\-\-private\-key \fIfile\fR, \fB\-\-pinnedpubkey \fIhashes\fR, \fB\-\-crl\-file \fIfile\fR, \fB\-\-ciphers \fIlist\fR, \fB\-\-certificate\-type\fR, \fB\-\-private\-key\-type\fR
+信任库/客户端证书/校验约束。
+.TP
+.B \-\-https\-only
+拒绝降级到 HTTP。
+.TP
+.B \-\-no\-hsts / \-\-hsts\-file \fIfile
+HSTS 开关与存储文件（默认 ~/.wget-hsts，GNU 5 列格式兼容）。
+.TP
+.B \-\-iri / \-\-local\-encoding \fIenc\fR / \-\-remote\-encoding \fIenc\fR
+国际化 URI 与本地/远端编码（meta charset 检测优先）。
+.SS 代理
+.TP
+.B \-\-proxy / \-\-no\-proxy / \-Y \fIon\fR|\fIoff\fR / \-\-use\-proxy
+代理开关；环境变量 http_proxy/https_proxy/ftp_proxy/no_proxy。
+.TP
+.B \-\-proxy\-user \fIuser\fR, \fB\-\-proxy\-password \fIpass
+代理凭据（CONNECT 隧道）。
+.SS Cookies
+.TP
+.B \-\-cookies / \-\-no\-cookies
+Cookie 支持（默认开启，RFC 6265）。
+.TP
+.B \-\-load\-cookies \fIfile\fR, \fB\-\-save\-cookies \fIfile
+Netscape 7 列格式。
+.TP
+.B \-\-keep\-session\-cookies
+保存会话 Cookie。
+.SS 递归下载
+.TP
+.B \-r\fR, \fB\-\-recursive
+递归抓取。
+.TP
+.B \-l \fIdepth\fR, \fB\-\-level \fIdepth
+最大深度（inf = 无限；默认 5；0 = 无限）。
+.TP
+.B \-p\fR, \fB\-\-page\-requisites
+下载页面内联必需资源（无 \-r 时只抓首页+内联）。
+.TP
+.B \-k\fR, \fB\-\-convert\-links
+下载后改写链接为相对路径（HTML/CSS，含 srcset/meta refresh/style 块）。
+.TP
+.B \-K\fR, \fB\-\-backup\-converted
+改写前备份 .orig。
+.TP
+.B \-m\fR, \fB\-\-mirror
+等价 \fB\-N \-r \-l inf \-\-no\-remove\-listing\fR。
+.TP
+.B \-np\fR, \fB\-\-no\-parent
+不升到父目录。
+.TP
+.B \-\-parent
+允许升到父目录（反向）。
+.TP
+.B \-H\fR, \fB\-\-span\-hosts
+递归跨主机。
+.TP
+.B \-A \fIlist\fR, \fB\-\-accept \fIlist\fR / \fB\-R \fIlist\fR, \fB\-\-reject \fIlist
+后缀 glob 接受/拒绝（fnmatch 语义，匹配 basename）。
+.TP
+.B \-\-accept\-regex \fIregex\fR, \fB\-\-reject\-regex \fIregex
+正则接受/拒绝（匹配完整 URL）。
+.TP
+.B \-\-ignore\-case
+匹配时忽略大小写。
+.TP
+.B \-D \fIlist\fR, \fB\-\-domains \fIlist\fR / \fB\-\-exclude\-domains \fIlist
+域白名单/黑名单。
+.TP
+.B \-I \fIlist\fR, \fB\-\-include\-directories \fIlist\fR / \fB\-X \fIlist\fR, \fB\-\-exclude\-directories \fIlist
+目录包含/排除（FNM_PATHNAME 语义）。
+.TP
+.B \-\-follow\-tags \fIlist\fR, \fB\-\-ignore\-tags \fIlist\fR, \fB\-\-reject\-tags \fIlist
+tag 白/黑名单。
+.TP
+.B \-\-follow\-ftp
+从 HTML 跟随 FTP 链接。
+.TP
+.B \-\-use\-robots / \-\-robots
+robots.txt 遵守（默认开启；TTL 过期后重新抓取）。
+.SS FTP 选项
+.TP
+.B \-\-ftp\-user \fIuser\fR, \fB\-\-ftp\-password \fIpass
+FTP 凭据。
+.TP
+.B \-\-no\-passive\-ftp
+主动模式。
+.TP
+.B \-\-no\-glob
+禁用通配符。
+.TP
+.B \-\-retr\-symlinks / \-\-no\-retr\-symlinks
+符号链接：默认 true（检索指向的文件，GNU 1.21.4 安全默认）；关闭在
+本地创建符号链接。
+.TP
+.B \-\-no\-remove\-listing / \-\-remove\-listing
+\&.listing 保留/删除。
+.SS Metalink / WARC（utwget 扩展与 GNU 一致的部分）
+.TP
+.B \-\-metalink, \-\-metalink\-over\-http, \-\-input\-metalink \fIfile\fR, \-\-metalink\-index \fIn\fR, \-\-preferred\-location \fIloc\fR, \-\-preferred\-protocols \fIlist\fR
+Metalink3/4 XML 与 RFC 6249 Metalink/HTTP（Link/Digest 头）；多镜像
+回退、分块校验、<signature> gpg 验证。
+.TP
+.B \-\-warc\-file \fIfile\fR, \-\-warc\-header \fIheader\fR, \-\-warc\-max\-size \fIn\fR, \-\-warc\-cdx, \-\-warc\-dedup \fIfile\fR, \-\-warc\-keep\-log, \-\-warc\-tempdir \fIdir\fR, \-\-warc\-compression, \-\-warc\-digests
+WARC/1.0 归档。
+.SS 其他
+.TP
+.B \-j \fIn\fR, \fB\-\-concurrency \fIn
+并发 worker 数（递归模式为并行 worker 线程数）。
+.TP
+.B \-\-xattr
+把元数据写入文件扩展属性。
+.TP
+.B \-\-preserve\-permissions
+应用 FTP 权限串。
+.TP
+.B \-\-restrict\-file\-names \fImodes
+文件名字符限制（unix/windows/control/ascii/case...）。
+.TP
+.B \-\-bind\-address \fIaddress
+本地绑定地址。
+.TP
+.B \-\-report\-speed \fIbits
+速率单位。
+.TP
+.B \-\-block\-private\-redirects
+SSRF 防护：私有/回环地址重定向阻断（默认仅警告）。
+.TP
+.B \-\-http2 / \-\-http1.1
+（utwget 扩展）强制 HTTP/2（需 --features http2 构建）/强制 HTTP/1.1。
+.TP
+.B \-\-strict\-comments
+（接受但告警：lol_html 只实现浏览器宽松注释规则。）
+.SH EXIT STATUS
+GNU exits.c 的 8 个退出码：
+0 成功；1 通用错误；2 解析错误；3 文件 IO 错误；4 网络失败；
+5 SSL 校验失败；6 认证失败；7 协议错误；8 服务器错误。
+多 URL 部分失败返回最高严重级别。
+.SH FILES
+.TP
+.I /etc/wgetrc
+系统级配置。
+.TP
+.I ~/.wgetrc
+用户配置。
+.TP
+.I ~/.wget-hsts
+HSTS 存储（GNU 格式兼容）。
+.TP
+.I ~/.netrc
+凭据（0600 要求）。
+.SH SEE ALSO
+GNU wget 1.21.4 手册（doc/wget.1）；
+.BR curl (1)。
+.SH BUGS
+https://github.com/anomalyco/utwget/issues
