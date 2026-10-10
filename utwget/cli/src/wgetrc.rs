@@ -595,6 +595,96 @@ impl WgetrcParser {
             "prefer_family" | "prefer-family" => {
                 config.prefer_family = parse_address_family(value)?;
             }
+            // ── 审查 §5.7：wgetrc 未接线变量（normalize 表有紧凑拼写
+            // 别名但 apply_set 无处理器 → UnknownOption）──
+            "warc_dedup" | "warc-dedup" | "warcdedup" => {
+                config.warc.cdx_dedup_filename = Some(value.to_string());
+            }
+            // Set 路径的双保险：真实 wgetrc 解析把 on/off 值解析为
+            // OnOff，但直接构造的 Set 命令也接受（parse_wgetrc_bool）。
+            "warc_cdx" | "warc-cdx" | "warccdx" => {
+                config.warc.cdx = crate::wgetrc::parse_wgetrc_bool(value)?;
+            }
+            "warc_compression" | "warc-compression" | "warccompression" => {
+                config.warc.compression = crate::wgetrc::parse_wgetrc_bool(value)?;
+            }
+            "warc_digests" | "warc-digests" | "warcdigests" => {
+                config.warc.digests = crate::wgetrc::parse_wgetrc_bool(value)?;
+            }
+            "warc_keep_log" | "warc-keep-log" | "warckeeplog" => {
+                config.warc.keep_log = crate::wgetrc::parse_wgetrc_bool(value)?;
+            }
+            "warc_header" | "warc-header" | "warcheader" => {
+                config.warc.user_headers.push(value.to_string());
+            }
+            "start_pos" | "start-pos" | "startpos" => {
+                config.start_position = Some(value.parse::<u64>().map_err(|_| {
+                    ConfigError::InvalidValue {
+                        option: "start-pos".to_string(),
+                        reason: format!("not a number: {}", value),
+                    }
+                })?);
+            }
+            "regex_type" | "regex-type" | "regextype" => {
+                config.recursive.regex_type = Some(value.to_string());
+            }
+            "reject_log" | "reject-log" | "rejectedlog" => {
+                config.reject_log = Some(PathBuf::from(value));
+            }
+            "certificate_type" | "certificate-type" | "certificatetype" => {
+                config.tls.cert_type = match value.to_ascii_lowercase().as_str() {
+                    "pem" => ut_core::types::KeyFileType::Pem,
+                    "asn1" => ut_core::types::KeyFileType::Asn1,
+                    "der" => ut_core::types::KeyFileType::Der,
+                    _ => return Err(ConfigError::InvalidValue {
+                        option: "certificate-type".to_string(),
+                        reason: format!("unknown value: {}", value),
+                    }),
+                };
+            }
+            "private_key_type" | "private-key-type" | "privatekeytype" => {
+                config.tls.private_key_type = match value.to_ascii_lowercase().as_str() {
+                    "pem" => ut_core::types::KeyFileType::Pem,
+                    "asn1" => ut_core::types::KeyFileType::Asn1,
+                    "der" => ut_core::types::KeyFileType::Der,
+                    _ => return Err(ConfigError::InvalidValue {
+                        option: "private-key-type".to_string(),
+                        reason: format!("unknown value: {}", value),
+                    }),
+                };
+            }
+            "input_metalink" | "input-metalink" | "inputmetalink" => {
+                config.metalink.input_file = Some(PathBuf::from(value));
+            }
+            "metalink_index" | "metalink-index" | "metalinkindex" => {
+                config.metalink.index = value.parse::<i32>().ok();
+            }
+            "retry_on_http_error" | "retry-on-http-error" | "retryonhttperror" => {
+                config.retry_on_http_error = value
+                    .split(',')
+                    .filter_map(|c| c.trim().parse::<u16>().ok())
+                    .collect();
+            }
+            "dot_bytes" | "dot-bytes" | "dotbytes" | "dot_spacing" | "dot-spacing" | "dotspacing" | "dots_in_line" | "dots-in-line" | "dotsinline" => {
+                // GNU 的 dot 进度参数（init.c:194-197）：作用于 dot 样式
+                // 激活时的几何参数；样式非 Dot 时忽略。
+                if let ut_core::ProgressStyle::Dot { bytes_per_dot, dots_per_line, spacing } =
+                    &mut config.progress.style
+                {
+                    let n = value.parse::<usize>().ok();
+                    match key {
+                        k if k.contains("bytes") => {
+                            if let Some(n) = n { *bytes_per_dot = n; }
+                        }
+                        k if k.contains("spacing") => {
+                            if let Some(n) = n { *spacing = n; }
+                        }
+                        _ => {
+                            if let Some(n) = n { *dots_per_line = n; }
+                        }
+                    }
+                }
+            }
             "header" => {
                 // wget init.c cmd_spec_header：wgetrc 路径同样校验，
                 // 非法头部按命令错误拒绝（不 exit）。空值 = 清空头部
@@ -704,6 +794,16 @@ impl WgetrcParser {
                     })?;
             }
             _ => {
+                // 审查 §5.7：GNU 已知但 utwget 未实现的变量——接受并
+                // 告警忽略（GNU 的已知变量误报未知比实现缺失更糟；
+                // 真正未知的变量仍按 GNU 语义 exit 2）。
+                if KEY_ACCEPT_IGNORE.contains(&key) {
+                    eprintln!(
+                        "utwget: warning: wgetrc variable \"{}\" is recognized but not supported; ignoring.",
+                        key
+                    );
+                    return Ok(());
+                }
                 // GNU wget exits with code 2 on unknown wgetrc options.
                 return Err(ConfigError::UnknownOption(key.to_string()));
             }
@@ -886,6 +986,31 @@ impl WgetrcParser {
             "remove_listing" | "remove-listing" => {
                 config.ftp.remove_listing = flag;
             }
+            // ── 审查 §5.7：OnOff 未接线变量 ──
+            "convert_file_only" | "convert-file-only" | "convertfileonly" => {
+                config.convert_file_only = flag;
+            }
+            "preserve_permissions" | "preserve-permissions" | "preservepermissions" => {
+                config.preserve_permissions = flag;
+            }
+            // GNU 的 addhostdir（opt.add_host_dir）——utwget 以
+            // no_host_directories 的反向表达。
+            "add_host_dir" | "add-host-dir" | "addhostdir" => {
+                config.no_host_directories = !flag;
+            }
+            // ── 审查 §5.7：OnOff 的 warc 布尔族 ──
+            "warc_cdx" | "warc-cdx" | "warccdx" => {
+                config.warc.cdx = flag;
+            }
+            "warc_compression" | "warc-compression" | "warccompression" => {
+                config.warc.compression = flag;
+            }
+            "warc_digests" | "warc-digests" | "warcdigests" => {
+                config.warc.digests = flag;
+            }
+            "warc_keep_log" | "warc-keep-log" | "warckeeplog" => {
+                config.warc.keep_log = flag;
+            }
             "retrieve_symlinks" | "retr-symlinks" | "retr_symlinks" => {
                 config.ftp.retrieve_symlinks = flag;
             }
@@ -969,6 +1094,15 @@ impl WgetrcParser {
                 config.trust_server_names = flag;
             }
             _ => {
+                // 审查 §5.7：同 apply_set——GNU 已知但未实现的变量接受
+                // 并告警忽略；真正未知的变量按 GNU 语义 exit 2。
+                if KEY_ACCEPT_IGNORE.contains(&key) {
+                    eprintln!(
+                        "utwget: warning: wgetrc variable \"{}\" is recognized but not supported; ignoring.",
+                        key
+                    );
+                    return Ok(());
+                }
                 return Err(ConfigError::UnknownOption(key.to_string()));
             }
         }
@@ -1013,6 +1147,36 @@ impl WgetrcParser {
         Ok(())
     }
 }
+/// 审查 §5.7：GNU wget 已知但 utwget 未实现的 wgetrc 变量——
+/// wgetrc 中出现时接受并告警忽略（不按未知变量 fatal）。
+const KEY_ACCEPT_IGNORE: &[&str] = &[
+    // 紧凑与连字符两种拼写（normalize 后为连字符形式）。
+    "askpassword", "ask-password", // 需要终端提示（wgetrc 无法安全提示）
+    "keepbadhash", "keep-badhash", // --adjust-extension 配套（未实现对应 config 字段）
+    "egdfile", "egd-file",         // SSL 熵源（现代 OpenSSL 已移除 EGD，过时）
+    "randomfile", "random-file",   // SSL 随机源文件（过时）
+    "chooseconfig", "choose-config", // 配置文件控制（--config 的老式拼写）
+    "noconfig", "no-config",       // 配置文件控制
+    "ftp_stmlf", "ftp-stmlf",      // 仅 VMS
+    "wdebug",                      // 仅 WATT32
+];
+
+/// 审查 §5.7：wgetrc 布尔取值解析（on/yes/1 → true，off/no/0 → false；
+/// GNU cmd_boolean_internal init.c:1014-1033）。
+pub fn parse_wgetrc_bool(value: &str) -> Result<bool, ConfigError> {
+    let v = value.trim();
+    if v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("yes") || v == "1" {
+        Ok(true)
+    } else if v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("no") || v == "0" {
+        Ok(false)
+    } else {
+        Err(ConfigError::InvalidValue {
+            option: "boolean".to_string(),
+            reason: format!("unknown boolean value: {}", value),
+        })
+    }
+}
+
 /// Shared parser（审查 §3.2）：取值解析单源化到 `value_parsers`。
 /// 此处仅做错误类型适配（`String` → `ConfigError::InvalidValue`）。
 fn parse_secure_protocol(s: &str) -> Result<ut_core::SecureProtocol, ConfigError> {
