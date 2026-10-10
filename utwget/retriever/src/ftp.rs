@@ -355,6 +355,8 @@ impl Retriever {
                     info!("Skipping directory {} (not recursive)", url.display());
                     return Ok(RetrieveOutcome::Success(BodyResult {
                         bytes_read: 0,
+                        link_headers: Vec::new(),
+                        digest_headers: Vec::new(),
                         elapsed: start.elapsed(),
                         local_file: None,
                         content_type: None,
@@ -380,6 +382,8 @@ impl Retriever {
                 let total = result?;
                 return Ok(RetrieveOutcome::Success(BodyResult {
                     bytes_read: total,
+                    link_headers: Vec::new(),
+                    digest_headers: Vec::new(),
                     elapsed: start.elapsed(),
                     local_file: None,
                     content_type: None,
@@ -501,6 +505,8 @@ impl Retriever {
 
             let result = BodyResult {
                 bytes_read: total_bytes,
+                link_headers: Vec::new(),
+                digest_headers: Vec::new(),
                 elapsed,
                 local_file: Some(output_path.to_path_buf()),
                 content_type: None,
@@ -556,6 +562,8 @@ impl Retriever {
                 info!("Skipping directory {} (not recursive)", url.display());
                 return Ok(RetrieveOutcome::Success(BodyResult {
                     bytes_read: 0,
+                    link_headers: Vec::new(),
+                    digest_headers: Vec::new(),
                     elapsed: start.elapsed(),
                     local_file: None,
                     content_type: None,
@@ -581,6 +589,8 @@ impl Retriever {
             let total = result?;
             return Ok(RetrieveOutcome::Success(BodyResult {
                 bytes_read: total,
+                link_headers: Vec::new(),
+                digest_headers: Vec::new(),
                 elapsed: start.elapsed(),
                 local_file: None,
                 content_type: None,
@@ -733,6 +743,8 @@ impl Retriever {
 
         let result = BodyResult {
             bytes_read: total_bytes,
+            link_headers: Vec::new(),
+            digest_headers: Vec::new(),
             elapsed,
             local_file: if self.config.delete_after { None } else { Some(output_path.to_path_buf()) },
             content_type: None,

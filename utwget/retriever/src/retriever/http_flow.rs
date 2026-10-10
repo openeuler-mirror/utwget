@@ -168,6 +168,8 @@ impl Retriever {
 
         let result = BodyResult {
             bytes_read: body_result.bytes,
+            link_headers: Vec::new(),
+            digest_headers: Vec::new(),
             elapsed: start.elapsed(),
             local_file: if self.config.delete_after { None } else { Some(output_path.to_path_buf()) },
             content_type: response.headers.content_type().map(|s| s.to_string()),
@@ -272,6 +274,8 @@ impl Retriever {
                 let body_mem = self.read_spider_body(&get_response)?;
                 return Ok(RetrieveOutcome::Success(BodyResult {
                     bytes_read: body_mem.len() as u64,
+                    link_headers: Vec::new(),
+                    digest_headers: Vec::new(),
                     elapsed: start.elapsed(),
                     local_file: None,
                     content_type: get_response.headers.content_type().map(|s| s.to_string()),
@@ -285,6 +289,8 @@ impl Retriever {
 
             return Ok(RetrieveOutcome::Success(BodyResult {
                 bytes_read: body_mem.len() as u64,
+                link_headers: Vec::new(),
+                digest_headers: Vec::new(),
                 elapsed: start.elapsed(),
                 local_file: None,
                 content_type: ct,
@@ -395,6 +401,8 @@ impl Retriever {
             self.progress.finish(FinishStatus::NotModified(None));
             let result = BodyResult {
                 bytes_read: 0,
+                link_headers: Vec::new(),
+                digest_headers: Vec::new(),
                 elapsed: start.elapsed(),
                 local_file: (!self.config.delete_after).then(|| output_path.to_path_buf()),
                 content_type: response.headers.content_type().map(|s| s.to_string()),
@@ -424,6 +432,8 @@ impl Retriever {
                 self.progress.finish(FinishStatus::AlreadyExists);
                 let result = BodyResult {
                     bytes_read: 0,
+                    link_headers: Vec::new(),
+                    digest_headers: Vec::new(),
                     elapsed: start.elapsed(),
                     local_file: if self.config.delete_after { None } else { Some(output_path.to_path_buf()) },
                     content_type: resp_meta.content_type.clone(),
@@ -967,6 +977,19 @@ impl Retriever {
     ///
     /// A `ResponseMeta` with parsed metadata.
     pub(crate) fn http_response_to_meta(&self, response: &HttpResponse, ct: Option<&str>) -> ResponseMeta {
+        // 审查 §5.2-a：RFC 6249/3230 信号头采集。
+        let link_headers: Vec<String> = response
+            .headers
+            .get_all("Link")
+            .into_iter()
+            .map(|s| s.to_string())
+            .collect();
+        let digest_headers: Vec<String> = response
+            .headers
+            .get_all("Digest")
+            .into_iter()
+            .map(|s| s.to_string())
+            .collect();
         let mut flags = determine_document_flags(ct, response.status_code);
 
         if response.headers.accept_ranges() {
@@ -996,6 +1019,8 @@ impl Retriever {
             server,
             document_flags: flags,
             keep_alive: response.keep_alive(),
+            link_headers,
+            digest_headers,
         }
     }
 

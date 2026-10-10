@@ -680,6 +680,11 @@ pub struct Args {
     pub proxy: bool,
 
     /// Save request/response data to WARC file (.warc.gz).
+    /// 审查 §5.2-a：--metalink-index（GNU cmd_number_inf）——处理
+    /// Metalink 中的第 N 个文件（1-based；缺省/0 = 全部）。
+    #[arg(long = "metalink-index")]
+    pub metalink_index: Option<i32>,
+
     #[arg(long = "warc-file")]
     pub warc_file: Option<String>,
 
