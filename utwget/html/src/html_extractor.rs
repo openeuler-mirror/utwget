@@ -65,22 +65,54 @@ const SELECTOR: &str = concat![
 /// # Returns
 ///
 /// A vector of extracted URL strings.
-fn parse_srcset_urls(srcset: &str) -> Vec<String> {
+pub(crate) fn parse_srcset_urls(srcset: &str) -> Vec<String> {
+    // 审查 §5.1-中2：GNU html-url.c:708-763 的 srcset 语义——URL token
+    // 含逗号（`srcset="a,b.jpg 2x"` 是一个 URL），仅**尾随逗号**表示
+    // 无描述符；描述符为逗号终止、括号转义一层。此前简单 split(',')
+    // 把含逗号的 URL 错拆成两个。
     let mut urls = Vec::new();
-    for entry in srcset.split(',') {
-        let entry = entry.trim();
-        if entry.is_empty() {
-            continue;
+    let bytes = srcset.as_bytes();
+    let mut offset = 0usize;
+    while offset < srcset.len() {
+        // 跳过空白与逗号（GNU strspn " \f\n\r\t,"）。
+        let url_start = offset + srcset[offset..]
+            .find(|c: char| !matches!(c, ' ' | '\x0c' | '\n' | '\r' | '\t' | ','))
+            .unwrap_or(srcset.len() - offset);
+        if url_start >= srcset.len() {
+            break;
         }
-        // URL is the first whitespace-delimited token; the rest is the descriptor
-        let url_end = entry.find(|c: char| c.is_ascii_whitespace());
-        let url = match url_end {
-            Some(idx) => &entry[..idx],
-            None => entry,
-        };
-        let url = url.trim();
-        if !url.is_empty() && !url.starts_with("data:") && !url.starts_with('#') {
-            urls.push(url.to_string());
+        // URL = 任意非空白字符（含逗号），尾随逗号移除。
+        let raw_end = url_start + srcset[url_start..]
+            .find(|c: char| matches!(c, ' ' | '\x0c' | '\n' | '\r' | '\t'))
+            .unwrap_or(srcset.len() - url_start);
+        let mut url_end = raw_end;
+        let mut has_descriptor = true;
+        while url_end > url_start && bytes[url_end - 1] == b',' {
+            has_descriptor = false;
+            url_end -= 1;
+        }
+        if url_end > url_start {
+            let url = &srcset[url_start..url_end];
+            if !url.is_empty() && !url.starts_with("data:") && !url.starts_with('#') {
+                urls.push(url.to_string());
+            }
+        }
+        // 描述符：逗号终止、括号转义一层（GNU 同法）。
+        if has_descriptor {
+            let mut in_paren = false;
+            let mut i = raw_end;
+            while i < srcset.len() {
+                match bytes[i] {
+                    b'(' => in_paren = true,
+                    b')' if in_paren => in_paren = false,
+                    b',' if !in_paren => break,
+                    _ => {}
+                }
+                i += 1;
+            }
+            offset = i;
+        } else {
+            offset = url_end;
         }
     }
     urls
