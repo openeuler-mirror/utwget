@@ -1,0 +1,50 @@
+[package]
+name = "utwget-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+# 与主 workspace 一致的 pin（Rust 1.82 不支持 edition2024 的
+# encoding_rs 0.8.42+）。
+encoding_rs = "=0.8.35"
+
+[dependencies.ut-core]
+path = "../utwget/core"
+
+[dependencies.ut-http]
+path = "../utwget/http"
+features = ["compression", "auth-digest", "auth-ntlm"]
+
+[dependencies.utwget-cli]
+path = "../utwget/cli"
+
+# 防止 cargo 把 fuzz crate 当作父 workspace 成员（cargo-fuzz 标准
+# 结构：fuzz/ 是独立 workspace）。
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "parse_url"
+path = "fuzz_targets/parse_url.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_response_head"
+path = "fuzz_targets/parse_response_head.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_wgetrc"
+path = "fuzz_targets/parse_wgetrc.rs"
+test = false
+doc = false
+bench = false
