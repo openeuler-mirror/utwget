@@ -746,6 +746,9 @@ pub struct ProgressConfig {
     pub style: ProgressStyle,
     /// Force non-scrolling progress display (--no-scroll)
     pub force_noscroll: bool,
+    /// 审查 §5.4-中1：--show-progress——quiet 模式下也显示进度条
+    /// （GNU main.c:1633-1646 明确支持 -q --show-progress）。
+    pub show_progress: bool,
 }
 
 

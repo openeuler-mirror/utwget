@@ -397,7 +397,9 @@ impl ProgressDisplay for BarProgress {
             self.samples.pop_front();
         }
 
-        if since_last < Duration::from_millis(50) && self.tick_count % 10 != 0 {
+        // GNU REFRESH_INTERVAL 0.2s（progress.c:584）——此前 50ms 且
+        // tick_count % 10 旁路使节流不彻底。
+        if since_last < Duration::from_millis(200) {
             return;
         }
         self.last_update = now;

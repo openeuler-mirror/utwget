@@ -670,8 +670,16 @@ impl WgetrcParser {
             "progress" => {
                 config.progress.style = match value.to_ascii_lowercase().as_str() {
                     "bar" => ut_core::ProgressStyle::Bar,
-                    "dot" => ut_core::ProgressStyle::Dot { bytes_per_dot: 1024, dots_per_line: 50, spacing: 1 },
-                    _ => config.progress.style,
+                    // 审查 §5.4-中3：dot 参数与 CLI 入口一致（此前
+                    // wgetrc 用 spacing:1、CLI 默认 spacing:10，同一选项
+                    // 两个入口参数不同，wgetrc 路径每个点后多一个空格）。
+                    "dot" => ut_core::ProgressStyle::Dot { bytes_per_dot: 1024, dots_per_line: 50, spacing: 10 },
+                    other => {
+                        return Err(ConfigError::InvalidValue {
+                            option: key.to_string(),
+                            reason: format!("Invalid progress type {}", other),
+                        });
+                    }
                 };
             }
             "report_speed" => {

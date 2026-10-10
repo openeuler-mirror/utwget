@@ -153,6 +153,7 @@ fn dot_progress_counts_partial_dots_across_updates() {
 #[test]
 fn dot_output_matches_wget_format() {
     use ut_progress::dot::DotProgress;
+    use ut_progress::ProgressDisplay as _;
 
     // 50 dots（默认 1KB/dot、50/line）填满一行：行首 header "     0K"，
     // 行末百分比 + 速率。
