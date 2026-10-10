@@ -983,3 +983,55 @@ msgstr "不建议同时指定 --start-pos 与 --continue，已禁用 --continue�
 msgid "utwget.wgetrc_system"
 msgstr "Wgetrc:\n    /etc/wgetrc（系统）"
 
+#: src/cli/version
+msgid "utwget.version_compiled"
+msgstr "utwget %{version} 在 %{target} 上编译。"
+
+#: src/cli/version
+msgid "utwget.version_title"
+msgstr "Rust 重构版 GNU Wget 1.21.4"
+
+#: src/cli/version
+msgid "utwget.version_features"
+msgstr "特性支持:"
+
+#: src/cli/version
+msgid "utwget.version_wgetrc"
+msgstr "Wgetrc:"
+
+#: src/cli/version
+msgid "utwget.version_wgetrc_system"
+msgstr "    /etc/wgetrc (系统)"
+
+#: src/cli/version
+msgid "utwget.version_wgetrc_user"
+msgstr "    ~/.wgetrc (用户)"
+
+#: src/cli/version
+msgid "utwget.version_build"
+msgstr "编译: rustc %{version}"
+
+#: src/cli/version
+msgid "utwget.version_link"
+msgstr "链接: %{target}"
+
+#: src/cli/version
+msgid "utwget.version_copyright"
+msgstr "Copyright (C) 2026 utwget 维护者"
+
+#: src/cli/version
+msgid "utwget.version_license"
+msgstr "授权 GPLv3+: GNU GPL 第三版或更高版本 <http://www.gnu.org/licenses/gpl.html>。"
+
+#: src/cli/version
+msgid "utwget.version_warranty"
+msgstr "这是自由软件：您可以自由地更改并重新分发它。\n在法律所允许的范围内，没有任何担保。"
+
+#: src/cli/version
+msgid "utwget.version_author"
+msgstr "最初由 Hrvoje Nikšić <hniksic@xemacs.org> 编写。"
+
+#: src/cli/version
+msgid "utwget.version_bugs"
+msgstr "请将错误报告或建议寄给 utwget 维护者。"
+
