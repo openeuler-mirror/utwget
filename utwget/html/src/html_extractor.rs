@@ -170,6 +170,18 @@ pub fn classify_link_public(url: &str) -> LinkType {
     classify_link(url)
 }
 
+/// GNU html-url.c 的 MHT_TRIM_VALUES 等价（审查 §5.1-低）：URL 属性
+/// 值首尾空白裁剪 + **内嵌换行压掉**（`<img src="foo.\nhtml">` 的
+/// 生成器缺陷换行；IE/Mozilla 同样忽略）——此前只做首尾 trim，
+/// 含内嵌换行的"URL"解析失败被静默丢弃。
+pub(crate) fn trim_attr_value(v: &str) -> String {
+    v.chars()
+        .filter(|&c| c != '\n' && c != '\r')
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
 fn classify_link(url: &str) -> LinkType {
     // 审查 §4.4/§3.4-M11：scheme 判定不能用 contains("://")——相对 URL
     // 的查询串含 "://"（如 redirect?u=http://x）被误判为 Absolute，
@@ -370,7 +382,16 @@ impl ContentExtractor for HtmlExtractor {
                             if let Some(name) = el.get_attribute("name") {
                                 if name.eq_ignore_ascii_case("robots") {
                                     if let Some(content) = el.get_attribute("content") {
-                                        if content.to_ascii_lowercase().contains("nofollow") {
+                                        // 审查 §5.1-低：GNU html-url.c:648-660
+                                        // 认 content="none" 且按逗号/空白
+                                        // **分词**匹配 nofollow——此前
+                                        // contains 误伤 "nofollowish" 类
+                                        // 词且漏掉 "none"。
+                                        let lc = content.to_ascii_lowercase();
+                                        if lc.eq_ignore_ascii_case("none")
+                                            || lc.split(|c: char| c == ',' || c.is_whitespace())
+                                                .any(|tok| tok.eq_ignore_ascii_case("nofollow"))
+                                        {
                                             *nofollow_clone.lock().unwrap_or_else(|e| e.into_inner()) = true;
                                         }
                                     }
@@ -425,7 +446,9 @@ impl ContentExtractor for HtmlExtractor {
                         // silently dropped the rest.
                         for attr_name in url_attrs_for_tag(tag_str) {
                             if let Some(url) = el.get_attribute(attr_name) {
-                                let url = url.trim().to_string();
+                                // MHT_TRIM_VALUES（审查 §5.1-低）：裁剪 +
+                                // 压掉内嵌换行。
+                                let url = trim_attr_value(&url);
                                 if url.is_empty() || url.starts_with('#')
                                     || url.starts_with("javascript:")
                                     || url.starts_with("data:")
@@ -468,9 +491,28 @@ impl ContentExtractor for HtmlExtractor {
                                             }) || r.contains("shortcut icon")
                                         })
                                         .unwrap_or(false);
+                                    // 审查 §5.1-低：rel="alternate" 的 feed
+                                    // 类型（application/rss+xml 等）——GNU
+                                    // tag_handle_link（html-url.c:564-566）
+                                    // 不标 expect_html；此前一律
+                                    // expect_html → RSS 链接被当 HTML 页面
+                                    // 递归跟随（依赖 Content-Type 兜底）。
+                                    let link_is_feed = tag_str == "link"
+                                        && el
+                                            .get_attribute("type")
+                                            .map(|t| {
+                                                let t = t.to_ascii_lowercase();
+                                                t.contains("rss+xml")
+                                                    || t.contains("atom+xml")
+                                                    || t.contains("feed+json")
+                                            })
+                                        .unwrap_or(false);
                                     let expect_html = matches!(tag_str,
                                         "a" | "area" | "iframe" | "frame" | "embed" | "layer" | "overlay")
-                                        || (tag_str == "link" && !link_is_stylesheet && !link_is_inline_resource);
+                                        || (tag_str == "link"
+                                            && !link_is_stylesheet
+                                            && !link_is_inline_resource
+                                            && !link_is_feed);
                                     let inline = is_inline_tag(tag_str)
                                         || link_is_inline_resource;
                                     // 架构 H-tag2：wget html-url.c tag_handle_form 对
