@@ -321,13 +321,18 @@ impl WarcWriterImpl {
         let now = Utc::now();
         // 架构 W6：补 wget warcinfo 的 robots 字段（warc.c:814——
         // "robots: classic/off"），software 名对齐 utwget 身份。
+        // 审查 §5.3-b：warcinfo 补 wget-arguments 字段（GNU warc.c:813
+        // "wget-arguments: %s"——此前只在 keep_log 的 metadata 里）。
+        let args_line = std::env::args().collect::<Vec<_>>().join(" ");
         let body = format!(
             "software: utwget/{}\r\n\
              format: WARC File Format 1.0\r\n\
              robots: {}\r\n\
+             wget-arguments: {}\r\n\
              isPartOf: <urn:uuid:{}>\r\n",
             env!("CARGO_PKG_VERSION"),
             if self.use_robots { "classic" } else { "off" },
+            args_line,
             self.collection_id
         );
         let mut body_bytes = body.into_bytes();
@@ -1341,11 +1346,10 @@ impl WarcWriterImpl {
     /// # Returns
     ///
     /// A URN UUID string in the format `<urn:uuid:...>`.
-    pub fn uuid(&self) -> String {
-        // 审查 §4.7-L8：RNG 失败曾静默回退全零 UUID（潜在碰撞/非法
-        // 记录）——失败时 panic（RNG 失败本质是系统级故障，写非法
-        // WARC 记录比中止更糟）。
-        format_record_id().expect("failed to generate WARC record UUID")
+    pub fn uuid(&self) -> Result<String> {
+        // 审查 §4.7-L8 + §5.3-b：getrandom 失败传播错误（此前 panic
+        // 杀死整个 worker；更早曾静默回退全零 UUID）。
+        format_record_id()
     }
 
     /// Generates a timestamp for the current time.
@@ -1389,6 +1393,9 @@ impl WarcWriterImpl {
         self.filename = path.to_string_lossy().to_string();
         self.file_counter = 1;
         self.current_size = 0;
+        // 审查 §5.3-b：open 复位 file_counter 但此前不清 produced_files
+        // ——MANIFEST 可能混入旧文件名。
+        self.produced_files.clear();
 
         let raw = create_restricted_file(&path).map_err(WarcError::Io)?;
         self.file = Some(Box::new(raw));
