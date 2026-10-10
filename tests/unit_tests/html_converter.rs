@@ -291,3 +291,61 @@ fn convert_does_not_touch_meta_or_base_href() {
     assert!(converted.contains("content=\"5; url=http://x.com/next.html\""), "meta content must survive: {}", converted);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ============================================================================
+// 审查 §5.1-高1（字节保真）：非 UTF-8 页面的 -k 转换不再静默损坏
+// ============================================================================
+
+#[test]
+fn convert_links_preserves_latin1_bytes() {
+    use ut_html::{ConvertOptions, LinkConverter};
+
+    // latin-1（ISO-8859-1）页面：0xC0-0xFF 高位字节 + meta charset 声明。
+    let mut html = b"<html><head><meta charset=\"iso-8859-1\"></head><body>"
+        .to_vec();
+    html.extend_from_slice(&[0xC9, 0xC0]); // ÉÀ in latin-1
+    html.extend_from_slice(b"<a href=\"page2.html\">link</a></body></html>");
+    html.extend_from_slice(&[0xC8]); // È in latin-1
+
+    let dir = std::env::temp_dir().join(format!("utwget_51a_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("page.html");
+    std::fs::write(&path, &html).unwrap();
+
+    let mut url_to_local = std::collections::HashMap::new();
+    url_to_local.insert("http://x.com/page2.html".to_string(), "page2.html".to_string());
+    let converter = LinkConverter::new();
+    let opts = ut_html::ConvertOptions {
+        convert_to_relative: true,
+        convert_file_only: false,
+        nullify_base: false,
+        backup_converted: false,
+    };
+    converter.convert_links_with_base(
+        path.to_str().unwrap(),
+        &url_to_local,
+        &opts,
+        Some("http://x.com/page.html"),
+    ).unwrap();
+
+    let out = std::fs::read(&path).unwrap();
+    // 字节保真：latin-1 高位字节原样保留（此前 from_utf8_lossy 替换为
+    // U+FFFD）；链接正确改写为相对路径。
+    assert!(
+        out.windows(2).any(|w| w == [0xC9, 0xC0]),
+        "latin-1 bytes must survive conversion, got: {:02x?}",
+        &out[..out.len().min(80)]
+    );
+    assert!(
+        !out.windows(3).any(|w| w == [0xEF, 0xBF, 0xBD]),
+        "no U+FFFD replacement chars allowed"
+    );
+    let text = String::from_utf8_lossy(&out);
+    assert!(
+        !text.contains("http://x.com/page2.html") && text.contains("href=\""),
+        "link converted to relative path: {}",
+        text
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

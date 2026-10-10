@@ -236,11 +236,17 @@ impl LinkConverter {
         }
 
         // 审查 §4.4：read_to_string 对非 UTF-8 页面（latin-1/gbk）
-        // 直接报错——-k 转换失败；wget 对任意字节流工作。lol_html
-        // 本身支持字节输入（element 处理基于解码视图，输出为字节），
-        // 改为字节读入、字节写回，非 UTF-8 序列原样保留。
+        // 直接报错——-k 转换失败；wget 对任意字节流工作。
+        //
+        // 审查 §5.1-高1（字节保真）：原始字节直接喂给字节级
+        // HtmlRewriter——此前的 String::from_utf8_lossy 与其上方注释
+        // （"字节读入、字节写回，非 UTF-8 序列原样保留"）自相矛盾，
+        // 非法字节被替换为 U+FFFD 后写出，latin-1/GBK 页面经转换后
+        // 内容静默损坏。非 UTF-8 页面再经 meta charset 检测设置
+        // Settings.encoding——lol_html 2.0 以该编码解码输入并重编码
+        // 输出（ASCII 兼容编码无损往返）。
         let content_bytes = std::fs::read(path)?;
-        let content = String::from_utf8_lossy(&content_bytes).into_owned();
+        let detected = detect_charset_from_meta(&content_bytes);
 
         if opts.backup_converted {
             // 架构 C4：wget 的备份是整名追加（a.tar.gz → a.tar.gz.orig，
@@ -280,6 +286,14 @@ impl LinkConverter {
 
         let mut rewriter = HtmlRewriter::new(
             Settings {
+                // 审查 §5.1-高1：meta charset 检测的编码（默认 utf-8）。
+                encoding: match detected
+                    .as_deref()
+                    .map(|label| encoding_rs::Encoding::for_label(label.as_bytes())) {
+                    Some(Some(enc)) => lol_html::AsciiCompatibleEncoding::new(enc)
+                        .unwrap_or_else(lol_html::AsciiCompatibleEncoding::utf_8),
+                    _ => lol_html::AsciiCompatibleEncoding::utf_8(),
+                },
                 element_content_handlers: vec![element!(convert_selector.as_str(), move |el| {
                     let tag = el.tag_name().to_lowercase();
                     let tag_str = tag.as_str();
@@ -433,7 +447,7 @@ impl LinkConverter {
         );
 
         rewriter
-            .write(content.as_bytes())
+            .write(&content_bytes)
             .map_err(|e| ConvertError::Rewrite(e.to_string()))?;
         rewriter
             .end()
@@ -460,6 +474,30 @@ impl LinkConverter {
             already_relative: 0,
         })
     }
+}
+
+/// 审查 §5.1-高1：扫描文档头部（前 2KB）检测 `<meta charset=X>` 或
+/// `<meta http-equiv="content-type" content="...; charset=X">` 声明
+/// 的编码标签。未声明返回 None（utf-8 默认）。
+fn detect_charset_from_meta(bytes: &[u8]) -> Option<String> {
+    let head = &bytes[..bytes.len().min(2048)];
+    let text = String::from_utf8_lossy(head).to_ascii_lowercase();
+    // <meta charset="X"> / <meta charset=X>
+    if let Some(pos) = text.find("charset=") {
+        let rest = &text[pos + "charset=".len()..];
+        let rest = rest.trim_start();
+        let value: String = if let Some(stripped) = rest.strip_prefix('"').or_else(|| rest.strip_prefix('\'')) {
+            stripped.chars().take_while(|&c| c != '"' && c != '\'').collect()
+        } else {
+            rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect()
+        };
+        if !value.is_empty() {
+            return Some(value);
+        }
+    }
+    // http-equiv=content-type 的 content 属性中的 charset=（上一分支
+    // 的 find 已覆盖 content 内的 charset=；两形态合一）。
+    None
 }
 
 /// Compute a relative path from `from_dir` to `to_path`.
