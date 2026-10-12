@@ -37,7 +37,11 @@ pub(crate) fn is_multiline_terminal(line: &str, code: u16) -> Option<&str> {
 /// This abstraction allows the FTP client to work with different
 /// transport types such as plain TCP connections or TLS-wrapped
 /// connections for FTPS.
-pub trait Transport {
+// 审查 P2-3.5：Send 上界——FtpClient（ctrl: Box<dyn Transport>）进入
+// Retriever 的会话缓存后，Retriever 必须保持 Send（并行 worker）。
+// 全部实现（TcpStream/BufferedTransport/LazyActiveTransport/
+// TcpTransport/TlsTransport）实际均为 Send。
+pub trait Transport: Send {
     /// Read data from the transport into the provided buffer.
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>;
 
