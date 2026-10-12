@@ -198,6 +198,18 @@ impl App {
             return Err(WgetError::Other("no URLs specified".to_string()));
         }
 
+        // 审查 P1-2.1/2.2：检索间全局节流器（--wait/--random-wait）。
+        // 2.1：CLI 串行多 URL 循环此前完全没有 --wait——GNU 的
+        // sleep_between_retrievals（retr.c:1333-1375）作用于每次检索
+        // 之间（首次检索免睡），与递归无关。2.2：所有路径共享同一
+        // 实例——并行 worker 聚合请求率 = 1/wait（此前 per-worker
+        // sleep 是 N/wait）；GNU 的 first_retrieval 是进程级静态标志，
+        // per-path 重建会让每个路径的首个检索都免睡。
+        let throttle = std::sync::Arc::new(ut_retriever::RetrievalThrottle::new(
+            self.config.wait,
+            self.config.random_wait,
+        ));
+
         // Check for Metalink mode
         #[cfg(feature = "metalink")]
         {
@@ -213,26 +225,19 @@ impl App {
         if self.config.recursive.enabled || self.config.page_requisites {
             // -j N in recursive mode: use parallel recursive download
             if self.config.concurrent_downloads > 1 {
-                return self.run_recursive_parallel(&all_urls, self.config.concurrent_downloads);
+                return self.run_recursive_parallel(
+                    &all_urls,
+                    self.config.concurrent_downloads,
+                    throttle,
+                );
             }
-            return self.run_recursive(&all_urls);
+            return self.run_recursive(&all_urls, throttle);
         }
 
         // Use concurrent downloads if concurrency > 1
         if self.config.concurrent_downloads > 1 {
-            return self.run_concurrent(&all_urls, self.config.concurrent_downloads);
+            return self.run_concurrent(&all_urls, self.config.concurrent_downloads, throttle);
         }
-
-        // 审查 P1-2.1：检索间等待（--wait/--random-wait）此前在
-        // 非递归多 URL 下载完全失效——sleep 只存在于递归 worker
-        // 循环与重试退避。GNU wget 的 sleep_between_retrievals
-        // （retr.c:1333-1375）作用于**每次检索之间**（首次检索免睡），
-        // 与递归无关。节流器在此创建，串行/并行/递归路径共享同一
-        // 实例（P1-2.2）。
-        let throttle = std::sync::Arc::new(ut_retriever::RetrievalThrottle::new(
-            self.config.wait,
-            self.config.random_wait,
-        ));
 
         for url_str in &all_urls {
             // Check for SIGINT/SIGTERM before starting each URL
@@ -456,6 +461,7 @@ impl App {
         &mut self,
         urls: &[String],
         concurrency: usize,
+        throttle: std::sync::Arc<ut_retriever::RetrievalThrottle>,
     ) -> Result<ExitStatus, WgetError> {
         use ut_retriever::RetrieveOutcome;
 
@@ -506,6 +512,9 @@ impl App {
             let urls_attempted = urls_attempted.clone();
             let queue = queue.clone();
             let session_ctx = session_ctx.clone();
+            // 审查 P1-2.2：所有 worker 共享同一节流器——聚合请求率
+            // = 1/wait（此前并发循环完全没有 --wait，P1-2.1）。
+            let throttle = throttle.clone();
 
             let handle = std::thread::Builder::new()
                 .name(format!("dl-worker-{}", worker_id))
@@ -558,6 +567,9 @@ impl App {
 
                         // Chain-start entry: resets per-URL chain state
                         // (chain_redirect_count etc.) between URLs.
+                        // 审查 P1-2.2：检索前等待到下一节拍（共享节流器，
+                        // 首次检索免睡）。
+                        throttle.acquire();
                         let result = retriever.retrieve_new_chain_with_retry(&url);
 
                         match result {
@@ -654,7 +666,11 @@ impl App {
     /// # Returns
     /// * `ExitStatus::Success` if all start URLs completed without error.
     /// * `ExitStatus::Error` if any start URL or its subtree failed.
-    fn run_recursive(&mut self, urls: &[String]) -> Result<ExitStatus, WgetError> {
+    fn run_recursive(
+        &mut self,
+        urls: &[String],
+        throttle: std::sync::Arc<ut_retriever::RetrievalThrottle>,
+    ) -> Result<ExitStatus, WgetError> {
         // Create a new progress display for recursive retriever
         // The bar renders to stderr (bar.rs eprint!) — probe stderr, not
         // stdout, so `utwget file | cat` with a TTY stderr still shows the
@@ -674,6 +690,8 @@ impl App {
         };
 
         let mut recursive_retriever = RecursiveRetriever::new(self.config.clone(), progress);
+        // 审查 P1-2.2：进程级共享节流器注入（与 CLI 串行路径同实例）。
+        recursive_retriever.set_throttle(throttle);
 
         let mut overall_status = ExitStatus::Success;
 
@@ -758,6 +776,7 @@ impl App {
         &mut self,
         urls: &[String],
         num_workers: usize,
+        throttle: std::sync::Arc<ut_retriever::RetrievalThrottle>,
     ) -> Result<ExitStatus, WgetError> {
         // stderr probe — see the comment in App::new (审查架构9).
         let is_interactive = io::stderr().is_terminal();
@@ -774,6 +793,9 @@ impl App {
         };
 
         let mut recursive_retriever = RecursiveRetriever::new(self.config.clone(), progress);
+        // 审查 P1-2.2：进程级共享节流器注入——并行 worker 共享同一
+        // 节流器，聚合请求率 = 1/wait。
+        recursive_retriever.set_throttle(throttle);
         let mut overall_status = ExitStatus::Success;
 
         for start_url in urls {
