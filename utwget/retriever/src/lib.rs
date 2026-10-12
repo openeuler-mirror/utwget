@@ -18,6 +18,7 @@ pub mod recursive;
 pub mod response;
 pub mod retriever;
 pub mod spider;
+pub mod throttle;
 pub mod tls_pool;
 pub mod types;
 pub mod url_queue;
@@ -32,6 +33,7 @@ pub use progress_port::{FinishStatus, ProgressDisplay};
 pub use recursive::{RecursiveExitStatus, RecursiveRetriever};
 pub use retriever::Retriever;
 pub use spider::Spider;
+pub use throttle::RetrievalThrottle;
 pub use tls_pool::TlsConnectionPool;
 pub use types::{
     BodyResult, DocumentFlags, ProtocolState, RequestOptions, ResponseMeta, RetrieveError,

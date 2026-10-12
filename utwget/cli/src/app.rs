@@ -223,6 +223,17 @@ impl App {
             return self.run_concurrent(&all_urls, self.config.concurrent_downloads);
         }
 
+        // 审查 P1-2.1：检索间等待（--wait/--random-wait）此前在
+        // 非递归多 URL 下载完全失效——sleep 只存在于递归 worker
+        // 循环与重试退避。GNU wget 的 sleep_between_retrievals
+        // （retr.c:1333-1375）作用于**每次检索之间**（首次检索免睡），
+        // 与递归无关。节流器在此创建，串行/并行/递归路径共享同一
+        // 实例（P1-2.2）。
+        let throttle = std::sync::Arc::new(ut_retriever::RetrievalThrottle::new(
+            self.config.wait,
+            self.config.random_wait,
+        ));
+
         for url_str in &all_urls {
             // Check for SIGINT/SIGTERM before starting each URL
             if crate::signal::should_stop() {
@@ -264,6 +275,10 @@ impl App {
             // "too many redirects" on its first hop (P1-12). Redirect
             // FOLLOW-UPS below still use retrieve_with_retry, which
             // preserves the chain counter.
+            // 审查 P1-2.1：检索前等待到下一节拍（GNU
+            // sleep_between_retrievals 语义，首次检索免睡；重定向
+            // follow-up 是 gethttp 内部跳转，不重复节流）。
+            throttle.acquire();
             let result = self
                 .retriever
                 .retrieve_new_chain_with_retry(&parsed.display_with_credentials());
