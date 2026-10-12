@@ -52,7 +52,10 @@ impl Retriever {
             }
         };
         let (header_bytes, body) = split_request_wire(&wire);
-        if let Some(ref mut warc) = self.warc {
+        if let Some(warc) = &self.warc {
+            // 审查 P0-1：writer 为进程级共享（Arc<Mutex>），跨 worker
+            // 序列化写入；锁内不做网络/文件 I/O 之外的递归调用，无重入。
+            let mut warc = warc.lock().unwrap_or_else(|e| e.into_inner());
             match warc.write_request(
                 &url.display(),
                 &request.method.to_string(),
@@ -80,7 +83,9 @@ impl Retriever {
         meta: &ResponseMeta,
         output_path: &std::path::Path,
     ) {
-        if let Some(ref mut warc) = self.warc {
+        if let Some(warc) = &self.warc {
+            // 审查 P0-1：共享 writer 互斥锁——跨 worker 序列化写入。
+            let mut warc = warc.lock().unwrap_or_else(|e| e.into_inner());
             let date = Utc::now();
             let header_bytes = serialize_headers(&response.headers);
             // 审查 §4.6-M11：body 流式写入——此前 `fs::read(output_path)`
