@@ -705,13 +705,13 @@ fn check_robots_parallel(
     // contains_key，key 一旦插入不再刷新；运行超过 ROBOTS_CACHE_TTL
     // 的长爬取在过期后 is_allowed 恒返回 None → unwrap_or(true) →
     // robots 限制整体失效且永不恢复。TTL 过期后重新抓取。
+    // 审查 P0-4：锁序统一为 store → parser——needs_fetch 块此前
+    // 先锁 parser 再锁 store，更新块先锁 store 再锁 parser，两并行
+    // worker 各持其一可互等（死锁窗口）。全库其余锁点无嵌套。
     let needs_fetch = {
+        let s = store.lock().unwrap_or_else(|e| e.into_inner());
         let p = parser.lock().unwrap_or_else(|e| e.into_inner());
-        !store
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains_key(&host_key)
-            || p.is_stale(&host_key)
+        !s.contains_key(&host_key) || p.is_stale(&host_key)
     };
     if needs_fetch {
         let robots_url = format!(
@@ -727,13 +727,12 @@ fn check_robots_parallel(
             // 无限制，但不应静默）。
             warn!("robots.txt re-fetch failed for {}; robots restrictions lifted until next successful fetch", host_key);
         }
+        // 锁序 store → parser（与 needs_fetch 块一致）。
         let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
-        {
-            let mut p = parser.lock().unwrap_or_else(|e| e.into_inner());
-            p.invalidate(&host_key);
-            if let Some(ref c) = content {
-                p.load(&host_key, c);
-            }
+        let mut p = parser.lock().unwrap_or_else(|e| e.into_inner());
+        p.invalidate(&host_key);
+        if let Some(ref c) = content {
+            p.load(&host_key, c);
         }
         s.insert(host_key.clone(), content);
     }
