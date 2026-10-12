@@ -441,6 +441,51 @@ fn sanity_inet4_with_inet6_is_fatal() {
     assert!(err.is_err(), "-4 + -6 must be rejected (GNU main.c:1653)");
 }
 
+// 审查 P1-2.3：SOCKS 代理 scheme 不被支持——sanity check 在全部选项
+// 应用后检查最终配置值，socks 前缀的代理设置即报错（此前检索期
+// 剥掉前缀静默按 HTTP CONNECT 处理）。
+#[test]
+fn sanity_socks_proxy_is_fatal() {
+    for (label, setting) in [
+        ("http-proxy", "http_proxy"),
+        ("https-proxy", "https_proxy"),
+        ("ftp-proxy", "ftp_proxy"),
+    ] {
+        let mut config = Config::default();
+        let args = Args::try_parse_from(["utwget", "http://example.com/"]).unwrap();
+        config.proxy.use_proxy = true;
+        match setting {
+            "http_proxy" => config.proxy.http_proxy = Some("socks5://127.0.0.1:1080".into()),
+            "https_proxy" => config.proxy.https_proxy = Some("socks5h://127.0.0.1:1080".into()),
+            _ => config.proxy.ftp_proxy = Some("socks4://127.0.0.1:1080".into()),
+        }
+        let err = utwget_cli::app::sanity_checks(&mut config, &args);
+        assert!(
+            err.is_err(),
+            "SOCKS {} must be rejected (审查 P1-2.3)",
+            label
+        );
+        let msg = err.unwrap_err();
+        assert!(
+            msg.contains("not supported"),
+            "error must say not supported: {}",
+            msg
+        );
+    }
+}
+
+#[test]
+fn sanity_http_proxy_is_accepted() {
+    let mut config = Config::default();
+    let args = Args::try_parse_from(["utwget", "http://example.com/"]).unwrap();
+    config.proxy.use_proxy = true;
+    config.proxy.https_proxy = Some("http://127.0.0.1:8080".into());
+    assert!(
+        utwget_cli::app::sanity_checks(&mut config, &args).is_ok(),
+        "HTTP proxy must not be rejected"
+    );
+}
+
 #[test]
 fn sanity_noclobber_with_convert_links_disables_nc() {
     let mut config = Config {

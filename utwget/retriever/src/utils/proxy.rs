@@ -4,7 +4,7 @@
 //! re-export 保持稳定。
 
 use ut_core::url::ParsedUrl;
-use ut_core::{Config, Scheme};
+use ut_core::{Config, Scheme, WgetError};
 use ut_http::request::HttpRequest;
 
 /// Information about a proxy server.
@@ -20,6 +20,19 @@ pub(crate) struct ProxyInfo {
     /// （URL userinfo、wgetrc、Credentials）均已 Zeroizing，此处对齐。
     pub user: Option<zeroize::Zeroizing<String>>,
     pub password: Option<zeroize::Zeroizing<String>>,
+}
+
+impl std::fmt::Debug for ProxyInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // 凭据脱敏（对齐审查安全6）：zeroize::Zeroizing 不做 Debug
+        // 掩码，直接 derive 会把代理凭据泄进 Debug 输出。
+        f.debug_struct("ProxyInfo")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("user", &self.user.as_ref().map(|_| "***"))
+            .field("password", &self.password.as_ref().map(|_| "***"))
+            .finish()
+    }
 }
 
 /// Resolve the proxy configuration for a given URL.
@@ -40,11 +53,13 @@ fn parse_proxy_url(
     Option<zeroize::Zeroizing<String>>,
     Option<zeroize::Zeroizing<String>>,
 ) {
-    // Remove scheme prefix if present
+    // Remove scheme prefix if present.
+    // 审查 P1-2.3：socks5:// 此前仅被剥掉前缀后按 HTTP CONNECT 处理
+    // （错误语义）——SOCKS 前缀的检测已上移到 resolve_proxy（显式
+    // 报错），此处不再剥离。
     let addr = proxy
         .strip_prefix("http://")
         .or_else(|| proxy.strip_prefix("https://"))
-        .or_else(|| proxy.strip_prefix("socks5://"))
         .unwrap_or(proxy);
 
     // Parse host:port. Strip trailing slash from port (e.g. "host:8080/").
@@ -124,41 +139,51 @@ fn parse_proxy_url(
     }
 }
 
+/// 审查 P1-2.3：SOCKS 代理 scheme 检测（socks4/4a/5/5h，GNU
+/// 旧版 --socks 家族）。utwget 无 SOCKS 实现——此前 socks5:// 前缀
+/// 仅被剥掉后按 HTTP CONNECT 处理（静默错误语义），现在显式拒绝。
+fn is_socks_proxy(proxy: &str) -> bool {
+    let p = proxy.to_ascii_lowercase();
+    [
+        "socks4://",
+        "socks4a://",
+        "socks5://",
+        "socks5h://",
+        "socks://",
+    ]
+    .iter()
+    .any(|scheme| p.starts_with(scheme))
+}
+
 /// Returns the proxy host and port based on the URL scheme and the
 /// corresponding proxy setting (`--http-proxy`, `--https-proxy`, `--ftp-proxy`).
-pub(crate) fn resolve_proxy(url: &ParsedUrl, config: &Config) -> ProxyInfo {
-    match url.scheme {
-        Scheme::Http => {
-            let proxy_str = config.proxy.http_proxy.as_deref().unwrap_or("");
-            let (host, port, user, password) = parse_proxy_url(proxy_str);
-            ProxyInfo {
-                host,
-                port,
-                user,
-                password,
-            }
-        }
-        Scheme::Https => {
-            let proxy_str = config.proxy.https_proxy.as_deref().unwrap_or("");
-            let (host, port, user, password) = parse_proxy_url(proxy_str);
-            ProxyInfo {
-                host,
-                port,
-                user,
-                password,
-            }
-        }
-        Scheme::Ftp | Scheme::Ftps => {
-            let proxy_str = config.proxy.ftp_proxy.as_deref().unwrap_or("");
-            let (host, port, user, password) = parse_proxy_url(proxy_str);
-            ProxyInfo {
-                host,
-                port,
-                user,
-                password,
-            }
-        }
+///
+/// # Errors
+///
+/// 审查 P1-2.3：代理配置为 SOCKS scheme（socks4/socks5）时返回错误
+/// ——utwget 无 SOCKS 实现，静默按 HTTP CONNECT 处理是完全错误的
+/// 语义（用户得到错误且无解释的行为）；显式拒绝让用户立即改用
+/// HTTP 代理。
+pub(crate) fn resolve_proxy(url: &ParsedUrl, config: &Config) -> Result<ProxyInfo, WgetError> {
+    let (proxy_str, scheme_label) = match url.scheme {
+        Scheme::Http => (config.proxy.http_proxy.as_deref().unwrap_or(""), "http"),
+        Scheme::Https => (config.proxy.https_proxy.as_deref().unwrap_or(""), "https"),
+        Scheme::Ftp | Scheme::Ftps => (config.proxy.ftp_proxy.as_deref().unwrap_or(""), "ftp"),
+    };
+    if is_socks_proxy(proxy_str) {
+        return Err(WgetError::Other(format!(
+            "{} proxy '{}' uses a SOCKS scheme (socks4/socks5), which is not supported; \
+             configure an HTTP proxy instead (http://host:port)",
+            scheme_label, proxy_str
+        )));
     }
+    let (host, port, user, password) = parse_proxy_url(proxy_str);
+    Ok(ProxyInfo {
+        host,
+        port,
+        user,
+        password,
+    })
 }
 
 /// GNU wget `sufmatch` semantics (host.c:1018-1043) for --no-proxy / no_proxy
@@ -254,6 +279,44 @@ pub(crate) fn build_proxy_request(
 #[cfg(test)]
 mod proxy_uri_tests {
     use super::*;
+
+    // 审查 P1-2.3：SOCKS 代理显式拒绝（不再静默按 HTTP CONNECT 处理）。
+    #[test]
+    fn socks_proxy_is_rejected() {
+        use ut_core::config::Config;
+        use ut_core::url::ParsedUrl;
+        for proxy in [
+            "socks5://127.0.0.1:1080",
+            "socks5h://127.0.0.1:1080",
+            "socks4://127.0.0.1:1080",
+            "socks4a://127.0.0.1:1080",
+        ] {
+            let mut config = Config::default();
+            config.proxy.use_proxy = true;
+            config.proxy.https_proxy = Some(proxy.to_string());
+            let url = ParsedUrl::parse("https://example.com/x").unwrap();
+            let err = resolve_proxy(&url, &config)
+                .expect_err("SOCKS proxy must be rejected with a clear error");
+            assert!(
+                err.to_string().contains("not supported"),
+                "error must say not supported: {}",
+                err
+            );
+        }
+    }
+
+    #[test]
+    fn http_proxy_still_resolves() {
+        use ut_core::config::Config;
+        use ut_core::url::ParsedUrl;
+        let mut config = Config::default();
+        config.proxy.use_proxy = true;
+        config.proxy.https_proxy = Some("http://127.0.0.1:8080".to_string());
+        let url = ParsedUrl::parse("https://example.com/x").unwrap();
+        let proxy = resolve_proxy(&url, &config).expect("HTTP proxy must still resolve");
+        assert_eq!(proxy.host, "127.0.0.1");
+        assert_eq!(proxy.port, 8080);
+    }
 
     // H-10：代理绝对 URI 的 IPv6 字面量加方括号（RFC 3986 §3.2.2）
     #[test]
