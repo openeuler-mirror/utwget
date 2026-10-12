@@ -351,27 +351,33 @@ impl MetalinkDownloader {
             }
         }
 
-        if let Some(ref preferred_loc) = self.preferred_location {
-            let local: Vec<usize> = indices
-                .iter()
-                .filter(|&&i| {
-                    resources[i]
+        // 审查 P2-3.8：preferred-location 是**同级 tiebreak**而非硬
+        // 过滤（GNU metalink_res_cmp，metalink.c:1247-1267——preference
+        // 降序 → priority 升序 → location 仅在同级时前置）——此前任一
+        // 本地镜像存在即完全丢弃其他镜像，即使本地镜像 preference 更
+        // 低（本应排在后面）。
+        let preferred_loc = self.preferred_location.clone();
+        indices.sort_by(|&a, &b| {
+            let ra = &resources[a];
+            let rb = &resources[b];
+            let pa = ra.preference.unwrap_or(0);
+            let pb = rb.preference.unwrap_or(0);
+            if pa != pb {
+                return pb.cmp(&pa);
+            }
+            // 同级：preferred-location 命中者前置（GNU location-cmp）。
+            let loc_match =
+                |r: &MetalinkResource| match preferred_loc.as_ref() {
+                    Some(p) => r
                         .location
                         .as_ref()
-                        .map(|l| l.eq_ignore_ascii_case(preferred_loc))
-                        .unwrap_or(false)
-                })
-                .copied()
-                .collect();
-            if !local.is_empty() {
-                indices = local;
-            }
-        }
-
-        indices.sort_by(|&a, &b| {
-            let pa = resources[a].preference.unwrap_or(0);
-            let pb = resources[b].preference.unwrap_or(0);
-            pb.cmp(&pa)
+                        .map(|l| l.eq_ignore_ascii_case(p))
+                        .unwrap_or(false),
+                    None => false,
+                };
+            let la = loc_match(ra);
+            let lb = loc_match(rb);
+            lb.cmp(&la)
         });
 
         Ok(indices
