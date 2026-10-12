@@ -47,6 +47,81 @@ impl Retriever {
         ut_net::tcp::connect_with_bind(remote, bind_addr, timeout)
     }
 
+    /// 审查 P2-3.3：RFC 8305 Happy Eyeballs 并行建连——多地址主机
+    /// 此前顺序逐地址尝试，双栈站点 IPv6 不可达时每个地址都等满
+    /// 完整超时（`--prefer-family` 仅重排地址）。并行建连：首选族
+    /// 地址立即发起，次优地址按 250ms Connection Attempt Delay 交错
+    /// （RFC 8305 §5，首选族有 head start），首个成功者胜出，其余
+    /// 连接在通道 drop 后由线程内 drop 关闭。
+    ///
+    /// 返回：
+    /// - `Ok((stream, addr))` = 首个成功连接（addr 供 WARC-IP-Address）；
+    /// - `Err(Some(err))` = 全部地址失败（err 为最后一个错误）；
+    /// - `Err(None)` = 线程 spawn 失败（调用方退回顺序路径）。
+    fn connect_happy_eyeballs(
+        addrs: &[std::net::SocketAddr],
+        connect_timeout: Option<std::time::Duration>,
+        bind_addr: Option<&str>,
+    ) -> Result<
+        (std::net::TcpStream, std::net::SocketAddr),
+        Option<std::io::Error>,
+    > {
+        use std::sync::mpsc;
+        const CONNECTION_ATTEMPT_DELAY: std::time::Duration =
+            std::time::Duration::from_millis(250);
+
+        let (tx, rx) = mpsc::channel::<
+            Result<(std::net::TcpStream, std::net::SocketAddr), std::io::Error>,
+        >();
+        let mut spawned = 0usize;
+        for (i, addr) in addrs.iter().enumerate() {
+            let tx = tx.clone();
+            let addr = *addr;
+            let bind = bind_addr.map(String::from);
+            let spawned_ok = std::thread::Builder::new()
+                .name("happy-eyeballs-connect".into())
+                .spawn(move || {
+                    // 交错延迟：第 i 个地址在首选之后 i×250ms 才发起。
+                    std::thread::sleep(CONNECTION_ATTEMPT_DELAY * i as u32);
+                    let result = match bind.as_deref() {
+                        Some(bind) => Self::connect_with_bind(&addr, bind, connect_timeout),
+                        None => match connect_timeout {
+                            Some(t) => std::net::TcpStream::connect_timeout(&addr, t),
+                            None => std::net::TcpStream::connect(addr),
+                        },
+                    };
+                    let _ = tx.send(result.map(|s| (s, addr)));
+                })
+                .is_ok();
+            if spawned_ok {
+                spawned += 1;
+            } else if spawned == 0 {
+                return Err(None);
+            }
+        }
+        drop(tx);
+
+        // 首个成功者胜出；全部失败返回最后一个错误。
+        let mut last_err: Option<std::io::Error> = None;
+        let mut received = 0usize;
+        while received < spawned {
+            match rx.recv() {
+                Ok(Ok((stream, addr))) => return Ok((stream, addr)),
+                Ok(Err(e)) => {
+                    last_err = Some(e);
+                    received += 1;
+                }
+                Err(_) => break,
+            }
+        }
+        Err(last_err.or_else(|| {
+            Some(std::io::Error::new(
+                std::io::ErrorKind::ConnectionRefused,
+                "connection failed",
+            ))
+        }))
+    }
+
     pub(super) fn create_tcp_stream(
         &self,
         host: &str,
@@ -188,6 +263,35 @@ impl Retriever {
         // Try to connect to each address
         let connect_timeout = self.config.connect_timeout.or(self.config.timeout);
         let mut last_error = None;
+
+        // 审查 P2-3.3：Happy Eyeballs 并行建连（≥2 地址时）。单地址或
+        // 线程 spawn 失败（Err(None)）退回顺序路径。
+        if sorted_addresses.len() > 1 {
+            match Self::connect_happy_eyeballs(
+                &sorted_addresses,
+                connect_timeout,
+                self.config.bind_address.as_deref(),
+            ) {
+                Ok((stream, addr)) => {
+                    self.last_server_ip.set(Some(addr.ip().to_string()));
+                    if let Some(timeout) = self.config.read_timeout.or(self.config.timeout) {
+                        stream
+                            .set_read_timeout(Some(timeout))
+                            .map_err(RetrieveError::Io)?;
+                    }
+                    if let Some(timeout) = self.config.timeout {
+                        stream
+                            .set_write_timeout(Some(timeout))
+                            .map_err(RetrieveError::Io)?;
+                    }
+                    return Ok(stream);
+                }
+                Err(Some(e)) => {
+                    return Err(RetrieveError::Protocol(WgetError::SocketError(e)));
+                }
+                Err(None) => {}
+            }
+        }
 
         for addr in sorted_addresses {
             debug!("trying to connect to {}", addr);
