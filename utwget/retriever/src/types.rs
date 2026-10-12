@@ -414,3 +414,17 @@ pub fn determine_document_flags(ct: Option<&str>, status_code: u16) -> DocumentF
     }
     flags
 }
+
+/// 审查 P2-3.9：`--metalink-over-http` 的 HEAD 元数据探测结果——
+/// HEAD 响应头即元数据（Content-Type/Link/Digest），无 body 下载。
+#[derive(Debug, Clone)]
+pub struct HeadProbe {
+    /// HEAD 响应状态码（500/501 → 调用方回退普通 GET，GNU http.c
+    /// :4551-4557）。
+    pub status: u16,
+    pub content_type: Option<String>,
+    /// RFC 6249 Link 头（rel=duplicate 镜像）。
+    pub link_headers: Vec<String>,
+    /// RFC 3230 Digest 头。
+    pub digest_headers: Vec<String>,
+}

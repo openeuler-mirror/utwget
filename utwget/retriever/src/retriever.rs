@@ -13,7 +13,7 @@ use std::sync::Arc;
 use ut_core::url::ParsedUrl;
 #[cfg(feature = "hsts")]
 use ut_core::HstsStore;
-use ut_core::{CompositeFilter, Config, CookieJar, NetrcDb, Scheme};
+use ut_core::{CompositeFilter, Config, CookieJar, NetrcDb, Scheme, WgetError};
 use ut_http::auth::AuthDispatcher;
 
 use crate::download_registry::DownloadRegistry;
@@ -824,6 +824,24 @@ impl Retriever {
         if let Some(shared) = &self.shared_downloaded {
             shared.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
         }
+    }
+
+    /// 审查 P2-3.9：URL 派生的本地文件名（pub 访问器）——metalink-
+    /// over-http 的 HEAD-first 元数据路径需要（GNU metalink_from_http
+    /// mfile->name = hs->local_file 或 url_file_name）。
+    ///
+    /// # Errors
+    ///
+    /// URL 解析失败或文件名派生失败时返回 `WgetError`。
+    pub fn output_name_for_url(&self, url: &str) -> Result<String, WgetError> {
+        let parsed = ParsedUrl::parse(url).map_err(|e| WgetError::UrlParse(e.to_string()))?;
+        let path = self
+            .determine_output_path(&parsed)
+            .map_err(WgetError::from)?;
+        Ok(path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "metalink-file".to_string()))
     }
 
     /// Get a handle to the session cookie jar. The jar lives behind
