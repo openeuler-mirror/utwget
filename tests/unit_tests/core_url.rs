@@ -729,6 +729,55 @@ fn pattern_filter_ignore_case_opt_in() {
 }
 
 // ============================================================================
+// -A/-R 无通配符模式按后缀匹配（审查 P0-2）
+// ============================================================================
+
+#[test]
+fn pattern_filter_suffix_match_no_wildcards() {
+    use ut_core::regex_filter::{PatternAcceptFilter, UrlFilter};
+    // GNU in_acclist（utils.c:1195-1210，acceptable 路径）：无通配符
+    // 模式按 match_tail 后缀匹配——`-A jpg` ≙ `*.jpg`。
+    let f = PatternAcceptFilter::new(vec!["jpg".into()], false);
+    assert!(
+        f.is_accepted("http://x/", "photo.jpg"),
+        "无通配符模式必须按后缀匹配"
+    );
+    assert!(f.is_accepted("http://x/", "a.b.jpg"));
+    assert!(
+        f.is_accepted("http://x/", "jpg"),
+        "全等名也命中（后缀包含）"
+    );
+    assert!(!f.is_accepted("http://x/", "photo.jpeg"));
+    assert!(!f.is_accepted("http://x/", "photo.png"));
+    assert!(!f.is_accepted("http://x/", "jpg.txt"), "前缀命中不算后缀");
+}
+
+#[test]
+fn pattern_reject_filter_suffix_match_no_wildcards() {
+    use ut_core::regex_filter::{PatternRejectFilter, UrlFilter};
+    let r = PatternRejectFilter::new(vec!["css".into()], false);
+    assert!(
+        !r.is_accepted("http://x/", "style.css"),
+        "-R css 拒绝 *.css"
+    );
+    assert!(
+        r.is_accepted("http://x/", "style.cssx"),
+        "cssx 不被后缀 css 拒绝"
+    );
+}
+
+#[test]
+fn pattern_filter_ignore_case_suffix() {
+    use ut_core::regex_filter::{PatternAcceptFilter, UrlFilter};
+    let f = PatternAcceptFilter::new(vec!["JPG".into()], true);
+    assert!(
+        f.is_accepted("http://x/", "photo.jpg"),
+        "--ignore-case + 后缀匹配"
+    );
+    assert!(f.is_accepted("http://x/", "photo.JPG"));
+}
+
+// ============================================================================
 // 空端口 / userinfo 重建转义（审查 §4.1 低危）
 // ============================================================================
 
