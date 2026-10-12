@@ -544,7 +544,14 @@ impl LinkConverter {
                                     || original_url.starts_with("mailto:")
                                     || original_url.starts_with("tel:")
                                 {
-                                    return Ok(());
+                                    // 审查 P2-3.11：skip 分支此前用
+                                    // `return Ok(())` 退出整个元素处理器
+                                    // ——同 tag 其余 URL 属性（如
+                                    // <video src="javascript:.."
+                                    // poster="..."> 的 poster）不再转换。
+                                    // §3.4-A1 的修复只覆盖了另一分支；
+                                    // 此处应 continue 到下一属性。
+                                    continue;
                                 }
 
                                 // Remember a fragment on the original URL so it
