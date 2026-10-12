@@ -75,7 +75,9 @@ impl RetrievalThrottle {
         drop(st);
         let sleep_for = start.saturating_duration_since(now);
         if !sleep_for.is_zero() {
-            std::thread::sleep(sleep_for);
+            // 审查 P2-3.20：节流等待可被停机请求打断（Ctrl-C 即时
+            // 响应；打断后调用方的停机检查接管，节拍已预留无副作用）。
+            crate::stop::interruptible_sleep(sleep_for);
         }
     }
 }
