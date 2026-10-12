@@ -1075,6 +1075,18 @@ msgstr "并行递归下载成功完成"
 msgid "utwget.metalink_http_info"
 msgstr "Metalink/HTTP: 声明了 %{mirrors} 个镜像、%{digests} 个校验和"
 
+#: src/daemonize
+msgid "utwget.background_continuing"
+msgstr "将在后台继续，pid %{pid}。"
+
+#: src/daemonize
+msgid "utwget.background_output"
+msgstr "输出将写入 '%{file}'。"
+
+#: src/missing_url
+msgid "utwget.missing_url"
+msgstr "缺少 URL"
+
 #: src/cli/strings
 msgid "utwget.processing_metalink"
 msgstr "处理 Metalink 文件: %{path}"

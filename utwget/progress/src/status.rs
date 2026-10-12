@@ -62,26 +62,10 @@ pub fn not_modified_line() -> String {
     ut_core::i18n::translate("utwget.status_fully_retrieved")
 }
 
-/// 架构 #11（功能实测）：-N 时间戳跳过文案——wget
-/// "Server file no newer than local file %s -- not retrieving."
-///（zh_CN.po: 远程文件比本地文件 %s 更老 -- 不获取。）。
-pub fn timestamp_skip_line(local_path: &std::path::Path) -> String {
-    let zh = std::env::var("LANG")
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .starts_with("zh");
-    if zh {
-        format!(
-            "远程文件比本地文件 {} 更老 -- 不获取。",
-            local_path.display()
-        )
-    } else {
-        format!(
-            "Server file no newer than local file {} -- not retrieving.",
-            local_path.display()
-        )
-    }
-}
+/// -N 时间戳跳过文案（架构 #11）——生产路径唯一实现是引擎侧
+/// `ut_retriever::progress_port::timestamp_skip_line`（引擎是唯一
+/// 生产者）；此处 re-export 保持既有路径稳定（审查 P2-3.18 去重）。
+pub use ut_retriever::progress_port::timestamp_skip_line;
 
 /// The "redirected to" note printed when a download follows a redirect.
 pub fn redirected_line(new_url: &str) -> String {

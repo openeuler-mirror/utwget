@@ -1075,6 +1075,18 @@ msgstr ""
 msgid "utwget.metalink_http_info"
 msgstr ""
 
+#: src/daemonize
+msgid "utwget.background_continuing"
+msgstr ""
+
+#: src/daemonize
+msgid "utwget.background_output"
+msgstr ""
+
+#: src/missing_url
+msgid "utwget.missing_url"
+msgstr ""
+
 #: src/cli/strings
 msgid "utwget.processing_metalink"
 msgstr ""
