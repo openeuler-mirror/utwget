@@ -31,6 +31,8 @@ bitflags = "2"
 log = "0.4"
 thiserror = "2"
 rand = "0.8"
+# 审查 P2-3.7：--local-encoding 文件名转码（GNU IRI do_conversion）
+encoding_rs = "0.8"
 filetime = "0.2"
 flate2 = { version = "1", optional = true }
 libc = "0.2"

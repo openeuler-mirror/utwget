@@ -863,7 +863,7 @@ pub struct Args {
     #[arg(long = "default-page")]
     pub default_page: Option<String>,
 
-    /// Specify robots.txt handling: on, off, or server-specific.
+    /// Set robots.txt handling: on or off (GNU robots wgetrc variable).
     #[arg(long = "robots")]
     pub robots: Option<String>,
 

@@ -109,6 +109,34 @@ impl Retriever {
     /// # Errors
     ///
     /// Returns `RetrieveError` if the URL cannot be converted to a filename.
+    /// 审查 P2-3.7：--local-encoding 文件名转码（GNU IRI do_conversion，
+    /// iri.c）——净化后的 percent-encoded 文件名 percent-decode 回原始
+    /// 字节，以 `--remote-encoding` 解码为 Unicode，再以
+    /// `--local-encoding` 重编码为本地文件名字节（`OsString::from_vec`
+    /// 按字节落盘）。两个编码都显式设置时才转换（与 remote_encoding
+    /// 的既有消费一致，不额外 gate iri.enabled）。任一编码名无效 /
+    /// 转码失败 → None（回退原文件名，不致命）。
+    fn iri_local_filename_os(&self, sanitized_name: &str) -> Option<std::ffi::OsString> {
+        let remote = self.config.iri.remote_encoding.as_ref()?;
+        let local = self.config.iri.locale.as_ref()?;
+        let raw = percent_decode_bytes(sanitized_name)?;
+        // 远端编码 → Unicode。
+        let enc = encoding_rs::Encoding::for_label(remote.as_bytes())?;
+        let (text, _, _) = enc.decode(&raw);
+        // Unicode → 本地编码字节。
+        let local_enc = encoding_rs::Encoding::for_label(local.as_bytes())?;
+        let (bytes, _, _) = local_enc.encode(&text);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt as _;
+            Some(std::ffi::OsString::from_vec(bytes.into_owned()))
+        }
+        #[cfg(not(unix))]
+        {
+            Some(std::ffi::OsString::from(String::from_utf8_lossy(&bytes)))
+        }
+    }
+
     pub(crate) fn determine_output_path(&self, url: &ParsedUrl) -> Result<PathBuf, RetrieveError> {
         if let Some(ref doc) = self.config.output_document {
             return Ok(doc.clone());
@@ -167,6 +195,15 @@ impl Retriever {
             name
         };
         let safe_file = sanitize(&file_name);
+        // 审查 P2-3.7：--local-encoding 转码在净化后做（GNU IRI
+        // do_conversion：远端编码解码 → 本地编码重编码文件名）——
+        // 此前 no-op，存入 config.iri.locale 后全库零消费。本地文件
+        // 名是原始字节（GBK 等非 UTF-8 编码必须按字节构造 OsString，
+        // String::from_utf8_lossy 会把非 UTF-8 字节 mangle 成 U+FFFD）。
+        let safe_file: std::ffi::OsString = match self.iri_local_filename_os(&safe_file) {
+            Some(os) => os,
+            None => std::ffi::OsString::from(safe_file),
+        };
 
         // Directory components from url.dir, sanitized and with --cut-dirs applied.
         let dir_parts: Vec<String> = url
@@ -309,6 +346,27 @@ impl Retriever {
     }
 }
 
+/// 审查 P2-3.7：percent-decode 回原始字节（`%XX` → 字节，其余原样
+/// 透传；畸形 `%` 序列视为字面量）。文件名转码需要原始字节——
+/// String 形态的 url.file 已经过 UTF-8 lossy，无法还原 GBK 等编码。
+fn percent_decode_bytes(s: &str) -> Option<Vec<u8>> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(b) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?, 16) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod default_page_tests {
     use super::*;
@@ -348,5 +406,61 @@ mod default_page_tests {
         let url = ParsedUrl::parse("http://example.com/dir/page.html").unwrap();
         let path = r.determine_output_path(&url).unwrap();
         assert_eq!(path.file_name().unwrap(), "page.html");
+    }
+}
+
+#[cfg(test)]
+mod iri_local_filename_tests {
+    use super::*;
+    use std::os::unix::ffi::OsStrExt as _;
+    use ut_core::url::ParsedUrl;
+
+    fn retriever_with(remote: Option<&str>, local: Option<&str>) -> Retriever {
+        let mut config = ut_core::Config::default();
+        config.iri.remote_encoding = remote.map(String::from);
+        config.iri.locale = local.map(String::from);
+        let progress = Box::new(crate::progress_port::NoopProgress);
+        Retriever::new(std::sync::Arc::new(config), progress)
+    }
+
+    /// 回归（审查 P2-3.7）：--local-encoding 接线（GNU IRI
+    /// do_conversion）——远端编码解码 → 本地编码重编码文件名。GBK
+    /// 编码的 UTF-8 文件名以 remote=gbk → local=gbk 原样保留；以
+    /// remote=utf-8 → local=gbk 转码为 GBK 字节。
+    #[test]
+    fn local_encoding_transcodes_filename() {
+        // UTF-8 文件名 "文件.txt" percent-encoded。
+        let url = ParsedUrl::parse("http://example.com/%E6%96%87%E4%BB%B6.txt").unwrap();
+        let r = retriever_with(Some("utf-8"), Some("gbk"));
+        let path = r.determine_output_path(&url).unwrap();
+        // GBK 编码的 "文件" = CE C4 BC FE。文件名是原始字节（GBK 非
+        // UTF-8），必须经 OsStr::as_bytes 断言（to_string_lossy 会把
+        // 非 UTF-8 字节 mangle 成 U+FFFD）。
+        let raw = path.file_name().unwrap().as_bytes();
+        assert!(
+            raw.windows(2).any(|w| w == [0xCE, 0xC4])
+                && raw.windows(2).any(|w| w == [0xBC, 0xFE])
+                && raw.ends_with(b".txt"),
+            "filename must be transcoded to GBK bytes, got {:02X?}",
+            raw
+        );
+    }
+
+    #[test]
+    fn no_encodings_keeps_original_name() {
+        // 未设置编码时维持既有 fallback：url.file 的 percent-encoded
+        // 形态原样保留（全局 decode 行为独立于本项）。
+        let url = ParsedUrl::parse("http://example.com/%E6%96%87%E4%BB%B6.txt").unwrap();
+        let r = retriever_with(None, None);
+        let path = r.determine_output_path(&url).unwrap();
+        assert_eq!(path.file_name().unwrap(), "%E6%96%87%E4%BB%B6.txt");
+    }
+
+    #[test]
+    fn invalid_encoding_label_falls_back() {
+        let url = ParsedUrl::parse("http://example.com/page.txt").unwrap();
+        let r = retriever_with(Some("not-an-encoding"), Some("gbk"));
+        let path = r.determine_output_path(&url).unwrap();
+        assert_eq!(path.file_name().unwrap(), "page.txt");
     }
 }
