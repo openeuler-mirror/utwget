@@ -808,7 +808,11 @@ mod pool_eviction_tests {
         pool.put("h".into(), 1, MockConn { inflight: false });
         pool.put("h".into(), 2, MockConn { inflight: true });
         pool.put("h".into(), 3, MockConn { inflight: false });
-        assert_eq!(pool.len(), 2, "the oldest non-inflight entry must be evicted");
+        assert_eq!(
+            pool.len(),
+            2,
+            "the oldest non-inflight entry must be evicted"
+        );
 
         // 3. 在途连接完成（同键替换为非在途）→ 后续 put 触发驱逐回收。
         pool.put("h".into(), 1, MockConn { inflight: false });
