@@ -51,13 +51,21 @@ impl Retriever {
     ///
     /// # Returns
     ///
-    /// A populated `RequestOptions` struct.
+    /// A populated `RequestOptions` struct, or an error when a
+    /// `--post-file`/`--body-file` cannot be read.
+    ///
+    /// # Errors
+    ///
+    /// 审查 P0-5：body 文件读取失败是 **fatal**（GNU wget
+    /// http.c:1999-2008 "BODY data file missing" → FILEBADFILE 终态，
+    /// 不发请求）——此前仅 warn 后以无 body 发请求，POST 变 0 长度
+    /// 提交、静默丢数据且退出码可能为 0。
     pub(crate) fn build_request_options(
         &self,
         url: &ParsedUrl,
         referer: Option<&str>,
         resume_pos: Option<u64>,
-    ) -> RequestOptions {
+    ) -> Result<RequestOptions, RetrieveError> {
         let mut opts = RequestOptions {
             method: self
                 .config
@@ -131,7 +139,13 @@ impl Retriever {
         } else if let Some(ref path) = self.config.http.post_file {
             match fs::read(path) {
                 Ok(data) => opts.post_data = Some(data),
-                Err(e) => log::warn!("post-file {:?} read error: {}", path, e),
+                Err(e) => {
+                    return Err(RetrieveError::Protocol(WgetError::Other(format!(
+                        "POST data file '{}' missing: {}",
+                        path.display(),
+                        e
+                    ))));
+                }
             }
         }
 
@@ -139,12 +153,18 @@ impl Retriever {
             opts.body_data = Some(data.clone());
         } else if let Some(ref path) = self.config.http.body_file {
             match fs::read(path) {
-                Ok(data) => opts.body_data = Some(data),
-                Err(e) => log::warn!("body-file {:?} read error: {}", path, e),
+                Ok(data) => opts.body_data = Some(data.clone()),
+                Err(e) => {
+                    return Err(RetrieveError::Protocol(WgetError::Other(format!(
+                        "BODY data file '{}' missing: {}",
+                        path.display(),
+                        e
+                    ))));
+                }
             }
         }
 
-        opts
+        Ok(opts)
     }
 
     /// 准备初始请求：清理过期 Cookie、解析凭据、构建抢先式认证头
@@ -480,5 +500,70 @@ impl Retriever {
                 Ok((response, leftover, source, Some((host.clone(), port))))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod body_file_tests {
+    use super::Retriever;
+    use std::sync::Arc;
+    use ut_core::url::ParsedUrl;
+
+    fn retriever_with(
+        post_file: Option<std::path::PathBuf>,
+        body_file: Option<std::path::PathBuf>,
+    ) -> Retriever {
+        let mut config = ut_core::Config::default();
+        config.http.post_file = post_file;
+        config.http.body_file = body_file;
+        let progress = Box::new(crate::progress_port::NoopProgress);
+        Retriever::new(Arc::new(config), progress)
+    }
+
+    /// 回归（审查 P0-5）：--post-file/--body-file 读取失败必须 fatal
+    /// （GNU http.c:1999-2008 "BODY data file missing" → FILEBADFILE
+    /// 终态）——此前仅 warn 后以无 body 发请求，POST 变 0 长度提交、
+    /// 静默丢数据且退出码可能为 0。
+    #[test]
+    fn post_file_read_failure_is_fatal() {
+        let r = retriever_with(Some("/nonexistent/utwget-p0-5-post.bin".into()), None);
+        let url = ParsedUrl::parse("http://example.com/x").unwrap();
+        let err = r
+            .build_request_options(&url, None, None)
+            .expect_err("post-file read failure must be fatal");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("POST data file"),
+            "error must name the post file: {}",
+            msg
+        );
+        assert!(
+            msg.contains("missing"),
+            "error must follow GNU wording: {}",
+            msg
+        );
+    }
+
+    #[test]
+    fn body_file_read_failure_is_fatal() {
+        let r = retriever_with(None, Some("/nonexistent/utwget-p0-5-body.bin".into()));
+        let url = ParsedUrl::parse("http://example.com/x").unwrap();
+        let err = r
+            .build_request_options(&url, None, None)
+            .expect_err("body-file read failure must be fatal");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("BODY data file"),
+            "error must name the body file: {}",
+            msg
+        );
+    }
+
+    #[test]
+    fn missing_body_file_ok_without_option() {
+        // 未配置 body 文件时请求构造正常（回归防误伤）。
+        let r = retriever_with(None, None);
+        let url = ParsedUrl::parse("http://example.com/x").unwrap();
+        assert!(r.build_request_options(&url, None, None).is_ok());
     }
 }

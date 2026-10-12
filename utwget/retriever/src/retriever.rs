@@ -661,7 +661,9 @@ impl Retriever {
             }
         }
 
-        let mut opts = self.build_request_options(&effective_url, referer, Some(resume_pos));
+        // 审查 P0-5：--post-file/--body-file 读取失败 fatal（GNU
+        // http.c:1999-2008 FILEBADFILE）——不再静默降级为空 body。
+        let mut opts = self.build_request_options(&effective_url, referer, Some(resume_pos))?;
 
         match effective_url.scheme {
             Scheme::Http | Scheme::Https => {
