@@ -257,7 +257,11 @@ fn without_keep_badhash_deletes() {
 // 审查 P2-3.8：preferred-location 是同级 tiebreak 而非硬过滤
 // ============================================================================
 
-fn resource(url: &str, preference: i32, location: Option<&str>) -> ut_metalink::parser::MetalinkResource {
+fn resource(
+    url: &str,
+    preference: i32,
+    location: Option<&str>,
+) -> ut_metalink::parser::MetalinkResource {
     ut_metalink::parser::MetalinkResource {
         url: url.into(),
         type_: None,
@@ -274,10 +278,7 @@ fn resource(url: &str, preference: i32, location: Option<&str>) -> ut_metalink::
 fn preferred_location_ties_break_same_preference() {
     use ut_metalink::downloader::MetalinkDownloader;
 
-    let dl = MetalinkDownloader::new(|_u: &str, _p: &std::path::Path| {
-        Ok(())
-    })
-    .with_location("CN");
+    let dl = MetalinkDownloader::new(|_u: &str, _p: &std::path::Path| Ok(())).with_location("CN");
     let resources = vec![
         resource("http://de.example.com/f", 50, Some("DE")),
         resource("http://cn.example.com/f", 50, Some("CN")),
@@ -285,7 +286,10 @@ fn preferred_location_ties_break_same_preference() {
     ];
     let ordered = dl.select_best_resources(&resources).unwrap();
     assert_eq!(ordered.len(), 3, "location must NOT drop other mirrors");
-    assert_eq!(ordered[0].url, "http://cn.example.com/f", "local mirror first among equals");
+    assert_eq!(
+        ordered[0].url, "http://cn.example.com/f",
+        "local mirror first among equals"
+    );
 }
 
 /// preference 更高的远端镜像必须排在 preference 更低的本地镜像之前
@@ -294,10 +298,7 @@ fn preferred_location_ties_break_same_preference() {
 fn preferred_location_does_not_drop_higher_preference_remote() {
     use ut_metalink::downloader::MetalinkDownloader;
 
-    let dl = MetalinkDownloader::new(|_u: &str, _p: &std::path::Path| {
-        Ok(())
-    })
-    .with_location("CN");
+    let dl = MetalinkDownloader::new(|_u: &str, _p: &std::path::Path| Ok(())).with_location("CN");
     let resources = vec![
         resource("http://cn.example.com/f", 10, Some("CN")),
         resource("http://us.example.com/f", 100, Some("US")),

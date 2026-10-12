@@ -166,6 +166,7 @@ impl Retriever {
             self.progress.as_mut(),
             0,
             self.config.ignore_length,
+            None,
         )?;
 
         let elapsed = start.elapsed();
@@ -648,6 +649,23 @@ impl Retriever {
                 let mut rate_reader =
                     crate::protocol::RateLimitedReader::new(&mut chained, self.config.limit_rate);
 
+                // 审查 P2-3.4：传输中的配额检查闭包——会话总量实时读
+                // 共享计数（其他 worker 随时累加）+ 本次传输已接收字节；
+                // 超限在读循环中中止（GNU wget 语义），部分文件保留，
+                // 此前单个超大下载可整体超出 --quota（完成后才检查）。
+                let quota = self.config.quota;
+                let session_counter = self.session_counter();
+                let quota_check = move |received: u64| -> Result<(), RetrieveError> {
+                    if let Some(q) = quota {
+                        if session_counter.load(std::sync::atomic::Ordering::Relaxed) + received
+                            >= q
+                        {
+                            return Err(RetrieveError::Quota);
+                        }
+                    }
+                    Ok(())
+                };
+
                 let stream_result = stream_response_body(
                     &mut rate_reader,
                     writer,
@@ -655,6 +673,7 @@ impl Retriever {
                     &mut *self.progress,
                     state.resume_position,
                     self.config.ignore_length,
+                    Some(&quota_check),
                 );
                 // Flush the (possibly decompressing) writer before dropping, so all
                 // pending decompressed bytes are written to the underlying file.
@@ -1179,6 +1198,7 @@ impl Retriever {
                     &mut *self.progress,
                     0,
                     false,
+                    None,
                 ) {
                     Ok(result) => {
                         if result.connection_reusable {
