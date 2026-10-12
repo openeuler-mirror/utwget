@@ -134,12 +134,14 @@ impl<T> ConnectionPool<T> {
         }
 
         if cache.len() >= self.max_entries {
-            // 优先驱逐"最旧的、无在途工作"的条目；全部在途时退回 LRU。
+            // 审查 P2-3.15：仅驱逐"最旧的、无在途工作"的条目——全部
+            // 在途时**不再驱逐**（此前退回 LRU 驱逐在途连接，drop 即
+            // 切断其正在消费的 body 流——>8 主机并行递归时偶发截断）；
+            // 容量临时超出，在途连接完成后由后续 put 的驱逐回收。
             let victim = order
                 .iter()
                 .find(|k| cache.get(*k).map_or(true, |c| !c.has_inflight_work()))
-                .cloned()
-                .or_else(|| order.front().cloned());
+                .cloned();
             if let Some(evicted_key) = victim {
                 cache.remove(&evicted_key);
                 if let Some(pos) = order.iter().position(|k| k == &evicted_key) {
@@ -772,4 +774,49 @@ pub fn should_use_http2(url: &ParsedUrl, config: &Config) -> bool {
     }
 
     true
+}
+
+#[cfg(test)]
+mod pool_eviction_tests {
+    use super::ConnectionPool;
+
+    #[derive(PartialEq, Debug)]
+    struct MockConn {
+        inflight: bool,
+    }
+
+    impl super::H2PoolEntry for MockConn {
+        fn has_inflight_work(&self) -> bool {
+            self.inflight
+        }
+    }
+
+    /// 回归（审查 P2-3.15）：全部在途时不再驱逐——此前退回 LRU 驱逐
+    /// 在途连接，drop 即切断其正在消费的 body 流（>8 主机并行递归
+    /// 时偶发截断）；容量临时超出，在途连接完成后由后续 put 回收。
+    #[test]
+    fn all_inflight_entries_are_not_evicted() {
+        // 1. 全部在途（含 put 时的驱逐检查）→ 不驱逐，容量临时超出。
+        let pool = ConnectionPool::new(2);
+        pool.put("h".into(), 1, MockConn { inflight: true });
+        pool.put("h".into(), 2, MockConn { inflight: true });
+        pool.put("h".into(), 3, MockConn { inflight: true });
+        assert_eq!(pool.len(), 3, "in-flight entries must NOT be evicted");
+
+        // 2. 存在无在途工作的受害者 → 正常驱逐（容量不超）。
+        let pool = ConnectionPool::new(2);
+        pool.put("h".into(), 1, MockConn { inflight: false });
+        pool.put("h".into(), 2, MockConn { inflight: true });
+        pool.put("h".into(), 3, MockConn { inflight: false });
+        assert_eq!(pool.len(), 2, "the oldest non-inflight entry must be evicted");
+
+        // 3. 在途连接完成（同键替换为非在途）→ 后续 put 触发驱逐回收。
+        pool.put("h".into(), 1, MockConn { inflight: false });
+        pool.put("h".into(), 4, MockConn { inflight: false });
+        assert!(
+            pool.len() <= 3,
+            "capacity must be reclaimed once inflight work completes, got {}",
+            pool.len()
+        );
+    }
 }
