@@ -705,6 +705,8 @@ impl WarcWriterImpl {
     /// * `headers` - The HTTP request headers as bytes
     /// * `body` - The request body bytes
     /// * `date` - The timestamp for the record
+    /// * `version` - The HTTP version of the request line（审查 P2-3.17：
+    ///   此前硬编码 "HTTP/1.1"——H2 路径未来写入 request 记录时会失真）
     ///
     /// # Returns
     ///
@@ -720,13 +722,15 @@ impl WarcWriterImpl {
         headers: &[u8],
         body: &[u8],
         date: chrono::DateTime<Utc>,
+        version: &str,
     ) -> Result<String> {
         let crlf: &[u8] = b"\r\n";
         let mut payload = Vec::new();
         payload.extend_from_slice(method.as_bytes());
         payload.extend_from_slice(b" ");
         payload.extend_from_slice(url.as_bytes());
-        payload.extend_from_slice(b" HTTP/1.1");
+        payload.extend_from_slice(b" ");
+        payload.extend_from_slice(version.as_bytes());
         payload.extend_from_slice(crlf);
         if !headers.is_empty() {
             payload.extend_from_slice(headers);
