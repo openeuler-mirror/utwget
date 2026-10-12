@@ -66,6 +66,10 @@ pub struct MetalinkDownloader {
     preferred_location: Option<String>,
     /// List of allowed protocols for downloads.
     allowed_protocols: Vec<String>,
+    /// Keep bad-hash files（--keep-badhash，审查 P1-2.6）：校验失败的
+    /// 下载保留为 `<name>.badhash`（GNU badhash_suffix，metalink.c
+    /// :1104-1129），否则删除。
+    keep_badhash: bool,
 }
 
 impl MetalinkDownloader {
@@ -86,6 +90,7 @@ impl MetalinkDownloader {
             download_fn: Box::new(download_fn),
             preferred_location: None,
             allowed_protocols: Vec::new(),
+            keep_badhash: false,
         }
     }
 
@@ -120,6 +125,16 @@ impl MetalinkDownloader {
     /// The downloader instance for method chaining.
     pub fn with_protocols(mut self, protocols: Vec<String>) -> Self {
         self.allowed_protocols = protocols;
+        self
+    }
+
+    /// Keep bad-hash files（--keep-badhash，审查 P1-2.6）。
+    ///
+    /// When enabled, a download that fails checksum/size verification is
+    /// kept as `<name>.badhash` (uniquely numbered) instead of being
+    /// deleted (GNU badhash_suffix, metalink.c:1104-1129).
+    pub fn with_keep_badhash(mut self, keep: bool) -> Self {
+        self.keep_badhash = keep;
         self
     }
 
@@ -262,7 +277,29 @@ impl MetalinkDownloader {
                     // Remove the bad temp file before trying the next mirror
                     // (wget metalink.c deletes on checksum failure). The
                     // final path was never written.
-                    let _ = std::fs::remove_file(&tmp_path);
+                    // 审查 P1-2.6：--keep-badhash 时保留为 `<name>.badhash`
+                    // （唯一化对齐 GNU badhash_suffix，metalink.c:1104-1129
+                    // 与 unique_name；--delete-after 或未开 keep-badhash
+                    // 时删除）——此前校验失败一律删除，--keep-badhash
+                    // 是 no-op。
+                    if self.keep_badhash && tmp_path.exists() {
+                        let badhash = unique_badhash_name(output_dir, &safe_name);
+                        match std::fs::rename(&tmp_path, &badhash) {
+                            Ok(()) => {
+                                log::info!(
+                                    "Renaming {} to {}.",
+                                    tmp_path.display(),
+                                    badhash.display()
+                                );
+                            }
+                            Err(err) => {
+                                warn!("rename to {} failed: {}", badhash.display(), err);
+                                let _ = std::fs::remove_file(&tmp_path);
+                            }
+                        }
+                    } else {
+                        let _ = std::fs::remove_file(&tmp_path);
+                    }
                 }
             }
         }
@@ -563,6 +600,23 @@ pub fn sanitize_metalink_filename(name: &str) -> String {
     }
 
     safe_parts.join("/")
+}
+
+/// 审查 P1-2.6：badhash 保留名——`<name>.badhash`，已存在时唯一化
+/// 为 `.badhash.1`、`.badhash.2`……（GNU badhash_suffix +
+/// unique_name，metalink.c:1104-1129）。
+fn unique_badhash_name(output_dir: &Path, safe_name: &str) -> std::path::PathBuf {
+    let base = format!("{}.badhash", safe_name);
+    if !output_dir.join(&base).exists() {
+        return output_dir.join(base);
+    }
+    for n in 1..1000 {
+        let candidate = output_dir.join(format!("{}.{}", base, n));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    output_dir.join(base)
 }
 
 /// 审查 §5.2-b：PGP 签名验证——armor 签名写入临时文件后用 `gpg

@@ -1002,8 +1002,10 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
     // 审查 §5.8：GNU 已知但 utwget 未实现/过时的 CLI 选项——接受并
     // 告警忽略（不按未知选项 fatal），与 wgetrc 的 KEY_ACCEPT_IGNORE
     // 同型。
+    // 审查 P1-2.6：--keep-badhash 接线（此前 no-op）——校验失败的
+    // metalink 下载保留为 <name>.badhash（GNU badhash_suffix）。
     if args.keep_badhash {
-        eprintln!("utwget: warning: --keep-badhash is recognized but not supported (adjust-extension does not hash-check); ignoring.");
+        config.metalink.keep_badhash = true;
     }
     if args.egd_file.is_some() {
         eprintln!("utwget: warning: --egd-file is obsolete (modern OpenSSL removed EGD support); ignoring.");

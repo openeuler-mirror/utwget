@@ -1194,6 +1194,11 @@ impl WgetrcParser {
             "ftps-fallback-to-ftp" => {
                 config.ftp.ftps_fallback = flag;
             }
+            // 审查 P1-2.6：GNU init.c "keepbadhash"——config 字段此前
+            // 不存在（KEY_ACCEPT_IGNORE 告警忽略）；接线后从忽略表移除。
+            "keep-badhash" => {
+                config.metalink.keep_badhash = flag;
+            }
             _ => {
                 // 审查 §5.7：同 apply_set——GNU 已知但未实现的变量接受
                 // 并告警忽略；真正未知的变量按 GNU 语义 exit 2。
@@ -1258,8 +1263,6 @@ const KEY_ACCEPT_IGNORE: &[&str] = &[
     // 紧凑与连字符两种拼写（normalize 后为连字符形式）。
     "askpassword",
     "ask-password", // 需要终端提示（wgetrc 无法安全提示）
-    "keepbadhash",
-    "keep-badhash", // --adjust-extension 配套（未实现对应 config 字段）
     "egdfile",
     "egd-file", // SSL 熵源（现代 OpenSSL 已移除 EGD，过时）
     "randomfile",
