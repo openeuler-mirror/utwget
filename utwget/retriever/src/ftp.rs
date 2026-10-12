@@ -394,7 +394,37 @@ impl Retriever {
             if url.file.is_empty() || url.path.ends_with('/') {
                 // 架构 F2：非递归模式跳过目录（wget ftp.c "Skipping
                 // directory"，仅记录不下载）；递归时继续 LIST+下钻。
+                // 审查 P1-2.7：GNU ftp.c:2780-2830——非递归裸目录 URL
+                // 抓取 LIST 并由 ftp_index 写 HTML 索引（htmlify 默认
+                // true，init.c:412；spider 跳过）。此前静默跳过，
+                // htmlify 字段无消费者，离线浏览 FTP 目录树断档。
                 if !self.config.recursive.enabled {
+                    if self.config.ftp.htmlify && !self.config.recursive.spider {
+                        let (_raw_listing, entries) = ftps_client.list_raw(None).map_err(|e| {
+                            RetrieveError::Protocol(WgetError::FtpIo(format!(
+                                "FTP LIST error: {}",
+                                e
+                            )))
+                        })?;
+                        let _ = ftps_client.quit();
+                        let local_dir = output_path
+                            .parent()
+                            .map(|p| p.to_path_buf())
+                            .unwrap_or_else(|| std::path::PathBuf::from("."));
+                        crate::utils::create_dir_all_nofollow(&local_dir)
+                            .map_err(RetrieveError::Io)?;
+                        write_ftp_index(output_path, url, &entries)?;
+                        info!("Wrote HTML-ized index to {}", output_path.display());
+                        return Ok(RetrieveOutcome::Success(BodyResult {
+                            bytes_read: 0,
+                            link_headers: Vec::new(),
+                            digest_headers: Vec::new(),
+                            elapsed: start.elapsed(),
+                            local_file: Some(output_path.to_path_buf()),
+                            content_type: Some("text/html".to_string()),
+                            body_mem: None,
+                        }));
+                    }
                     let _ = ftps_client.quit();
                     info!("Skipping directory {} (not recursive)", url.display());
                     return Ok(RetrieveOutcome::Success(BodyResult {
@@ -628,7 +658,29 @@ impl Retriever {
         // segment too — the earlier loop only navigated to the parent.
         if url.file.is_empty() || url.path.ends_with('/') {
             // 架构 F2：非递归跳过目录（同 FTPS 分支）。
+            // 审查 P1-2.7：htmlify 索引（同 FTPS 分支）。
             if !self.config.recursive.enabled {
+                if self.config.ftp.htmlify && !self.config.recursive.spider {
+                    let (_raw_listing, entries) =
+                        ftp_client.list_raw(None).map_err(RetrieveError::Ftp)?;
+                    let _ = ftp_client.quit();
+                    let local_dir = output_path
+                        .parent()
+                        .map(|p| p.to_path_buf())
+                        .unwrap_or_else(|| std::path::PathBuf::from("."));
+                    crate::utils::create_dir_all_nofollow(&local_dir).map_err(RetrieveError::Io)?;
+                    write_ftp_index(output_path, url, &entries)?;
+                    info!("Wrote HTML-ized index to {}", output_path.display());
+                    return Ok(RetrieveOutcome::Success(BodyResult {
+                        bytes_read: 0,
+                        link_headers: Vec::new(),
+                        digest_headers: Vec::new(),
+                        elapsed: start.elapsed(),
+                        local_file: Some(output_path.to_path_buf()),
+                        content_type: Some("text/html".to_string()),
+                        body_mem: None,
+                    }));
+                }
                 let _ = ftp_client.quit();
                 info!("Skipping directory {} (not recursive)", url.display());
                 return Ok(RetrieveOutcome::Success(BodyResult {
@@ -1066,6 +1118,119 @@ fn ftp_child_authority(url: &ParsedUrl) -> String {
     auth
 }
 
+/// 审查 P1-2.7：FTP 目录 HTML 索引（GNU ftp_index，ftp-ls.c:1057-1183）。
+///
+/// `htmlify` 默认 true（GNU init.c:412）；非递归裸目录 URL 抓取 LIST
+/// 后写 HTML 索引（此前静默跳过，wgetrc/CLI 的 htmlify 值无消费者）。
+/// 条目名 HTML 转义、href 的路径部分 URL 转义；链接指向 FTP URL（与
+/// 子 URL 同源的 authority，含凭据转义）。-O 覆盖与 spider 跳过由
+/// 调用方判定。
+fn write_ftp_index(
+    path: &Path,
+    url: &ParsedUrl,
+    entries: &[ut_ftp::FtpEntry],
+) -> Result<(), RetrieveError> {
+    use std::io::Write as _;
+
+    // GNU html_quote_string：转义 & < > 引号（HTML 文本/属性安全）。
+    fn html_quote(s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        for c in s.chars() {
+            match c {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '"' => out.push_str("&quot;"),
+                _ => out.push(c),
+            }
+        }
+        out
+    }
+
+    // O_NOFOLLOW 打开（与 .listing 同型，审查安全5）。
+    let mut f = crate::utils::open_output_file(path, true, false)
+        .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, path)))?;
+
+    // GNU u->dir 不含前导/尾随斜杠（title 为 "Index of /{dir} on ..."，
+    // href 为 ftp://host:port/{dir}/{file}）。
+    let dir = url.path.trim_matches('/');
+    let title = format!(
+        "Index of /{} on {}:{}",
+        html_quote(dir),
+        html_quote(&url.host),
+        url.port
+    );
+    writeln!(f, "<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">")?;
+    writeln!(f, "<html>")?;
+    writeln!(f, "<head>")?;
+    writeln!(f, "<title>{}</title>", title)?;
+    writeln!(f, "</head>")?;
+    writeln!(f, "<body>")?;
+    writeln!(f, "<h1>{}</h1>", title)?;
+    writeln!(f, "<hr>")?;
+    writeln!(f, "<pre>")?;
+
+    let authority = ftp_child_authority(url);
+    for e in entries {
+        if e.name == "." || e.name == ".." {
+            continue;
+        }
+        // 日期（GNU "YYYY Mon DD" 格式；未知 → "time unknown"）。
+        let date_str = match e.date {
+            Some(d) => d.format("%Y %b %d").to_string(),
+            None => "time unknown".to_string(),
+        };
+        // 类型标签（GNU padding："File        " / "Directory   " / "Link        "）。
+        let type_label = if e.is_dir {
+            "Directory   "
+        } else if e.is_symlink {
+            "Link        "
+        } else {
+            "File        "
+        };
+        // <a href="ftp://[user:pass@]host:port/{dir}/{name}[/]">
+        let child_path = if dir.is_empty() {
+            e.name.clone()
+        } else {
+            format!("{}/{}", dir, e.name)
+        };
+        let encoded = ut_core::url::encode_request_target(&child_path);
+        // authority 已含 "ftp://" 前缀。
+        let href = format!(
+            "{}{}{}{}",
+            authority,
+            if dir.is_empty() { "" } else { "/" },
+            encoded,
+            if e.is_dir { "/" } else { "" }
+        );
+        write!(
+            f,
+            "  {} {} <a href=\"{}\">{}</a> ",
+            date_str,
+            type_label,
+            html_quote(&href),
+            html_quote(&e.name)
+        )?;
+        if e.is_dir {
+            write!(f, "/")?;
+        } else if e.is_symlink {
+            write!(
+                f,
+                "-> {}",
+                html_quote(e.linkto.as_deref().unwrap_or("(nil)"))
+            )?;
+        } else if let Some(size) = e.size {
+            write!(f, " ({} bytes)", size)?;
+        }
+        writeln!(f)?;
+    }
+
+    writeln!(f, "</pre>")?;
+    writeln!(f, "</body>")?;
+    writeln!(f, "</html>")?;
+    Ok(())
+}
+
 /// Injected TCP connector for FtpsClient direct connections (审查架构1).
 ///
 /// FtpsClient 直连此前走裸 `TcpStream::connect`，绕过 DNS 缓存、
@@ -1168,6 +1333,91 @@ mod child_url_tests {
         let url = ParsedUrl::parse("ftp://u:p%40ss@ftp.example.com:2121/pub/").unwrap();
         let auth = ftp_child_authority(&url);
         assert_eq!(auth, "ftp://u:p%40ss@ftp.example.com:2121");
+    }
+
+    #[test]
+    fn ftp_index_html_matches_gnu_shape() {
+        // 审查 P1-2.7：GNU ftp_index（ftp-ls.c:1057-1183）格式——标题
+        // "Index of /{dir} on {host}:{port}"、条目 <a href> 链接、
+        // 目录尾斜杠、符号链接目标、HTML 转义。
+        let url = ParsedUrl::parse("ftp://ftp.example.com:2121/pub/").unwrap();
+        let entries = vec![
+            ut_ftp::FtpEntry {
+                name: "file.txt".into(),
+                is_dir: false,
+                is_symlink: false,
+                linkto: None,
+                size: Some(123),
+                date: None,
+                perms: None,
+                owner: None,
+                group: None,
+            },
+            ut_ftp::FtpEntry {
+                name: "sub dir".into(),
+                is_dir: true,
+                is_symlink: false,
+                linkto: None,
+                size: None,
+                date: None,
+                perms: None,
+                owner: None,
+                group: None,
+            },
+            ut_ftp::FtpEntry {
+                name: "link<b>".into(),
+                is_dir: false,
+                is_symlink: true,
+                linkto: Some("real/file.txt".into()),
+                size: None,
+                date: None,
+                perms: None,
+                owner: None,
+                group: None,
+            },
+        ];
+        let dir = std::env::temp_dir().join(format!(
+            "utwget_ftp_index_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("index.html");
+        write_ftp_index(&out, &url, &entries).expect("index write");
+        let html = std::fs::read_to_string(&out).unwrap();
+
+        assert!(
+            html.contains("Index of /pub on ftp.example.com:2121"),
+            "title: {}",
+            &html[..html.len().min(600)]
+        );
+        // 文件条目：href 指向编码后的 FTP URL + 大小（GNU </a> 后
+        // 双空格："</a> " + " (N bytes)"）。
+        assert!(
+            html.contains(
+                "href=\"ftp://ftp.example.com:2121/pub/file.txt\">file.txt</a>  (123 bytes)"
+            ),
+            "file entry: {}",
+            html
+        );
+        // 目录条目：href 与显示名均带尾斜杠；空格经 URL 转义。
+        assert!(
+            html.contains("href=\"ftp://ftp.example.com:2121/pub/sub%20dir/\">sub dir</a> /"),
+            "dir entry: {}",
+            html
+        );
+        // 符号链接条目：-> 目标；名称 HTML 转义（<b> 不出现在链接文本中）。
+        assert!(
+            html.contains("href=\"ftp://ftp.example.com:2121/pub/link&lt;b&gt;\">link&lt;b&gt;</a> -> real/file.txt"),
+            "link entry: {}",
+            html
+        );
+        // "."/".." 不出现在索引中。
+        assert!(!html.contains(">../<") && !html.contains(">./<"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

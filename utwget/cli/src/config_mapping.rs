@@ -529,6 +529,11 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
     if args.ftps_fallback_to_ftp {
         config.ftp.ftps_fallback = true;
     }
+    // --htmlify（GNU main.c:342）：显式 on/off 前的形式——置 false
+    // 即关闭（htmlify 默认 true）。
+    if args.htmlify {
+        config.ftp.htmlify = true;
+    }
 
     if args.no_check_certificate {
         config.tls.check_certificate = ut_core::CheckCertMode::Off;

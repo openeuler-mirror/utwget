@@ -599,6 +599,11 @@ pub struct Args {
     #[arg(long = "ftps-fallback-to-ftp")]
     pub ftps_fallback_to_ftp: bool,
 
+    /// Generate HTML directory listing for FTP URLs (--htmlify, GNU
+    /// main.c:342；htmlify 默认 true，此为显式 on/off 前的形式).
+    #[arg(long = "htmlify")]
+    pub htmlify: bool,
+
     /// When recursing, retrieve symbolic links as files (not directories).
     #[arg(long = "retr-symlinks")]
     pub retr_symlinks: bool,
