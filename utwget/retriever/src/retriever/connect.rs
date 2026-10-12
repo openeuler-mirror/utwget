@@ -62,17 +62,12 @@ impl Retriever {
         addrs: &[std::net::SocketAddr],
         connect_timeout: Option<std::time::Duration>,
         bind_addr: Option<&str>,
-    ) -> Result<
-        (std::net::TcpStream, std::net::SocketAddr),
-        Option<std::io::Error>,
-    > {
+    ) -> Result<(std::net::TcpStream, std::net::SocketAddr), Option<std::io::Error>> {
         use std::sync::mpsc;
-        const CONNECTION_ATTEMPT_DELAY: std::time::Duration =
-            std::time::Duration::from_millis(250);
+        const CONNECTION_ATTEMPT_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
 
-        let (tx, rx) = mpsc::channel::<
-            Result<(std::net::TcpStream, std::net::SocketAddr), std::io::Error>,
-        >();
+        let (tx, rx) =
+            mpsc::channel::<Result<(std::net::TcpStream, std::net::SocketAddr), std::io::Error>>();
         let mut spawned = 0usize;
         for (i, addr) in addrs.iter().enumerate() {
             let tx = tx.clone();

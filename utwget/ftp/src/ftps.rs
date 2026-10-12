@@ -987,6 +987,13 @@ impl FtpsClient {
     /// # Errors
     ///
     /// Returns `FtpError::CommandFailed` if the command fails.
+    /// 审查 P2-3.5：NOOP 探活——控制连接复用的存活检查（FtpClient
+    /// 同名方法语义）。
+    pub fn noop(&mut self) -> Result<FtpResponse, FtpError> {
+        self.send_cmd("NOOP")?;
+        self.read_response()
+    }
+
     pub fn type_binary(&mut self) -> Result<FtpResponse, FtpError> {
         self.send_cmd("TYPE I")?;
         let resp = self.read_response()?;

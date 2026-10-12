@@ -176,9 +176,7 @@ impl NtlmAuthenticator {
         // 审查 P2-3.12：不再协商 SIGN|SEAL|ALWAYS_SIGN——session key
         // 为空（无签名/加密实际能力），协商即过度承诺，要求真 seal
         // 的服务器会拒认证；只宣布实际能力（UNICODE|NTLM|REQUEST_TARGET）。
-        let flags = NTLMSSP_NEGOTIATE_UNICODE
-            | NTLMSSP_NEGOTIATE_NTLM
-            | NTLMSSP_REQUEST_TARGET;
+        let flags = NTLMSSP_NEGOTIATE_UNICODE | NTLMSSP_NEGOTIATE_NTLM | NTLMSSP_REQUEST_TARGET;
         msg.extend_from_slice(&flags.to_le_bytes());
 
         // Domain (empty)
