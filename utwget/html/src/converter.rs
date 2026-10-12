@@ -197,6 +197,33 @@ fn convert_url_value(
     Some(rel)
 }
 
+/// 审查 P2-3.10：多模式逐位置替换（单次扫描 + **最长匹配优先**）——
+/// URL 互为子串时（`a.png` vs `a.png.bak`）此前 `out.replace` 串行
+/// 替换会误伤后者（先替换短的把长 URL 内部改写）。`pairs` 由调用方
+/// 按 URL 长度降序排列。
+fn replace_all_urls(text: &str, pairs: &[(String, String)]) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let mut matched = false;
+        for (url, converted) in pairs {
+            if rest.len() >= url.len() && rest[..url.len()] == *url {
+                result.push_str(converted);
+                rest = &rest[url.len()..];
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            // UTF-8 安全推进一个字符。
+            let ch_len = rest.chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+            result.push_str(&rest[..ch_len]);
+            rest = &rest[ch_len..];
+        }
+    }
+    result
+}
+
 /// 审查 §5.1-中2：srcset 属性值的逐 URL 转换与重组。
 fn convert_srcset_value(
     srcset: &str,
@@ -209,17 +236,19 @@ fn convert_srcset_value(
     if urls.is_empty() {
         return None;
     }
-    let mut any_converted = false;
-    let mut out = srcset.to_string();
-    for url in urls {
-        if let Some(converted) =
-            convert_url_value(&url, base, url_to_local, convert_file_only, current_dir)
-        {
-            out = out.replace(&url, &converted);
-            any_converted = true;
-        }
+    let mut pairs: Vec<(String, String)> = urls
+        .iter()
+        .filter_map(|url| {
+            convert_url_value(url, base, url_to_local, convert_file_only, current_dir)
+                .map(|c| (url.clone(), c))
+        })
+        .collect();
+    if pairs.is_empty() {
+        return None;
     }
-    any_converted.then_some(out)
+    // 最长匹配优先（replace_all_urls 的契约）。
+    pairs.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    Some(replace_all_urls(srcset, &pairs))
 }
 
 /// 审查 §5.1-中2：CSS 文本（style 属性值 / <style> 块）中 url() 引用
@@ -236,19 +265,22 @@ fn convert_css_text(
     if urls.is_empty() {
         return None;
     }
-    let mut any_converted = false;
-    let mut out = css.to_string();
-    for url in urls {
-        // CSS 里的 url() 相对路径基于**CSS 文件**的目录解析——style
-        // 属性/<style> 块在 HTML 文档内，基于文档自身目录（current_dir）。
-        if let Some(converted) =
-            convert_url_value(&url, base, url_to_local, convert_file_only, current_dir)
-        {
-            out = out.replace(&url, &converted);
-            any_converted = true;
-        }
+    let mut pairs: Vec<(String, String)> = urls
+        .iter()
+        .filter_map(|url| {
+            // CSS 里的 url() 相对路径基于**CSS 文件**的目录解析——style
+            // 属性/<style> 块在 HTML 文档内，基于文档自身目录
+            // （current_dir）。
+            convert_url_value(url, base, url_to_local, convert_file_only, current_dir)
+                .map(|c| (url.clone(), c))
+        })
+        .collect();
+    if pairs.is_empty() {
+        return None;
     }
-    any_converted.then_some(out)
+    // 最长匹配优先（replace_all_urls 的契约）。
+    pairs.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    Some(replace_all_urls(css, &pairs))
 }
 
 /// 审查 §5.1-中2：meta refresh content（"5; URL=..."）中 URL 的转换。
@@ -816,4 +848,41 @@ pub fn relative_path(from_dir: &std::path::Path, to_path: &std::path::Path) -> S
     result.push(to_file);
 
     result.to_string_lossy().to_string()
+}
+
+#[cfg(test)]
+mod replace_all_urls_tests {
+    use super::convert_srcset_value;
+
+    /// 回归（审查 P2-3.10）：srcset 中 URL 互为子串（a.png vs
+    /// a.png.bak）——此前 out.replace 串行替换把长 URL 内部改写
+    /// （a.png 命中 a.png.bak 的前缀）；单次扫描 + 最长匹配优先后
+    /// 各自独立转换。
+    #[test]
+    fn substring_urls_are_not_clobbered() {
+        let mut map = std::collections::HashMap::new();
+        map.insert("http://x.com/a.png".to_string(), "local/a.png".to_string());
+        map.insert(
+            "http://x.com/a.png.bak".to_string(),
+            "local/a.png.bak".to_string(),
+        );
+        let srcset = "http://x.com/a.png 1x, http://x.com/a.png.bak 2x";
+        let out = convert_srcset_value(srcset, None, &map, false, std::path::Path::new("."))
+            .expect("both URLs must convert");
+        assert!(
+            out.contains("local/a.png.bak"),
+            "the longer URL must stay intact, got: {}",
+            out
+        );
+        assert!(
+            out.contains("local/a.png ") || out.contains("local/a.png,"),
+            "the shorter URL must convert too, got: {}",
+            out
+        );
+        assert!(
+            !out.contains("local/local/"),
+            "no double replacement, got: {}",
+            out
+        );
+    }
 }

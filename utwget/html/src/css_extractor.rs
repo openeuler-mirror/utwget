@@ -91,7 +91,9 @@ fn try_parse_url_token(parser: &mut Parser) -> Option<String> {
 /// * `parser` - The CSS parser to read tokens from.
 /// * `results` - Vector to append extracted URL positions to.
 /// * `at_import_found` - Flag indicating if the previous token was `@import`.
-fn detect_css_charset(raw: &[u8]) -> Option<String> {
+// 审查 P2-3.10：pub——CLI 的 -k CSS 转换（link_convert）复用同一
+// 检测（单一真相源），此前私有且 CLI 侧非 UTF-8 CSS 直接失败。
+pub fn detect_css_charset(raw: &[u8]) -> Option<String> {
     let head = &raw[..raw.len().min(256)];
     let text = String::from_utf8_lossy(head).to_ascii_lowercase();
     if let Some(rest) = text.strip_prefix("@charset") {

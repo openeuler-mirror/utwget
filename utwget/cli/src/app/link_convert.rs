@@ -179,7 +179,32 @@ impl App {
         opts: &ut_html::ConvertOptions,
     ) -> Result<usize, std::io::Error> {
         let path = std::path::Path::new(file_path);
-        let content = std::fs::read_to_string(path)?;
+        // 审查 P2-3.10：非 UTF-8 CSS（GBK/latin-1）此前 read_to_string
+        // 直接失败（HTML 侧已做字节保真，CSS 侧漏掉）。对齐 HTML 侧：
+        // @charset 检测 → 非UTF-8 编码解码为 UTF-8 处理、转换后以原
+        // 编码重编码写回（字节往返）；无 @charset 且非 UTF-8 → 跳过
+        // 转换保持原字节（宁可不转换也不损坏）。
+        let content_bytes = std::fs::read(path)?;
+        let css_encoding = ut_html::css_extractor::detect_css_charset(&content_bytes)
+            .and_then(|label| encoding_rs::Encoding::for_label(label.as_bytes()));
+        let (content, css_encoding) = match css_encoding {
+            Some(enc) if enc != encoding_rs::UTF_8 => {
+                let (text, _, _) = enc.decode(&content_bytes);
+                (text.into_owned(), Some(enc))
+            }
+            _ => match String::from_utf8(content_bytes) {
+                Ok(text) => (text, None),
+                Err(e) => {
+                    let bytes = e.into_bytes();
+                    std::mem::drop(bytes);
+                    log::warn!(
+                        "CSS file {} is not UTF-8 and declares no @charset; skipping link conversion (content left untouched)",
+                        file_path
+                    );
+                    return Ok(0);
+                }
+            },
+        };
 
         if opts.backup_converted {
             let backup_ext = path
@@ -203,8 +228,11 @@ impl App {
             let repl_path = relative_to(&css_dir, std::path::Path::new(local_path));
             let replacement = format!("url(\"{}\")", repl_path);
             for q in ["\"", "'"] {
-                let quoted = format!("url({}{})", q, remote_url);
-                let quoted_repl = format!("url({}{})", q, repl_path);
+                // 审查 P2-3.10：Pass 1 的引号形式此前漏了闭合引号
+                // （"url({}{})" 只拼开引号）——`url("URL")`/`url('URL')`
+                // 从未被匹配转换（仅裸形式命中）；补齐闭合引号。
+                let quoted = format!("url({}{}{})", q, remote_url, q);
+                let quoted_repl = format!("url({}{}{})", q, repl_path, q);
                 if output.contains(&quoted) {
                     output = output.replace(&quoted, &quoted_repl);
                     count += 1;
@@ -246,7 +274,11 @@ impl App {
                                 result.push_str(&format!("url({})", new_inner));
                                 count += 1;
                             }
-                            None => result.push_str(&after[..close]),
+                            // 审查 P2-3.10：None 分支此前只回填 inner——
+                            // `url(` 前缀与 `)` 被丢弃（rewrite 相对引用
+                            // 要求本地文件存在，不存在/不改写时整个
+                            // url() 构造被破坏）。原样保留构造。
+                            None => result.push_str(&format!("url({})", inner)),
                         }
                         rest = &after[close + 1..];
                     }
@@ -286,7 +318,15 @@ impl App {
         output = result;
 
         if count > 0 {
-            std::fs::write(path, output)?;
+            // 审查 P2-3.10：@charset 声明的非 UTF-8 编码 → 转换后以
+            // 原编码重编码写回（字节往返保真）。
+            match css_encoding {
+                Some(enc) => {
+                    let (bytes, _, _) = enc.encode(&output);
+                    std::fs::write(path, &bytes)?;
+                }
+                None => std::fs::write(path, &output)?,
+            }
         }
 
         Ok(count)
@@ -365,4 +405,102 @@ fn rewrite_relative_ref(inner: &str, css_dir: &std::path::Path) -> Option<String
         return None;
     }
     Some(rewritten)
+}
+
+#[cfg(test)]
+mod css_charset_tests {
+    use super::App;
+    use std::collections::HashMap;
+
+    /// 回归（审查 P2-3.10）：GBK CSS（@charset "gbk"）此前
+    /// read_to_string 直接失败；现按编码解码/重编码往返，URL 转换且
+    /// 非 URL 内容字节保真。
+    #[test]
+    fn gbk_css_with_charset_converts_and_roundtrips() {
+        let dir = std::env::temp_dir().join(format!(
+            "css_gbk_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("style.css");
+
+        // GBK 编码：@charset 必须在最前（CSS 规范），注释含中文
+        // "样式"（GBK 0xD1 0xF9 0xCA 0xBD）。
+        let gbk = encoding_rs::GBK
+            .encode("@charset \"gbk\";\n/* 样式 */\nbody { background: url(\"http://x.com/bg.png\"); }\n")
+            .0
+            .into_owned();
+        std::fs::write(&path, &gbk).unwrap();
+
+        let mut url_to_local = HashMap::new();
+        // local_path 与 CSS 同目录（relative_to 的根一致）。
+        url_to_local.insert(
+            "http://x.com/bg.png".to_string(),
+            dir.join("bg.png").to_string_lossy().into_owned(),
+        );
+        let opts = ut_html::ConvertOptions {
+            convert_to_relative: true,
+            convert_file_only: false,
+            nullify_base: false,
+            backup_converted: false,
+        };
+        let count = App::convert_css_links(path.to_str().unwrap(), &url_to_local, &opts)
+            .expect("GBK CSS with @charset must convert");
+        assert_eq!(count, 1, "the url() reference must be converted");
+
+        let out_bytes = std::fs::read(&path).unwrap();
+        // 以 GBK 解码回 Unicode 验证：URL 已转换、中文注释字节保真。
+        let (text, _, had_errors) = encoding_rs::GBK.decode(&out_bytes);
+        assert!(!had_errors, "roundtrip must be lossless");
+        assert!(
+            text.contains("url(\"bg.png\")"),
+            "URL must be converted: {}",
+            text
+        );
+        assert!(
+            text.contains("/* 样式 */") || out_bytes.windows(2).any(|w| w == [0xD1, 0xF9]),
+            "non-URL content must survive the roundtrip"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 回归（审查 P2-3.10）：无 @charset 且非 UTF-8 → 跳过转换保持
+    /// 原字节（宁可不转换也不损坏）。
+    #[test]
+    fn non_utf8_without_charset_is_left_untouched() {
+        let dir = std::env::temp_dir().join(format!(
+            "css_raw_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("style.css");
+        let raw: Vec<u8> = vec![0xFF, 0xFE, b'a', b'{', b'}', b'\n']; // 非法 UTF-8 前缀
+        std::fs::write(&path, &raw).unwrap();
+
+        let mut url_to_local = HashMap::new();
+        url_to_local.insert("http://x.com/bg.png".to_string(), "bg.png".to_string());
+        let opts = ut_html::ConvertOptions {
+            convert_to_relative: true,
+            convert_file_only: false,
+            nullify_base: false,
+            backup_converted: false,
+        };
+        let count = App::convert_css_links(path.to_str().unwrap(), &url_to_local, &opts)
+            .expect("must not fail");
+        assert_eq!(count, 0, "conversion must be skipped");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            raw,
+            "content must stay byte-identical"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
