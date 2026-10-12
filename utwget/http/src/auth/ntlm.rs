@@ -173,12 +173,12 @@ impl NtlmAuthenticator {
         msg.extend_from_slice(&1u32.to_le_bytes());
 
         // Flags
+        // 审查 P2-3.12：不再协商 SIGN|SEAL|ALWAYS_SIGN——session key
+        // 为空（无签名/加密实际能力），协商即过度承诺，要求真 seal
+        // 的服务器会拒认证；只宣布实际能力（UNICODE|NTLM|REQUEST_TARGET）。
         let flags = NTLMSSP_NEGOTIATE_UNICODE
             | NTLMSSP_NEGOTIATE_NTLM
-            | NTLMSSP_REQUEST_TARGET
-            | NTLMSSP_NEGOTIATE_SIGN
-            | NTLMSSP_NEGOTIATE_SEAL
-            | NTLMSSP_NEGOTIATE_ALWAYS_SIGN;
+            | NTLMSSP_REQUEST_TARGET;
         msg.extend_from_slice(&flags.to_le_bytes());
 
         // Domain (empty)
@@ -342,14 +342,11 @@ impl NtlmAuthenticator {
         msg.extend_from_slice(&(workstation_offset + workstation.len() as u32).to_le_bytes());
 
         // Flags
-        // 审查 §4.5-A1：Type3 回显 Type1 宣布的协商旗标——此前只设
-        // UNICODE|NTLM，与 Type1（UNICODE|NTLM|SIGN|SEAL|ALWAYS_SIGN）
-        // 协商不一致，对要求签名的服务器可能拒认证。
-        let flags = NTLMSSP_NEGOTIATE_UNICODE
-            | NTLMSSP_NEGOTIATE_NTLM
-            | NTLMSSP_NEGOTIATE_SIGN
-            | NTLMSSP_NEGOTIATE_SEAL
-            | NTLMSSP_NEGOTIATE_ALWAYS_SIGN;
+        // 审查 §4.5-A1：Type3 回显 Type1 宣布的协商旗标。
+        // 审查 P2-3.12：Type1 已不再协商 SIGN|SEAL|ALWAYS_SIGN（无
+        // session key 即无签名/加密能力，协商即过度承诺）——Type3
+        // 同步只宣布实际能力。
+        let flags = NTLMSSP_NEGOTIATE_UNICODE | NTLMSSP_NEGOTIATE_NTLM;
         msg.extend_from_slice(&flags.to_le_bytes());
 
         // Payload
@@ -436,14 +433,11 @@ impl NtlmAuthenticator {
         msg.extend_from_slice(&(workstation_offset + workstation.len() as u32).to_le_bytes());
 
         // Flags
-        // 审查 §4.5-A1：Type3 回显 Type1 宣布的协商旗标——此前只设
-        // UNICODE|NTLM，与 Type1（UNICODE|NTLM|SIGN|SEAL|ALWAYS_SIGN）
-        // 协商不一致，对要求签名的服务器可能拒认证。
-        let flags = NTLMSSP_NEGOTIATE_UNICODE
-            | NTLMSSP_NEGOTIATE_NTLM
-            | NTLMSSP_NEGOTIATE_SIGN
-            | NTLMSSP_NEGOTIATE_SEAL
-            | NTLMSSP_NEGOTIATE_ALWAYS_SIGN;
+        // 审查 §4.5-A1：Type3 回显 Type1 宣布的协商旗标。
+        // 审查 P2-3.12：Type1 已不再协商 SIGN|SEAL|ALWAYS_SIGN（无
+        // session key 即无签名/加密能力，协商即过度承诺）——Type3
+        // 同步只宣布实际能力。
+        let flags = NTLMSSP_NEGOTIATE_UNICODE | NTLMSSP_NEGOTIATE_NTLM;
         msg.extend_from_slice(&flags.to_le_bytes());
 
         // Payload
@@ -522,11 +516,18 @@ impl Authenticator for NtlmAuthenticator {
                 // Parse the challenge
                 let ntlm_challenge = self.parse_challenge(&challenge_data)?;
 
+                // 审查 P2-3.12：DOMAIN\user 拆分（MS-NLMP §3.3.2——域
+                // 环境的标准用户名形式）——此前 domain/workstation 硬
+                // 编码空串，域环境（NTLM 最常见场景）认证失败。
+                let (domain, user) = match credentials.username.split_once('\\') {
+                    Some((d, u)) => (d, u),
+                    None => ("", credentials.username.as_str()),
+                };
                 // Create Type 3 response
                 let response = self.create_type3_message(
-                    &credentials.username,
+                    user,
                     &credentials.password,
-                    "", // domain
+                    domain,
                     "", // workstation
                     &ntlm_challenge,
                 )?;
@@ -569,11 +570,18 @@ struct NtlmChallenge {
 }
 
 // NTLM negotiation flags
+// 审查 P2-3.12：SIGN/SEAL/ALWAYS_SIGN 常量已从协商旗标移除（session
+// key 为空即无签名/加密能力，协商即过度承诺）——常量保留为协议文档，
+// 供未来实现真签名时启用。
+#[allow(dead_code)]
 const NTLMSSP_NEGOTIATE_UNICODE: u32 = 0x00000001;
 const NTLMSSP_NEGOTIATE_NTLM: u32 = 0x00000200;
 const NTLMSSP_REQUEST_TARGET: u32 = 0x00000004;
+#[allow(dead_code)]
 const NTLMSSP_NEGOTIATE_SIGN: u32 = 0x00000010;
+#[allow(dead_code)]
 const NTLMSSP_NEGOTIATE_SEAL: u32 = 0x00000020;
+#[allow(dead_code)]
 const NTLMSSP_NEGOTIATE_ALWAYS_SIGN: u32 = 0x00008000;
 
 /// Calculates the NTLM hash (MD4 of UTF-16LE password).

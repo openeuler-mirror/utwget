@@ -698,3 +698,80 @@ fn ntlm_no_challenge_data_emits_type1() {
     let msg_type = u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]);
     assert_eq!(msg_type, 1, "first contact must emit a Type 1 message");
 }
+
+#[cfg(feature = "auth-ntlm")]
+#[test]
+fn ntlm_type1_does_not_negotiate_sign_seal() {
+    use base64::Engine as _;
+    use ut_http::auth::ntlm::NtlmAuthenticator;
+
+    // 审查 P2-3.12：session key 为空（无签名/加密实际能力）——
+    // 不再协商 SIGN(0x10)/SEAL(0x20)/ALWAYS_SIGN(0x8000)，协商即
+    // 过度承诺，要求真 seal 的服务器会拒认证。
+    let mut auth = NtlmAuthenticator::new();
+    let challenge = AuthChallenge {
+        scheme: AuthScheme::Ntlm,
+        realm: None,
+        nonce: None,
+        opaque: None,
+        qop: None,
+        algorithm: None,
+        charset: None,
+        userhash: None,
+        stale: None,
+        domain: None,
+        ntlm_type2_msg: None,
+    };
+    let creds = make_credentials("user", "pass");
+    let header = auth
+        .authenticate(&challenge, &creds, "GET", "/", None)
+        .unwrap()
+        .unwrap();
+    let msg = base64::engine::general_purpose::STANDARD
+        .decode(header.trim_start_matches("NTLM "))
+        .unwrap();
+    assert_eq!(u32::from_le_bytes([msg[8], msg[9], msg[10], msg[11]]), 1);
+    let flags = u32::from_le_bytes([msg[12], msg[13], msg[14], msg[15]]);
+    assert_eq!(flags & 0x0000_0010, 0, "must not negotiate SIGN");
+    assert_eq!(flags & 0x0000_0020, 0, "must not negotiate SEAL");
+    assert_eq!(flags & 0x0000_8000, 0, "must not negotiate ALWAYS_SIGN");
+}
+
+#[cfg(feature = "auth-ntlm")]
+#[test]
+fn ntlm_type3_splits_domain_from_username() {
+    use base64::Engine as _;
+    // 审查 P2-3.12：DOMAIN\user 拆分（MS-NLMP §3.3.2 域环境的标准
+    // 用户名形式）——Type 3 的 DomainName 字段必须携带 DOMAIN
+    // （此前硬编码空串，域环境认证失败）。
+    let challenges = AuthChallenge::from_www_authenticate(&format!("NTLM {}", NTLM_TYPE2_B64));
+    let mut dispatcher = AuthDispatcher::new();
+    let creds = make_credentials("DOMAIN\\user", "password");
+
+    let header = dispatcher
+        .authenticate(&challenges[0], &creds, "GET", "/protected", None)
+        .expect("authenticate must succeed")
+        .expect("NTLM must produce a header");
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(header.trim_start_matches("NTLM "))
+        .expect("Type 3 must be valid base64");
+    assert_eq!(u32::from_le_bytes([raw[8], raw[9], raw[10], raw[11]]), 3);
+
+    // MS-NLMP AUTHENTICATE_MESSAGE 字段偏移：DomainNameFields 28-35
+    // （len 28-29 / max 30-31 / offset 32-35），UserNameFields 36-43。
+    let domain_len = u16::from_le_bytes([raw[28], raw[29]]) as usize;
+    let domain_off = u32::from_le_bytes([raw[32], raw[33], raw[34], raw[35]]) as usize;
+    let domain: String = raw[domain_off..domain_off + domain_len]
+        .chunks(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]) as u8 as char)
+        .collect();
+    assert_eq!(domain, "DOMAIN", "DomainName must carry the split domain");
+
+    let user_len = u16::from_le_bytes([raw[36], raw[37]]) as usize;
+    let user_off = u32::from_le_bytes([raw[40], raw[41], raw[42], raw[43]]) as usize;
+    let user: String = raw[user_off..user_off + user_len]
+        .chunks(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]) as u8 as char)
+        .collect();
+    assert_eq!(user, "user", "UserName must carry the bare username");
+}
