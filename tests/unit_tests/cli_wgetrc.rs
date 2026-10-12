@@ -1278,3 +1278,96 @@ fn test_known_gnu_variable_accept_ignored_not_fatal() {
         result
     );
 }
+
+// ============================================================================
+// 审查 P1-2.4：GNU 合法变量 fatal / CLI-wgetrc 生死不一致修复
+// ============================================================================
+
+/// GNU init.c:141 "alwaysrest"（deprecated，即 --continue）——normalize
+/// 映射此前无 apply 分支，wgetrc 写该变量 fatal exit 2。
+#[test]
+fn wgetrc_alwaysrest_maps_to_continue() {
+    let commands = vec![WgetrcCommand::OnOff("alwaysrest".to_string(), true)];
+    let mut config = Config::default();
+    WgetrcParser::apply(&commands, &mut config)
+        .expect("alwaysrest must not be fatal (GNU init.c:141)");
+    assert!(config.continue_download, "alwaysrest = --continue");
+
+    let commands = vec![WgetrcCommand::OnOff("alwaysrest".to_string(), false)];
+    let mut config = Config {
+        continue_download: true,
+        ..Default::default()
+    };
+    WgetrcParser::apply(&commands, &mut config).expect("alwaysrest off must apply");
+    assert!(!config.continue_download);
+}
+
+/// GNU init.c:211-214 的四个 FTPS 布尔变量——此前 wgetrc 路径 fatal
+/// 而 CLI 路径正常（同一选项两条路径生死不一致）。
+#[test]
+fn wgetrc_ftps_booleans_are_wired() {
+    let commands = vec![
+        WgetrcCommand::OnOff("ftpsimplicit".to_string(), true),
+        WgetrcCommand::OnOff("ftpsresumessl".to_string(), false),
+        WgetrcCommand::OnOff("ftpscleardataconnection".to_string(), true),
+        WgetrcCommand::OnOff("ftpsfallbacktoftp".to_string(), true),
+    ];
+    let mut config = Config::default();
+    WgetrcParser::apply(&commands, &mut config)
+        .expect("FTPS boolean wgetrc variables must not be fatal");
+    assert!(config.ftp.ftps_implicit);
+    assert!(!config.ftp.ftps_resume_ssl);
+    assert!(config.ftp.ftps_clear_data);
+    assert!(config.ftp.ftps_fallback);
+}
+
+/// GNU init.c:206 "ftppasswd"（deprecated 别名）——此前 normalize 无
+/// 该条目 fatal；"ftppassword" 反而正常。
+#[test]
+fn wgetrc_ftppasswd_alias_wired() {
+    let commands = vec![WgetrcCommand::Set(
+        "ftppasswd".to_string(),
+        "secret".to_string(),
+    )];
+    let mut config = Config::default();
+    WgetrcParser::apply(&commands, &mut config)
+        .expect("ftppasswd must not be fatal (GNU init.c:206)");
+    assert!(
+        config.ftp.password.is_some(),
+        "ftppasswd must set ftp password"
+    );
+}
+
+/// GNU 已知但能力缺失的变量——接受并告警忽略（与 CLI 路径一致），
+/// 此前 wgetrc 路径 fatal。
+#[test]
+fn wgetrc_capability_missing_vars_accepted_with_warning() {
+    let commands = vec![
+        WgetrcCommand::Set("dotstyle".to_string(), "default".to_string()),
+        WgetrcCommand::Set("binddnsaddress".to_string(), "127.0.0.1".to_string()),
+        WgetrcCommand::Set("dnsservers".to_string(), "1.1.1.1".to_string()),
+        WgetrcCommand::OnOff("showalldnsentries".to_string(), true),
+    ];
+    let mut config = Config::default();
+    let result = WgetrcParser::apply(&commands, &mut config);
+    assert!(
+        result.is_ok(),
+        "GNU-known capability-missing variables must be accepted (CLI path already does): {:?}",
+        result
+    );
+}
+
+/// 真正未知的变量仍按 GNU 语义报 UnknownOption（exit 2）。
+#[test]
+fn wgetrc_truly_unknown_variable_still_fatal() {
+    let commands = vec![WgetrcCommand::Set(
+        "definitely-not-a-wgetrc-variable".to_string(),
+        "x".to_string(),
+    )];
+    let mut config = Config::default();
+    let result = WgetrcParser::apply(&commands, &mut config);
+    assert!(
+        result.is_err(),
+        "unknown variables must stay fatal (GNU exit 2)"
+    );
+}

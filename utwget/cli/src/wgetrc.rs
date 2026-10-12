@@ -1172,6 +1172,28 @@ impl WgetrcParser {
                 // app level" 但 app 层只读 CLI，wgetrc 值被静默丢弃。
                 config.trust_server_names = flag;
             }
+            // 审查 P1-2.4：GNU init.c:141 "alwaysrest"（deprecated，
+            // 即 --continue）——normalize 映射此前无 apply 分支，wgetrc
+            // 写该变量会 fatal exit 2。
+            "always-rest" => {
+                config.continue_download = flag;
+            }
+            // 审查 P1-2.4：GNU HAVE_SSL 的四个 FTPS 布尔变量
+            // （init.c:211-214）——normalize 映射此前无 apply 分支，
+            // wgetrc 路径 fatal 而 CLI 路径正常（同一选项两条路径生死
+            // 不一致）。
+            "ftps-implicit" => {
+                config.ftp.ftps_implicit = flag;
+            }
+            "ftps-resume-ssl" => {
+                config.ftp.ftps_resume_ssl = flag;
+            }
+            "ftps-clear-data-connection" => {
+                config.ftp.ftps_clear_data = flag;
+            }
+            "ftps-fallback-to-ftp" => {
+                config.ftp.ftps_fallback = flag;
+            }
             _ => {
                 // 审查 §5.7：同 apply_set——GNU 已知但未实现的变量接受
                 // 并告警忽略；真正未知的变量按 GNU 语义 exit 2。
@@ -1249,6 +1271,12 @@ const KEY_ACCEPT_IGNORE: &[&str] = &[
     "ftp_stmlf",
     "ftp-stmlf", // 仅 VMS
     "wdebug",    // 仅 WATT32
+    // 审查 P1-2.4：CLI 路径接受+告警（config_mapping.rs），wgetrc
+    // 路径此前 fatal——两条路径对齐为接受+告警忽略。
+    "dot-style",            // GNU deprecated（init.c:197）；CLI --dot-style 同为告警忽略
+    "bind-dns-address",     // 需要 c-ares（GNU HAVE_LIBCARES 条件编译）
+    "dns-servers",          // 同上（init.c:190）
+    "show-all-dns-entries", // DNS 统计展示能力缺失（init.c:324）
 ];
 
 /// 审查 §5.7：wgetrc 布尔取值解析（on/yes/1 → true，off/no/0 → false；
@@ -1329,13 +1357,17 @@ fn normalize_wgetrc_key(key: &str) -> String {
         "deleteafter" => "delete-after".to_string(),
         "dirprefix" | "dir_prefix" => "directory_prefix".to_string(),
         "dnscache" => "dns_cache".to_string(),
+        "dnsservers" => "dns-servers".to_string(),
         "dnstimeout" => "dns-timeout".to_string(),
+        "dotstyle" => "dot-style".to_string(),
         "excludedirectories" => "exclude-directories".to_string(),
         "excludedomains" => "exclude-domains".to_string(),
         "followftp" => "follow-ftp".to_string(),
         "followtags" => "follow-tags".to_string(),
         "forcehtml" => "force-html".to_string(),
         "ftppassword" => "ftp-password".to_string(),
+        // 审查 P1-2.4：GNU 的 deprecated 别名（init.c:206 "ftppasswd"）。
+        "ftppasswd" => "ftp-password".to_string(),
         "ftpproxy" => "ftp-proxy".to_string(),
         "ftpuser" => "ftp-user".to_string(),
         "ftpscleardataconnection" => "ftps-clear-data-connection".to_string(),
@@ -1392,6 +1424,8 @@ fn normalize_wgetrc_key(key: &str) -> String {
         "proxypassword" => "proxy-password".to_string(),
         "proxyuser" => "proxy-user".to_string(),
         "randomwait" => "random-wait".to_string(),
+        // 审查 P1-2.4：GNU init.c:324 "showalldnsentries"。
+        "showalldnsentries" => "show-all-dns-entries".to_string(),
         "readtimeout" => "read-timeout".to_string(),
         "reclevel" => "level".to_string(),
         "regextype" => "regex-type".to_string(),
