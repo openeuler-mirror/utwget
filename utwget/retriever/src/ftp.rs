@@ -567,29 +567,8 @@ impl Retriever {
 
             let file_size = ftps_client.size(filename).ok().flatten();
 
-            // Handle directory creation
-            if let Some(parent) = output_path.parent() {
-                if !parent.as_os_str().is_empty() {
-                    if self.config.no_directories {
-                        if !parent.exists() {
-                            return Err(RetrieveError::Io(io::Error::new(
-                                io::ErrorKind::NotFound,
-                                format!(
-                                    "directory {} does not exist (--no-directories)",
-                                    parent.display()
-                                ),
-                            )));
-                        }
-                    } else {
-                        crate::utils::create_dir_all_nofollow(parent).map_err(RetrieveError::Io)?;
-                    }
-                }
-            }
-
-            // Remove existing file if --unlink is set
-            if self.config.unlink && output_path.exists() {
-                fs::remove_file(output_path).map_err(RetrieveError::Io)?;
-            }
+            // 审查 4.2c：目录创建/--unlink 共享助手（此前复制两份）。
+            self.apply_ftp_dir_structure(output_path)?;
 
             let file = crate::utils::open_output_file(
                 output_path,
@@ -618,29 +597,16 @@ impl Retriever {
                 && self.config.if_modified_since
                 && state.resume_position == 0
             {
-                let remote_lm = ftps_client.mdtm(filename).ok().flatten();
-                if let Some(lm) = remote_lm {
-                    let local_newer = fs::metadata(output_path)
-                        .and_then(|m| m.modified())
-                        .ok()
-                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                        .map(|d| {
-                            chrono::DateTime::<chrono::Utc>::from_timestamp(
-                                d.as_secs() as i64,
-                                d.subsec_nanos(),
-                            )
-                            .unwrap_or_default()
-                        });
-                    if let Some(local_t) = local_newer {
-                        if lm <= local_t {
-                            info!(
-                                "remote file {} is not newer than local copy; not retrieving",
-                                url.display()
-                            );
-                            ftps_client.quit().ok();
-                            self.progress.finish(FinishStatus::NotModified(None));
-                            return Ok(RetrieveOutcome::NotModified);
-                        }
+                if let Some(lm) = ftps_client.mdtm(filename).ok().flatten() {
+                    // 审查 4.2c：MDTM 比较共享助手（此前复制两份）。
+                    if local_mtime_not_older(output_path, lm) {
+                        info!(
+                            "remote file {} is not newer than local copy; not retrieving",
+                            url.display()
+                        );
+                        ftps_client.quit().ok();
+                        self.progress.finish(FinishStatus::NotModified(None));
+                        return Ok(RetrieveOutcome::NotModified);
                     }
                 }
             }
@@ -688,12 +654,9 @@ impl Retriever {
             });
 
             self.add_downloaded(total_bytes);
-            if self.session_downloaded() > self.config.quota.unwrap_or(u64::MAX) {
-                // 架构 F7：同上——中止而非仅告警。
-                return Err(RetrieveError::Protocol(WgetError::QuotaExceeded {
-                    downloaded: self.session_downloaded(),
-                    quota: self.config.quota.unwrap_or(0),
-                }));
+            // 审查 4.2c：配额中止共享助手（此前复制两份）。
+            if let Some(err) = self.quota_exceeded_after_transfer() {
+                return Err(err);
             }
 
             self.registry()
@@ -839,29 +802,8 @@ impl Retriever {
 
         let file_size = ftp_client.size(filename).ok().flatten();
 
-        // Handle directory creation based on --no-directories / --force-directories
-        if let Some(parent) = output_path.parent() {
-            if !parent.as_os_str().is_empty() {
-                if self.config.no_directories {
-                    if !parent.exists() {
-                        return Err(RetrieveError::Io(io::Error::new(
-                            io::ErrorKind::NotFound,
-                            format!(
-                                "directory {} does not exist (--no-directories)",
-                                parent.display()
-                            ),
-                        )));
-                    }
-                } else {
-                    crate::utils::create_dir_all_nofollow(parent).map_err(RetrieveError::Io)?;
-                }
-            }
-        }
-
-        // Remove existing file if --unlink is set
-        if self.config.unlink && output_path.exists() {
-            fs::remove_file(output_path).map_err(RetrieveError::Io)?;
-        }
+        // 审查 4.2c：目录创建/--unlink 共享助手（此前复制两份）。
+        self.apply_ftp_dir_structure(output_path)?;
 
         let file = crate::utils::open_output_file(
             output_path,
@@ -883,29 +825,16 @@ impl Retriever {
         // 远端修改时间——不新于本地则跳过）。此前 FTP 完全不支持 -N，
         // --mirror 隐含 -N 导致 FTP 镜像每次全量重下。
         if self.config.timestamping && self.config.if_modified_since && state.resume_position == 0 {
-            let remote_lm = ftp_client.mdtm(filename).ok().flatten();
-            if let Some(lm) = remote_lm {
-                let local_newer = fs::metadata(output_path)
-                    .and_then(|m| m.modified())
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| {
-                        chrono::DateTime::<chrono::Utc>::from_timestamp(
-                            d.as_secs() as i64,
-                            d.subsec_nanos(),
-                        )
-                        .unwrap_or_default()
-                    });
-                if let Some(local_t) = local_newer {
-                    if lm <= local_t {
-                        info!(
-                            "remote file {} is not newer than local copy; not retrieving",
-                            url.display()
-                        );
-                        ftp_client.quit().ok();
-                        self.progress.finish(FinishStatus::NotModified(None));
-                        return Ok(RetrieveOutcome::NotModified);
-                    }
+            if let Some(lm) = ftp_client.mdtm(filename).ok().flatten() {
+                // 审查 4.2c：MDTM 比较共享助手（此前复制两份）。
+                if local_mtime_not_older(output_path, lm) {
+                    info!(
+                        "remote file {} is not newer than local copy; not retrieving",
+                        url.display()
+                    );
+                    ftp_client.quit().ok();
+                    self.progress.finish(FinishStatus::NotModified(None));
+                    return Ok(RetrieveOutcome::NotModified);
                 }
             }
         }
@@ -950,13 +879,9 @@ impl Retriever {
         });
 
         self.add_downloaded(total_bytes);
-        if self.session_downloaded() > self.config.quota.unwrap_or(u64::MAX) {
-            // 架构 F7：配额超限中止并返回 QuotaExceeded（wget QUOTEXC
-            // → exit 1），此前仅 warn 后继续。
-            return Err(RetrieveError::Protocol(WgetError::QuotaExceeded {
-                downloaded: self.session_downloaded(),
-                quota: self.config.quota.unwrap_or(0),
-            }));
+        // 审查 4.2c：配额中止共享助手（此前复制两份）。
+        if let Some(err) = self.quota_exceeded_after_transfer() {
+            return Err(err);
         }
 
         if let Some(mdtm) = mdtm {
@@ -1241,6 +1166,64 @@ fn ftp_child_authority(url: &ParsedUrl) -> String {
     auth.push_str(&url.host);
     auth.push_str(&format!(":{}", url.port));
     auth
+}
+
+/// 审查 4.2c：FTPS/plain 两分支的共享助手（此前三块逻辑各复制两份）。
+impl Retriever {
+    /// 目录创建（--no-directories/默认逐级）+ --unlink 预删除——
+    /// FTPS/plain 两分支共享（此前复制两份）。
+    fn apply_ftp_dir_structure(&self, output_path: &Path) -> Result<(), RetrieveError> {
+        if let Some(parent) = output_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                if self.config.no_directories {
+                    if !parent.exists() {
+                        return Err(RetrieveError::Io(io::Error::new(
+                            io::ErrorKind::NotFound,
+                            format!(
+                                "directory {} does not exist (--no-directories)",
+                                parent.display()
+                            ),
+                        )));
+                    }
+                } else {
+                    crate::utils::create_dir_all_nofollow(parent).map_err(RetrieveError::Io)?;
+                }
+            }
+        }
+        if self.config.unlink && output_path.exists() {
+            fs::remove_file(output_path).map_err(RetrieveError::Io)?;
+        }
+        Ok(())
+    }
+
+    /// 传输完成后的配额中止（wget QUOTEXC → exit 1）——FTPS/plain
+    /// 两分支共享（此前复制两份）。`>= u64::MAX` 意为未设置配额。
+    fn quota_exceeded_after_transfer(&self) -> Option<RetrieveError> {
+        if self.session_downloaded() > self.config.quota.unwrap_or(u64::MAX) {
+            return Some(RetrieveError::Protocol(WgetError::QuotaExceeded {
+                downloaded: self.session_downloaded(),
+                quota: self.config.quota.unwrap_or(0),
+            }));
+        }
+        None
+    }
+}
+
+/// 审查 4.2c：本地 mtime 是否不早于远端（GNU -N 的 MDTM 比较，
+/// wget ftp.c "not newer than local copy"）——FTPS/plain 两分支共享。
+fn local_mtime_not_older(output_path: &Path, remote_lm: chrono::DateTime<chrono::Utc>) -> bool {
+    let local_newer = fs::metadata(output_path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| {
+            chrono::DateTime::<chrono::Utc>::from_timestamp(d.as_secs() as i64, d.subsec_nanos())
+                .unwrap_or_default()
+        });
+    match local_newer {
+        Some(local_t) => remote_lm <= local_t,
+        None => false,
+    }
 }
 
 /// 审查 P1-2.7：FTP 目录 HTML 索引（GNU ftp_index，ftp-ls.c:1057-1183）。
