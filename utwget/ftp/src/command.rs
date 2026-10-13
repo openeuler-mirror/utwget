@@ -6,6 +6,18 @@
 
 use std::io;
 
+/// 审查 4.3b：FTP 应答码分类（1xx/2xx/3xx/4xx/5xx）——唯一实现
+/// （command.rs 方法与 ftps.rs 两处闭包此前各有一份拷贝）。
+pub(crate) fn classify_ftp_code(code: u16) -> (bool, bool, bool, bool, bool) {
+    (
+        (100..200).contains(&code),
+        (200..300).contains(&code),
+        (300..400).contains(&code),
+        (400..500).contains(&code),
+        (500..600).contains(&code),
+    )
+}
+
 /// 审查 P1-2.5：FTP/FTPS 共享的 DoS 防护上限——单行 8KB、多行应答
 /// 总量 64KB（此前为 command.rs 内的局部常量，FTPS 两条读取路径
 /// 完全没有上限：恶意/被劫持的 FTPS 服务器发送无限长行耗尽内存）。
@@ -308,13 +320,8 @@ impl FtpResponse {
     /// - 4xx: Transient negative
     /// - 5xx: Permanent negative
     fn classify(code: u16) -> (bool, bool, bool, bool, bool) {
-        (
-            (100..200).contains(&code),
-            (200..300).contains(&code),
-            (300..400).contains(&code),
-            (400..500).contains(&code),
-            (500..600).contains(&code),
-        )
+        // 审查 4.3b：单一实现（此前 ftps.rs 两处闭包拷贝同一逻辑）。
+        classify_ftp_code(code)
     }
 
     /// Read a single line from the transport.
