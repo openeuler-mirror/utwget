@@ -393,3 +393,64 @@ fake
     assert_eq!(sig.mediatype, "application/pgp-signature");
     assert!(sig.content.contains("PGP SIGNATURE"));
 }
+
+// ============================================================================
+// 审查 5-7：XXE / DOCTYPE 回归（防御锚定）
+// ============================================================================
+
+/// DOCTYPE + 内部 ENTITY：quick-xml pull 解析器只展开预定义/数字
+/// 实体（unescape()）；ENTITY 声明事件（Event::DocType）被忽略——
+/// 实体不展开，XXE 结构上不可行。此前全仓无 DOCTYPE/ENTITY 测试。
+#[test]
+fn xxe_internal_entity_not_expanded() {
+    let xml = r#"<?xml version="1.0"?>
+<!DOCTYPE metalink [
+  <!ENTITY xxe "pwned-content">
+]>
+<metalink version="3.0">
+  <file name="&xxe;.zip">
+    <size>1</size>
+    <url>http://m/f</url>
+  </file>
+</metalink>"#;
+    let files = MetalinkParser::parse(Cursor::new(xml))
+        .expect("DOCTYPE must not break parsing");
+    assert_eq!(files.len(), 1);
+    assert_ne!(
+        files[0].name, "pwned-content.zip",
+        "internal ENTITY must NOT be expanded (XXE)"
+    );
+}
+
+/// DOCTYPE + 外部 ENTITY（file://）：不发起文件读取、不展开。
+#[test]
+fn xxe_external_entity_not_fetched() {
+    let xml = r#"<?xml version="1.0"?>
+<!DOCTYPE metalink [
+  <!ENTITY passwd SYSTEM "file:///etc/passwd">
+]>
+<metalink version="3.0">
+  <file name="f">
+    <size>&passwd;</size>
+    <url>http://m/f</url>
+  </file>
+</metalink>"#;
+    let files = MetalinkParser::parse(Cursor::new(xml))
+        .expect("DOCTYPE must not break parsing");
+    assert_eq!(files.len(), 1);
+    // size 不含 /etc/passwd 的内容（未展开）；数字解析失败 → None。
+    assert_eq!(files[0].size, None, "external ENTITY must NOT be fetched");
+}
+
+/// 预定义实体（&amp; 等）仍正常展开（防误伤）。
+#[test]
+fn predefined_entities_still_expand() {
+    let xml = r#"<?xml version="1.0"?>
+<metalink version="3.0">
+  <file name="a&amp;b.xml">
+    <url>http://m/f</url>
+  </file>
+</metalink>"#;
+    let files = MetalinkParser::parse(Cursor::new(xml)).unwrap();
+    assert_eq!(files[0].name, "a&b.xml");
+}

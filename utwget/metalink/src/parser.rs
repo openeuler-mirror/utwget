@@ -200,6 +200,13 @@ impl MetalinkParser {
 
                     match tag.as_str() {
                         "file" => {
+                            // 审查 5-7：name 属性此前未经实体反转义
+                            // （String::from_utf8 直接取值）——`&amp;`
+                            // 等预定义实体保持字面量，本地文件名错误
+                            // （"a&amp;b.xml" 而非 "a&b.xml"）；
+                            // unescape_value 只展开预定义/数字实体，
+                            // 外部/未声明实体 Err → 默认空名（XXE
+                            // 结构上不可行）。
                             let name = e
                                 .attributes()
                                 .find(|a| {
@@ -208,7 +215,7 @@ impl MetalinkParser {
                                         .unwrap_or(false)
                                 })
                                 .and_then(|a| a.ok())
-                                .and_then(|a| String::from_utf8(a.value.to_vec()).ok())
+                                .and_then(|a| a.unescape_value().ok().map(|v| v.into_owned()))
                                 .unwrap_or_default();
                             current_file = Some(MetalinkFile {
                                 name,
