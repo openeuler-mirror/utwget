@@ -9,15 +9,13 @@ use std::sync::Arc;
 
 use ut_core::Config;
 
-#[path = "support/http_server.rs"]
-mod http_server;
 
-use http_server::Route;
+use super::http_server::Route;
 
 #[test]
 fn serial_recursive_follows_links_via_unified_worker_loop() {
     const EXPECT: usize = 4; // index + robots.txt + b + c
-    let server = http_server::MockServer::start(
+    let server = super::http_server::MockServer::start(
         vec![
             Route::ok(
                 "/index",

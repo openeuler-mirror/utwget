@@ -5,8 +5,6 @@
 //! （tests/support/https_server.rs，自签名 CA + SAN 127.0.0.1）覆盖
 //! 三条路径：CA 命中成功、无 CA fail-closed、--no-check-certificate。
 
-#[path = "support/https_server.rs"]
-mod https_server;
 
 use std::sync::Arc;
 
@@ -30,8 +28,8 @@ fn retriever_with_ca(ca: Option<std::path::PathBuf>) -> Retriever {
 /// → 握手 + 下载成功。
 #[test]
 fn https_handshake_with_trusted_ca_succeeds() {
-    let ca = https_server::write_ca_cert("trusted");
-    let server = https_server::HttpsMockServer::start(
+    let ca = super::https_server::write_ca_cert("trusted");
+    let server = super::https_server::HttpsMockServer::start(
         vec![("/hello.txt", 200, b"hello over tls" as &[u8])],
         1,
     );
@@ -51,7 +49,7 @@ fn https_handshake_with_trusted_ca_succeeds() {
 /// 不静默回退公共根。
 #[test]
 fn https_handshake_without_ca_fails_closed() {
-    let server = https_server::HttpsMockServer::start(
+    let server = super::https_server::HttpsMockServer::start(
         vec![("/hello.txt", 200, b"hello over tls" as &[u8])],
         1,
     );
@@ -72,7 +70,7 @@ fn https_handshake_without_ca_fails_closed() {
 /// --no-check-certificate：跳过校验（唯一关闭路径）→ 下载成功。
 #[test]
 fn https_handshake_no_check_certificate_succeeds() {
-    let server = https_server::HttpsMockServer::start(
+    let server = super::https_server::HttpsMockServer::start(
         vec![("/hello.txt", 200, b"hello over tls" as &[u8])],
         1,
     );

@@ -10,15 +10,13 @@ use ut_core::Config;
 use utwget_cli::app::App;
 use utwget_cli::exit_status::ExitStatus;
 
-#[path = "support/http_server.rs"]
-mod http_server;
 
-use http_server::Route;
+use super::http_server::Route;
 
 #[test]
 fn force_html_expands_extracted_urls_as_separate_elements() {
     const URLS: usize = 2;
-    let server = http_server::MockServer::start(
+    let server = super::http_server::MockServer::start(
         vec![
             Route::ok("/a", "text/plain", b"ok"),
             Route::ok("/b", "text/plain", b"ok"),
