@@ -1003,16 +1003,6 @@ pub struct Args {
     pub _no_iri: bool,
     #[arg(long = "_no-netrc", hide = true)]
     pub _no_netrc: bool,
-    #[arg(long = "_no-cache", hide = true)]
-    pub _no_cache: bool,
-    #[arg(long = "_no-use-server-timestamps", hide = true)]
-    pub _no_use_server_timestamps: bool,
-    #[arg(long = "_no-if-modified-since", hide = true)]
-    pub _no_if_modified_since: bool,
-    #[arg(long = "_no-cookies", hide = true)]
-    pub _no_cookies: bool,
-    #[arg(long = "_no-hsts", hide = true)]
-    pub _no_hsts: bool,
     #[arg(long = "_no-dns-cache", hide = true)]
     pub _no_dns_cache: bool,
     #[arg(long = "_no-http-keep-alive", hide = true)]
