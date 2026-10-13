@@ -42,7 +42,8 @@ const SENSITIVE_HEADER_NAMES: &[&str] = &[
 /// Each sensitive header line has its value replaced with `<redacted>`. Header
 /// names and structure (CRLF, leading/trailing lines) are preserved so the log
 /// remains useful for debugging request shape.
-pub(crate) fn redact_sensitive_headers(text: &str) -> String {
+#[doc(hidden)]
+pub fn redact_sensitive_headers(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
         // A header line looks like "Name: value\r\n". Split on the first ':'.
@@ -197,7 +198,8 @@ pub(crate) fn base64_encode(input: &str) -> String {
 /// 3. a URL file ending in `.gz`/`.tgz` skips decompression so the user
 ///    does not end up with decompressed content under a `.gz` name
 ///    (wget http.c:3815-3821 workaround).
-pub(crate) fn should_decompress_gzip(
+#[doc(hidden)]
+pub fn should_decompress_gzip(
     encoding: Option<&str>,
     mode: ut_core::types::CompressionMode,
     url_file: &str,

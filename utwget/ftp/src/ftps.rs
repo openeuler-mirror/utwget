@@ -1568,4 +1568,3 @@ impl Drop for FtpsClient {
         let _ = self.quit();
     }
 }
-

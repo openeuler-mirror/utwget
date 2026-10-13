@@ -761,4 +761,3 @@ pub fn parse_permission_string(s: &str) -> Option<u32> {
     }
     Some(mode)
 }
-

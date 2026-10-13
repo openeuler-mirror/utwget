@@ -114,29 +114,3 @@ impl ProgressDisplay for NoopProgress {
         false
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn noop_progress_is_silent() {
-        let mut p = NoopProgress;
-        p.begin("u", Some(1), None);
-        p.update(1, Duration::from_secs(1));
-        p.finish(FinishStatus::Success {
-            downloaded: 1,
-            elapsed: Duration::from_secs(1),
-        });
-        p.set_redirected("u2");
-        p.reset();
-        assert!(!p.is_interactive());
-    }
-
-    #[test]
-    fn format_size_units() {
-        assert_eq!(format_size(0), "0");
-        assert_eq!(format_size(1024), "1.00K");
-        assert_eq!(format_size(1536 * 1024), "1.50M");
-    }
-}
