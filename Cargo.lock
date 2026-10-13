@@ -2109,6 +2109,7 @@ dependencies = [
  "chrono",
  "clap",
  "criterion",
+ "encoding_rs",
  "env_logger",
  "flate2",
  "libc",

@@ -1148,7 +1148,8 @@ impl Retriever {
 /// 子项重新匿名登录导致 530。凭据经 percent-encoding 处理特殊字符
 /// （与原始 URL 中的转义形态一致——ParsedUrl 保存的是解码值，此处
 /// 重新编码）。
-fn ftp_child_authority(url: &ParsedUrl) -> String {
+#[doc(hidden)]
+pub fn ftp_child_authority(url: &ParsedUrl) -> String {
     let mut auth = String::from(url.scheme.as_str());
     auth.push_str("://");
     if let Some(ref user) = url.user {
@@ -1211,7 +1212,8 @@ impl Retriever {
 
 /// 审查 4.2c：本地 mtime 是否不早于远端（GNU -N 的 MDTM 比较，
 /// wget ftp.c "not newer than local copy"）——FTPS/plain 两分支共享。
-fn local_mtime_not_older(output_path: &Path, remote_lm: chrono::DateTime<chrono::Utc>) -> bool {
+#[doc(hidden)]
+pub fn local_mtime_not_older(output_path: &Path, remote_lm: chrono::DateTime<chrono::Utc>) -> bool {
     let local_newer = fs::metadata(output_path)
         .and_then(|m| m.modified())
         .ok()
@@ -1233,7 +1235,8 @@ fn local_mtime_not_older(output_path: &Path, remote_lm: chrono::DateTime<chrono:
 /// 条目名 HTML 转义、href 的路径部分 URL 转义；链接指向 FTP URL（与
 /// 子 URL 同源的 authority，含凭据转义）。-O 覆盖与 spider 跳过由
 /// 调用方判定。
-fn write_ftp_index(
+#[doc(hidden)]
+pub fn write_ftp_index(
     path: &Path,
     url: &ParsedUrl,
     entries: &[ut_ftp::FtpEntry],
@@ -1427,110 +1430,4 @@ fn build_ftps_connector(config: &std::sync::Arc<ut_core::Config>) -> ut_ftp::Tcp
             std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection failed")
         }))
     })
-}
-
-#[cfg(test)]
-mod child_url_tests {
-    use super::*;
-    use ut_core::url::ParsedUrl;
-
-    #[test]
-    fn child_authority_preserves_embedded_credentials() {
-        // 架构 F3：URL 内嵌凭据必须出现在子 URL 中（ParsedUrl 保存
-        // 解码值，输出重新编码）
-        let url = ParsedUrl::parse("ftp://u:p%40ss@ftp.example.com:2121/pub/").unwrap();
-        let auth = ftp_child_authority(&url);
-        assert_eq!(auth, "ftp://u:p%40ss@ftp.example.com:2121");
-    }
-
-    #[test]
-    fn ftp_index_html_matches_gnu_shape() {
-        // 审查 P1-2.7：GNU ftp_index（ftp-ls.c:1057-1183）格式——标题
-        // "Index of /{dir} on {host}:{port}"、条目 <a href> 链接、
-        // 目录尾斜杠、符号链接目标、HTML 转义。
-        let url = ParsedUrl::parse("ftp://ftp.example.com:2121/pub/").unwrap();
-        let entries = vec![
-            ut_ftp::FtpEntry {
-                name: "file.txt".into(),
-                is_dir: false,
-                is_symlink: false,
-                linkto: None,
-                size: Some(123),
-                date: None,
-                perms: None,
-                owner: None,
-                group: None,
-            },
-            ut_ftp::FtpEntry {
-                name: "sub dir".into(),
-                is_dir: true,
-                is_symlink: false,
-                linkto: None,
-                size: None,
-                date: None,
-                perms: None,
-                owner: None,
-                group: None,
-            },
-            ut_ftp::FtpEntry {
-                name: "link<b>".into(),
-                is_dir: false,
-                is_symlink: true,
-                linkto: Some("real/file.txt".into()),
-                size: None,
-                date: None,
-                perms: None,
-                owner: None,
-                group: None,
-            },
-        ];
-        let dir = std::env::temp_dir().join(format!(
-            "utwget_ftp_index_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .subsec_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let out = dir.join("index.html");
-        write_ftp_index(&out, &url, &entries).expect("index write");
-        let html = std::fs::read_to_string(&out).unwrap();
-
-        assert!(
-            html.contains("Index of /pub on ftp.example.com:2121"),
-            "title: {}",
-            &html[..html.len().min(600)]
-        );
-        // 文件条目：href 指向编码后的 FTP URL + 大小（GNU </a> 后
-        // 双空格："</a> " + " (N bytes)"）。
-        assert!(
-            html.contains(
-                "href=\"ftp://ftp.example.com:2121/pub/file.txt\">file.txt</a>  (123 bytes)"
-            ),
-            "file entry: {}",
-            html
-        );
-        // 目录条目：href 与显示名均带尾斜杠；空格经 URL 转义。
-        assert!(
-            html.contains("href=\"ftp://ftp.example.com:2121/pub/sub%20dir/\">sub dir</a> /"),
-            "dir entry: {}",
-            html
-        );
-        // 符号链接条目：-> 目标；名称 HTML 转义（<b> 不出现在链接文本中）。
-        assert!(
-            html.contains("href=\"ftp://ftp.example.com:2121/pub/link&lt;b&gt;\">link&lt;b&gt;</a> -> real/file.txt"),
-            "link entry: {}",
-            html
-        );
-        // "."/".." 不出现在索引中。
-        assert!(!html.contains(">../<") && !html.contains(">./<"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn child_authority_anonymous_has_no_userinfo() {
-        let url = ParsedUrl::parse("ftp://ftp.example.com/pub/").unwrap();
-        assert_eq!(ftp_child_authority(&url), "ftp://ftp.example.com:21");
-    }
 }
