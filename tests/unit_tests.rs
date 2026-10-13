@@ -18,6 +18,8 @@ mod core_hsts;
 mod core_netrc;
 #[path = "unit_tests/core_robots.rs"]
 mod core_robots;
+#[path = "unit_tests/core_semantics.rs"]
+mod core_semantics;
 #[path = "unit_tests/core_url.rs"]
 mod core_url;
 #[path = "unit_tests/core_utils.rs"]
@@ -81,6 +83,8 @@ mod recursive_parallel;
 mod retriever_response;
 #[path = "unit_tests/retriever_types.rs"]
 mod retriever_types;
+#[path = "unit_tests/recursive_queue.rs"]
+mod recursive_queue;
 #[path = "unit_tests/retriever_url_queue.rs"]
 mod retriever_url_queue;
 #[path = "unit_tests/set_cookie_redact.rs"]
