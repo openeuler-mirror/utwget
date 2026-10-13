@@ -334,9 +334,9 @@ pub fn apply_cli_positional(
     let long_opts_with_value: Vec<String> = crate::args::long_options_with_value();
 
     // 快速路径：无 -e/--execute 命令 → 复用全量解析（零重 parse）。
-    let has_execute = argv.iter().any(|a| {
-        a == "-e" || a == "--execute" || a.starts_with("--execute=")
-    });
+    let has_execute = argv
+        .iter()
+        .any(|a| a == "-e" || a == "--execute" || a.starts_with("--execute="));
     if !has_execute {
         crate::app::apply_args(config, parsed_full)?;
         return Ok(());
