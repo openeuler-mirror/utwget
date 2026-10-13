@@ -321,9 +321,26 @@ impl log::Log for WarcTeeLogger {
 ///
 /// 段内选项解析失败或 -e 命令非法时返回 `Err`（exit 2，与
 /// apply_execute_commands 的语义一致）。
-pub fn apply_cli_positional(config: &mut ut_core::Config, argv: &[String]) -> Result<(), String> {
+pub fn apply_cli_positional(
+    config: &mut ut_core::Config,
+    argv: &[String],
+    // 审查 4.1d：cli_main 已解析的全量 Args——无 -e 命令时直接复用
+    // （常见场景此前全量 argv 解析两次：cli_main 一次 + 本函数分段
+    // 一次，两个 Args 实例靠人为保持一致）；有 -e 时才分段重 parse
+    //（位置序语义所必需）。
+    parsed_full: &Args,
+) -> Result<(), String> {
     let short_opts_with_value = crate::args::short_options_with_value();
     let long_opts_with_value: Vec<String> = crate::args::long_options_with_value();
+
+    // 快速路径：无 -e/--execute 命令 → 复用全量解析（零重 parse）。
+    let has_execute = argv.iter().any(|a| {
+        a == "-e" || a == "--execute" || a.starts_with("--execute=")
+    });
+    if !has_execute {
+        crate::app::apply_args(config, parsed_full)?;
+        return Ok(());
+    }
 
     // 切段：segments[i] = (该段边界前的选项 tokens, 该边界的 -e 命令)。
     // 每个 -e 命令关闭当前段（"先前选项 → -e → 后续选项"的位置序）；
@@ -584,7 +601,7 @@ pub fn cli_main() -> ExitCode {
     // 审查 §4.3-M11：-e/--execute 按命令行位置即时生效（GNU getopt
     // 循环内 case 'e' 即时应用）——分段应用覆盖先前选项 → -e →
     // 后续选项的位置序。
-    if let Err(e) = apply_cli_positional(&mut config, &rearranged) {
+    if let Err(e) = apply_cli_positional(&mut config, &rearranged, &args) {
         safe_eprintln!("utwget: {}", e);
         return ExitCode::from(2); // PARSE_ERROR
     }
