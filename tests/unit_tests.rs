@@ -25,6 +25,10 @@ mod internal_http_response;
 mod internal_http_chunked;
 #[path = "unit_tests/internal/http_auth_mod.rs"]
 mod internal_http_auth_mod;
+#[path = "unit_tests/internal/net_tls_impl.rs"]
+mod internal_net_tls_impl;
+#[path = "unit_tests/internal/net_tls_policies.rs"]
+mod internal_net_tls_policies;
 #[path = "unit_tests/cli_wgetrc.rs"]
 mod cli_wgetrc;
 #[path = "unit_tests/connection_pool.rs"]

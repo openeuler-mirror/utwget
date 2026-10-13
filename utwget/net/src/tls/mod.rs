@@ -32,6 +32,9 @@ use ut_core::{CheckCertMode, SecureProtocol};
 mod policies;
 pub mod rustls_impl;
 
+#[doc(hidden)]
+pub use policies::parse_cipher_list;
+
 /// Trait for TLS connector implementations.
 ///
 /// Implementations of this trait can establish TLS connections over
