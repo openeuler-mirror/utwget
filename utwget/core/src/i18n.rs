@@ -205,4 +205,3 @@ pub fn is_locale_supported(locale: &str) -> bool {
 pub fn get_supported_locales() -> &'static [&'static str] {
     SUPPORTED_LOCALES
 }
-

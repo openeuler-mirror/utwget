@@ -413,8 +413,7 @@ fn xxe_internal_entity_not_expanded() {
     <url>http://m/f</url>
   </file>
 </metalink>"#;
-    let files = MetalinkParser::parse(Cursor::new(xml))
-        .expect("DOCTYPE must not break parsing");
+    let files = MetalinkParser::parse(Cursor::new(xml)).expect("DOCTYPE must not break parsing");
     assert_eq!(files.len(), 1);
     assert_ne!(
         files[0].name, "pwned-content.zip",
@@ -435,8 +434,7 @@ fn xxe_external_entity_not_fetched() {
     <url>http://m/f</url>
   </file>
 </metalink>"#;
-    let files = MetalinkParser::parse(Cursor::new(xml))
-        .expect("DOCTYPE must not break parsing");
+    let files = MetalinkParser::parse(Cursor::new(xml)).expect("DOCTYPE must not break parsing");
     assert_eq!(files.len(), 1);
     // size 不含 /etc/passwd 的内容（未展开）；数字解析失败 → None。
     assert_eq!(files[0].size, None, "external ENTITY must NOT be fetched");

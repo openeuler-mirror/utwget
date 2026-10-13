@@ -1,7 +1,7 @@
 //! http chunked 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
 
-use std::io::Cursor;
 use std::io;
+use std::io::Cursor;
 use ut_http::chunked::ChunkedReader;
 
 #[cfg(test)]
@@ -40,8 +40,8 @@ mod chunked_tests {
 mod chunked_edge_tests {
     // Edge-case coverage for the protocol-critical chunked decoder
     // (arch 4.4: previously only happy-path + oversized-line were tested).
-use ut_http::chunked::ChunkedReader;
     use std::io::Cursor;
+    use ut_http::chunked::ChunkedReader;
 
     #[test]
     fn chunk_extensions_are_ignored() {
