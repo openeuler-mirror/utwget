@@ -10,7 +10,6 @@ use ut_core::Config;
 use utwget_cli::app::App;
 use utwget_cli::exit_status::ExitStatus;
 
-
 use super::http_server::Route;
 
 #[test]

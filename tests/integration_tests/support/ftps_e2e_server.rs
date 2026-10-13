@@ -1,3 +1,7 @@
+//! FTPS 服务器 fixture（审查 5-6：两个测试目标共享——compatibility 目标
+//! 只用 TLS 片段，FTPS 专属函数在该目标为死代码，整文件 allow）。
+#![allow(dead_code)]
+
 //! In-process FTPS server fixture (from ftps_e2e.rs) for proxy e2e tests.
 //!
 //! Implements explicit-mode FTPS (AUTH TLS) with the command subset the

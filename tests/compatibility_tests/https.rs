@@ -3,15 +3,13 @@
 use super::common::{CommandComparison, TestContext};
 // 审查 5-2：HTTPS 兼容性测试本地化——进程内 rustls 服务器（自签名
 // 链），两个二进制均带 --no-check-certificate（hermetic，CI 可执行）。
-#[path = "../support/https_server.rs"]
-mod https_server;
 
 /// 启动 HTTPS mock 并返回 URL（两个二进制共用）。
 fn start_https(path: &str) -> String {
     // 路由 path 需 'static——leak（测试用一次性路径，量小）。
     let path: &'static str = Box::leak(path.to_string().into_boxed_str());
     let server =
-        https_server::HttpsMockServer::start(vec![(path, 200, b"tls content" as &[u8])], 0);
+        super::https_server::HttpsMockServer::start(vec![(path, 200, b"tls content" as &[u8])], 0);
     server.url(path)
 }
 

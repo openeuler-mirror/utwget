@@ -5,7 +5,6 @@
 //! （tests/support/https_server.rs，自签名 CA + SAN 127.0.0.1）覆盖
 //! 三条路径：CA 命中成功、无 CA fail-closed、--no-check-certificate。
 
-
 use std::sync::Arc;
 
 use ut_core::types::CheckCertMode;
@@ -13,8 +12,8 @@ use ut_core::Config;
 use ut_retriever::Retriever;
 
 fn retriever_with_ca(ca: Option<std::path::PathBuf>) -> Retriever {
+    #[allow(clippy::field_reassign_with_default)]
     let mut config = Config::default();
-    config.quiet = true;
     config.tls.check_certificate = CheckCertMode::On;
     config.tls.ca_cert = ca;
     // 输出目录隔离：不污染 CWD（此前 hello.txt 落进仓库根）。
@@ -75,8 +74,11 @@ fn https_handshake_no_check_certificate_succeeds() {
         1,
     );
 
-    let mut config = Config::default();
-    config.quiet = true;
+    // struct-update 初始化（field_reassign_with_default）。
+    let mut config = Config {
+        quiet: true,
+        ..Default::default()
+    };
     config.tls.check_certificate = CheckCertMode::Off;
     config.dir_prefix =
         Some(std::env::temp_dir().join(format!("utwget_https_dl_{}", std::process::id())));

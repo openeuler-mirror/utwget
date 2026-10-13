@@ -167,9 +167,17 @@ fn dot_output_matches_wget_format() {
         dot.update(1024 * 50, Duration::from_secs(1));
     });
 
-    assert!(captured.contains("\n     0K"), "row header \"%6sK\" contract, got: {:?}", captured);
+    assert!(
+        captured.contains("\n     0K"),
+        "row header \"%6sK\" contract, got: {:?}",
+        captured
+    );
     assert!(captured.contains('.'), "dot output");
-    assert!(captured.contains('%'), "row-stats percentage after a full line, got: {:?}", captured);
+    assert!(
+        captured.contains('%'),
+        "row-stats percentage after a full line, got: {:?}",
+        captured
+    );
 }
 
 /// 捕获 stderr 输出（dup2 → 管道）。并发测试的其他 stderr 输出会

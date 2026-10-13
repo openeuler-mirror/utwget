@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use ut_core::Config;
 
-
 use super::http_server::Route;
 
 #[test]

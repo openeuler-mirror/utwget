@@ -5,7 +5,6 @@
 //! 本测试：128MB body（2000 个 64KB 分块）经真实 HTTP 管线落盘 +
 //! WARC 记录校验（digest 覆盖完整 payload）。
 
-
 use std::sync::Arc;
 
 use ut_core::Config;
@@ -30,15 +29,21 @@ fn chunk_body() -> Vec<u8> {
 fn large_file_http_download_streams_intact() {
     use sha2::Digest as _;
     let body = chunk_body();
-    let expected_sha = sha2::Sha256::digest(&body).iter().fold(String::new(), |mut out, b| {
-        use std::fmt::Write as _;
-        let _ = write!(out, "{:02x}", b);
-        out
-    });
+    let expected_sha = sha2::Sha256::digest(&body)
+        .iter()
+        .fold(String::new(), |mut out, b| {
+            use std::fmt::Write as _;
+            let _ = write!(out, "{:02x}", b);
+            out
+        });
 
     // Route::ok 克隆 body 进服务器线程（一次性 128MB，无 OOM 面）。
     let server = super::http_server::MockServer::start(
-        vec![super::http_server::Route::ok("/big.bin", "application/octet-stream", &body)],
+        vec![super::http_server::Route::ok(
+            "/big.bin",
+            "application/octet-stream",
+            &body,
+        )],
         1,
     );
 
@@ -78,7 +83,11 @@ fn large_file_http_download_streams_intact() {
 fn large_file_warc_streaming_digest_covers_full_payload() {
     let body = chunk_body();
     let server = super::http_server::MockServer::start(
-        vec![super::http_server::Route::ok("/big.bin", "application/octet-stream", &body)],
+        vec![super::http_server::Route::ok(
+            "/big.bin",
+            "application/octet-stream",
+            &body,
+        )],
         1,
     );
 

@@ -6,10 +6,16 @@
 
 #[path = "compatibility_tests/common.rs"]
 mod common;
+#[path = "integration_tests/support/ftps_e2e_server.rs"]
+pub(crate) mod ftps_e2e_server;
 #[path = "compatibility_tests/http.rs"]
 mod http;
+#[path = "support/http_server.rs"]
+pub(crate) mod http_server;
 #[path = "compatibility_tests/https.rs"]
 mod https;
+#[path = "support/https_server.rs"]
+pub(crate) mod https_server;
 #[path = "compatibility_tests/options.rs"]
 mod options;
 #[path = "compatibility_tests/output.rs"]

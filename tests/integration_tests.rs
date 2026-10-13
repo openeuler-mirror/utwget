@@ -1,3 +1,5 @@
+#[path = "integration_tests/support/ftps_e2e_server.rs"]
+pub(crate) mod ftps_e2e_server;
 #[path = "support/http_server.rs"]
 pub(crate) mod http_server;
 #[path = "support/https_server.rs"]

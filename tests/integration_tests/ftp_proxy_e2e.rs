@@ -5,10 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-#[path = "support/ftps_e2e_server.rs"]
-pub mod ftps_e2e_server;
-
-use ftps_e2e_server::spawn_ftps_server;
+use super::ftps_e2e_server::spawn_ftps_server;
 
 #[test]
 #[ignore = "FTPS data-phase over CONNECT proxy: PASV/RETR commands hang. \

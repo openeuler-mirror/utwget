@@ -5,13 +5,11 @@
 use super::common::{CommandComparison, TestContext};
 // 审查 5-2：兼容性测试本地化——example.com 替换为进程内 mock
 // 服务器（hermetic，CI 可执行）。
-#[path = "../support/http_server.rs"]
-mod http_server;
 
 /// 启动本文件共用的 mock 服务器，返回 /file.txt 的 URL。
 fn local_url() -> String {
-    let server = http_server::MockServer::start(
-        vec![http_server::Route::ok(
+    let server = super::http_server::MockServer::start(
+        vec![super::http_server::Route::ok(
             "/file.txt",
             "text/plain",
             b"local file content",

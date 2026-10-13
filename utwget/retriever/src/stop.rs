@@ -40,19 +40,30 @@ pub fn interruptible_sleep(total: Duration) -> bool {
     true
 }
 
+/// 审查 5-3 补：测试锁——进程级旗标的测试互斥（stop/throttle 的
+/// 测试并行运行时互扰）。
+#[cfg(test)]
+pub(crate) fn test_flag_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{interruptible_sleep, request_stop};
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
 
-    /// 并行测试共享进程级旗标——合并为单测试顺序执行两阶段。
+    /// 并行测试共享进程级旗标——持锁 + 同步置位/复位（此前异步
+    /// 线程在 100ms 后置位，窗口泄漏到并行运行的 throttle 测试——
+    /// interruptible_sleep 被打断、聚合断言失败）。
     fn reset_stop() {
         super::STOP_REQUESTED.store(false, Ordering::SeqCst);
     }
 
     #[test]
     fn sleep_completes_then_interrupted() {
+        let _guard = super::test_flag_lock();
         // 阶段一：无停机请求 → 睡满全程。
         reset_stop();
         let t0 = Instant::now();
@@ -60,19 +71,16 @@ mod tests {
         assert!(!interrupted, "no stop request → sleep runs full");
         assert!(t0.elapsed() >= Duration::from_millis(140));
 
-        // 阶段二：100ms 后请求停机（100ms sleep 块的第一次轮询即命中）
-        // → 3600s 等待即时中断（Ctrl-C 即时响应）。
+        // 阶段二：置位（模拟 Ctrl-C）→ 3600s 等待在第一个 100ms 块
+        // 轮询即中断（即时响应契约）。
         reset_stop();
+        request_stop();
         let t0 = Instant::now();
-        std::thread::spawn(|| {
-            std::thread::sleep(Duration::from_millis(100));
-            request_stop();
-        });
         let interrupted = interruptible_sleep(Duration::from_secs(3600));
         assert!(interrupted, "stop request must interrupt the sleep");
         assert!(
-            t0.elapsed() < Duration::from_millis(1500),
-            "Ctrl-C must respond promptly, got {:?}",
+            t0.elapsed() < Duration::from_millis(100),
+            "Ctrl-C must respond promptly (first block poll), got {:?}",
             t0.elapsed()
         );
         reset_stop();
