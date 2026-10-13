@@ -21,10 +21,22 @@ use crate::types::{
 };
 use crate::utils::resolve_proxy;
 use crate::FinishStatus;
+
+/// 审查 4.2b 的处置枚举：见 [`Self::validate_range_response`]。
+#[allow(dead_code)]
+enum RangeDisposition {
+    /// 继续正文流式（pos = 校准后的续传位置）。
+    Proceed(u64),
+    /// 本地文件已完整（416 / 200 完整）。
+    Complete(RetrieveOutcome),
+    /// Content-Range 失配（本地文件不动）。
+    Mismatch(RetrieveError),
+}
+
 use log::{debug, info, warn};
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Instant;
 use ut_core::url::ParsedUrl;
@@ -230,85 +242,9 @@ impl Retriever {
             return Ok(RetrieveOutcome::NotModified);
         }
 
-        // Spider mode: check the remote file, AND fetch the document body
-        // into memory (never to disk) so the recursive layer can parse
-        // links and check children — wget --spider retrieves each page
-        // into memory, follows links, and discards content. The previous
-        // header-only early return made recursive spider traversal
-        // impossible (children were never discovered).
-        if self.config.recursive.spider && !response.is_redirect() {
-            if !(response.status_code >= 200 && response.status_code < 300) {
-                return Err(RetrieveError::Response(WgetError::Http {
-                    status: response.status_code,
-                    message: response.reason.clone(),
-                }));
-            }
-            // wget-compatible spider output via i18n (GNU wget http.c:
-            // "Remote file exists.").
-            eprintln!("{}", ut_core::i18n::translate("utwget.spider_exists"));
-
-            // 审查 §4.1（P0）：RFC 9110 服务器对 HEAD 不返回 body——
-            // 此前直接从 HEAD 响应读 body，符合 RFC 的服务器上恒为空
-            // → 递归 spider 提取 0 链接、止步于种子 URL。GNU wget 的
-            // 递归 spider 在文档可能含链接（TEXTHTML/TEXTCSS）时落到
-            // 完整 GET 检索（http.c:4665-4680 "Remote file exists and
-            // could contain links to other resources -- retrieving"）。
-            let ct = response.headers.content_type().map(|s| s.to_string());
-            let doc_may_contain_links =
-                content_type_is_html(ct.as_deref()) || content_type_is_css(ct.as_deref());
-            if doc_may_contain_links {
-                // 按 keep-alive 纪律排空 HEAD 响应（RFC 下 header-only），
-                // 连接归还池后由后续 GET 复用。
-                self.discard_pending_body(&response, 64 * 1024);
-                // 二段式：对 HTML/CSS 资源再发 GET 取回 body。
-                let mut get_opts = opts.clone();
-                get_opts.method = ut_core::types::HttpMethod::Get;
-                get_opts.range_start = None;
-                let (cookie_str, creds, get_req) = self.prepare_request(url, &get_opts);
-                debug!("spider: document may contain links, re-retrieving with GET");
-                let get_response = self.send_request(url, &get_req)?;
-                self.log_response_phase(&get_response);
-                // GET 响应同样经鉴权重试（401 challenge → NTLM/Digest/Basic）。
-                let get_response = self.handle_auth_retry(
-                    url,
-                    &mut get_opts,
-                    state,
-                    get_response,
-                    cookie_str.as_deref(),
-                    creds.as_ref(),
-                )?;
-                self.update_session_state(url, &get_response);
-                if !(get_response.status_code >= 200 && get_response.status_code < 300) {
-                    return Err(RetrieveError::Response(WgetError::Http {
-                        status: get_response.status_code,
-                        message: get_response.reason.clone(),
-                    }));
-                }
-                let body_mem = self.read_spider_body(&get_response)?;
-                return Ok(RetrieveOutcome::Success(BodyResult {
-                    bytes_read: body_mem.len() as u64,
-                    link_headers: Vec::new(),
-                    digest_headers: Vec::new(),
-                    elapsed: start.elapsed(),
-                    local_file: None,
-                    content_type: get_response.headers.content_type().map(|s| s.to_string()),
-                    body_mem: Some(body_mem),
-                }));
-            }
-
-            // 非 HTML/CSS（或非 RFC 服务器的 HEAD 回 body）：从当前
-            // 响应读 body（GNU 对不含链接的资源直接 RETROK）。
-            let body_mem = self.read_spider_body(&response)?;
-
-            return Ok(RetrieveOutcome::Success(BodyResult {
-                bytes_read: body_mem.len() as u64,
-                link_headers: Vec::new(),
-                digest_headers: Vec::new(),
-                elapsed: start.elapsed(),
-                local_file: None,
-                content_type: ct,
-                body_mem: Some(body_mem),
-            }));
+        // 审查 4.2b：spider 二段式拆为阶段函数（可独立测试）。
+        if let Some(outcome) = self.handle_spider_phase(url, opts, state, &response, start) {
+            return outcome;
         }
 
         // Authentication retry loop (up to 3 rounds for NTLM's extra
@@ -370,153 +306,39 @@ impl Retriever {
             }
         }
 
-        // For 4xx errors (except 416 Range Not Satisfiable), never save the body
-        // to match wget behavior: error responses are not written to disk.
-        // --content-on-error overrides this and keeps the error body.
-        if response.is_client_error() && response.status_code != 416 && !opts.content_on_error {
-            self.progress.finish(FinishStatus::Error(format!(
-                "错误 {}：{}。",
-                response.status_code, response.reason
-            )));
-            return Err(RetrieveError::Response(WgetError::Http {
-                status: response.status_code,
-                message: response.reason.clone(),
-            }));
-        }
-
-        if response.is_server_error() && !opts.content_on_error {
-            return Err(RetrieveError::Response(WgetError::Http {
-                status: response.status_code,
-                message: response.reason.clone(),
-            }));
-        }
+        // 审查 4.2b：错误响应检查拆为阶段函数。
+        self.check_error_response(&response, opts)?;
 
         // 架构 #4（功能实测）：长度/保存行移到错误与重定向分流**之后**——
         // 404 等错误响应不会先打印"长度/正在保存至"再报错（输出流
         // 自相矛盾）；wget 仅在真正要保存时打印（http.c）。
         self.log_transfer_plan(&response, output_path, state.resume_position);
 
-        // Content-Disposition 文件名、目录创建（--no/--force-directories）
-        // 与 --unlink：见 resolve_output_location（架构 M3）。
-        let url_derived_path = output_path.to_path_buf();
-        let output_path = self.resolve_output_location(&response, output_path)?;
-
-        // Handle --start-pos: use configured start position or computed resume position
-        let mut effective_resume_pos = self.config.start_position.unwrap_or(state.resume_position);
-
-        // 审查 P0-3：--content-disposition 改名发生在 resume 位置计算
-        // （retrieve_inner 的 compute_resume_position / 重试续传均按
-        // URL 派生的旧路径大小）**之后**——Range 头按旧文件偏移发出、
-        // 落盘却是 CD 新文件，按旧偏移 append 会损坏新文件内容。GNU
-        // 在发送 Range GET 前即确定文件名（CD + -c 走 preliminary
-        // HEAD，http.c:4304-4308），restval 按最终文件计算
-        // （http.c:4383-4400）。此处对齐"最终文件"语义：改名后按新
-        // 路径重算续传位置，并把链级输出路径同步为新文件（GNU
-        // hstat.local_file 跨重试循环复用；重试续传 retry.rs 按
-        // chain_output_path 大小计算，随之对齐）。已发出的旧 Range 与
-        // 重算偏移失配时，由下方 206 Content-Range 校验兜底——
-        // RangeMismatch 退出且本地文件不动，绝不 append。
-        if output_path != url_derived_path
-            && effective_resume_pos > 0
-            && self.config.start_position.is_none()
-        {
-            effective_resume_pos = if self.config.continue_download {
-                self.compute_resume_position(&output_path)?
-            } else {
-                0
-            };
-            self.chain_output_path = Some(output_path.to_path_buf());
-        }
+        // 审查 4.2b + P0-3：输出路径与续传位置解析拆为阶段函数
+        // （CD 改名 + start-pos + 按最终文件重算）。
+        let (output_path, effective_resume_pos) =
+            self.resolve_output_and_resume(&response, output_path, state)?;
         state.resume_position = effective_resume_pos;
-
-        // Validate the resume offset against the actual response.
-        //
-        // - 416 Range Not Satisfiable: the local file already covers the
-        //   requested range (wget treats this as "file already fully
-        //   retrieved; nothing to do"). Never write the 416 body to the file.
-        if response.status_code == 416 {
-            // 416: the local file already covers the requested range —
-            // drain the (small) body and keep the connection alive.
-            self.discard_pending_body(&response, 64 * 1024);
-            self.progress.finish(FinishStatus::NotModified(None));
-            let result = BodyResult {
-                bytes_read: 0,
-                link_headers: Vec::new(),
-                digest_headers: Vec::new(),
-                elapsed: start.elapsed(),
-                local_file: (!self.config.delete_after).then(|| output_path.to_path_buf()),
-                content_type: response.headers.content_type().map(|s| s.to_string()),
-                body_mem: None,
-            };
-            return Ok(RetrieveOutcome::Success(result));
-        }
-        // - 200 (server ignored our Range): the response is the full entity.
-        //   If the local file already has that many bytes it is complete;
-        //   otherwise restart from scratch instead of appending the full
-        //   body to the partial file (which would corrupt it).
-        //   架构 H-12：完整性判定用 wget 的 `restval >= contlen` 语义
-        //   （http.c:4030——本地文件不小于远端即视为已完整）；此前用
-        //   严格相等，本地文件比远端大时（远端文件被截断/替换为更小
-        //   版本）会重启下载而非判定完整。
-        else if effective_resume_pos > 0 && response.status_code == 200 {
-            let remote_len = response.content_length();
-            let complete = remote_len
-                .map(|len| effective_resume_pos >= len)
-                .unwrap_or(false);
-            if !complete {
-                warn!(
-                    "server ignored Range request, restarting download of {} from scratch",
-                    output_path.display()
-                );
-                effective_resume_pos = 0;
-                state.resume_position = 0;
-            } else {
-                self.progress.finish(FinishStatus::AlreadyExists);
-                let result = BodyResult {
-                    bytes_read: 0,
-                    link_headers: Vec::new(),
-                    digest_headers: Vec::new(),
-                    elapsed: start.elapsed(),
-                    local_file: if self.config.delete_after {
-                        None
-                    } else {
-                        Some(output_path.to_path_buf())
-                    },
-                    content_type: resp_meta.content_type.clone(),
-                    body_mem: None,
-                };
-                return Ok(RetrieveOutcome::Success(result));
-            }
-        }
-        // - 206 (Partial Content): verify the server honored our exact offset.
-        //   If Content-Range does not start where we asked, bail out: the
-        //   response body is only the tail fragment the server chose to send,
-        //   and falling through to the truncated open below would destroy the
-        //   existing file and replace it with that fragment (P0-5). GNU wget
-        //   quits with RANGEERR and leaves the local file untouched
-        //   (http.c:4056-4063).
-        //   审查 P0-3：校验不再以 effective_resume_pos > 0 为前提——
-        //   CD 改名后重算的续传位置可为 0（新文件不存在），此时收到的
-        //   旧 Range 部分体若被整体写入新文件则内容残缺；任何
-        //   server_start 与落盘偏移的失配一律 RangeMismatch。
-        else if response.status_code == 206 {
-            let server_start = response.content_range_start();
-            if server_start != Some(effective_resume_pos) {
-                warn!(
-                    "server returned Content-Range {:?}, requested resume from {}; \
-                     the Range request was misunderstood by the server, quitting \
-                     (local file left untouched)",
-                    server_start, effective_resume_pos
-                );
-                return Err(RetrieveError::Response(WgetError::RangeMismatch));
-            }
-        }
-
+        // 审查 4.2b：续传偏移校验（416/200-忽略-Range/206）拆为阶段
+        // 函数，返回处置（继续/已完整/失配）。
+        let disposition = self.validate_range_response(
+            &response,
+            state,
+            &output_path,
+            start,
+            &resp_meta,
+            effective_resume_pos,
+        )?;
+        let effective_resume_pos = match disposition {
+            RangeDisposition::Proceed(pos) => pos,
+            RangeDisposition::Complete(outcome) => return Ok(outcome),
+            RangeDisposition::Mismatch(err) => return Err(err),
+        };
         let resume_for_open = effective_resume_pos;
 
         // GNU wget treats -O - as "write to stdout". When output_document
         // is "-", we write the body to stdout instead of opening a file.
-        let write_to_stdout = output_path == std::path::Path::new("-");
+        let write_to_stdout = output_path.as_path() == std::path::Path::new("-");
 
         let mut file: Box<dyn io::Write> = if write_to_stdout {
             Box::new(io::BufWriter::with_capacity(IO_BUFFER_SIZE, io::stdout()))
@@ -748,6 +570,291 @@ impl Retriever {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// 审查 4.2b：续传偏移与实际响应的校验（416/200-忽略-Range/206）
+    /// ——原 ~500 行 `retrieve_http` 的阶段函数拆分（可独立测试）。
+    ///
+    /// 返回处置：
+    /// - `Proceed(pos)`：继续正文流式（pos 为校准后的续传位置，200
+    ///   忽略 Range 重启时为 0；`state.resume_position` 同步）；
+    /// - `Complete(outcome)`：本地文件已完整（416 / 200 完整）；
+    /// - `Mismatch(err)`：Content-Range 失配（本地文件不动）。
+    fn validate_range_response(
+        &mut self,
+        response: &HttpResponse,
+        state: &mut ProtocolState,
+        output_path: &Path,
+        start: Instant,
+        resp_meta: &ResponseMeta,
+        mut effective_resume_pos: u64,
+    ) -> Result<RangeDisposition, RetrieveError> {
+        // Validate the resume offset against the actual response.
+        //
+        // - 416 Range Not Satisfiable: the local file already covers the
+        //   requested range (wget treats this as "file already fully
+        //   retrieved; nothing to do"). Never write the 416 body to the file.
+        if response.status_code == 416 {
+            // 416: the local file already covers the requested range —
+            // drain the (small) body and keep the connection alive.
+            self.discard_pending_body(response, 64 * 1024);
+            self.progress.finish(FinishStatus::NotModified(None));
+            let result = BodyResult {
+                bytes_read: 0,
+                link_headers: Vec::new(),
+                digest_headers: Vec::new(),
+                elapsed: start.elapsed(),
+                local_file: (!self.config.delete_after).then(|| output_path.to_path_buf()),
+                content_type: response.headers.content_type().map(|s| s.to_string()),
+                body_mem: None,
+            };
+            return Ok(RangeDisposition::Complete(RetrieveOutcome::Success(result)));
+        }
+        // - 200 (server ignored our Range): the response is the full entity.
+        //   If the local file already has that many bytes it is complete;
+        //   otherwise restart from scratch instead of appending the full
+        //   body to the partial file (which would corrupt it).
+        //   架构 H-12：完整性判定用 wget 的 `restval >= contlen` 语义
+        //   （http.c:4030——本地文件不小于远端即视为已完整）；此前用
+        //   严格相等，本地文件比远端大时（远端文件被截断/替换为更小
+        //   版本）会重启下载而非判定完整。
+        else if effective_resume_pos > 0 && response.status_code == 200 {
+            let remote_len = response.content_length();
+            let complete = remote_len
+                .map(|len| effective_resume_pos >= len)
+                .unwrap_or(false);
+            if !complete {
+                warn!(
+                    "server ignored Range request, restarting download of {} from scratch",
+                    output_path.display()
+                );
+                effective_resume_pos = 0;
+                state.resume_position = 0;
+            } else {
+                self.progress.finish(FinishStatus::AlreadyExists);
+                let result = BodyResult {
+                    bytes_read: 0,
+                    link_headers: Vec::new(),
+                    digest_headers: Vec::new(),
+                    elapsed: start.elapsed(),
+                    local_file: if self.config.delete_after {
+                        None
+                    } else {
+                        Some(output_path.to_path_buf())
+                    },
+                    content_type: resp_meta.content_type.clone(),
+                    body_mem: None,
+                };
+                return Ok(RangeDisposition::Complete(RetrieveOutcome::Success(result)));
+            }
+        }
+        // - 206 (Partial Content): verify the server honored our exact offset.
+        //   If Content-Range does not start where we asked, bail out: the
+        //   response body is only the tail fragment the server chose to send,
+        //   and falling through to the truncated open below would destroy the
+        //   existing file and replace it with that fragment (P0-5). GNU wget
+        //   quits with RANGEERR and leaves the local file untouched
+        //   (http.c:4056-4063).
+        //   审查 P0-3：校验不再以 effective_resume_pos > 0 为前提——
+        //   CD 改名后重算的续传位置可为 0（新文件不存在），此时收到的
+        //   旧 Range 部分体若被整体写入新文件则内容残缺；任何
+        //   server_start 与落盘偏移的失配一律 RangeMismatch。
+        else if response.status_code == 206 {
+            let server_start = response.content_range_start();
+            if server_start != Some(effective_resume_pos) {
+                warn!(
+                    "server returned Content-Range {:?}, requested resume from {}; \
+                     the Range request was misunderstood by the server, quitting \
+                     (local file left untouched)",
+                    server_start, effective_resume_pos
+                );
+                return Ok(RangeDisposition::Mismatch(RetrieveError::Response(
+                    WgetError::RangeMismatch,
+                )));
+            }
+        }
+
+        Ok(RangeDisposition::Proceed(effective_resume_pos))
+    }
+
+    /// 审查 4.2b：4xx/5xx 错误响应检查（错误 body 不落盘，GNU 语义；
+    /// --content-on-error 保留错误 body）——命中返回 Err。
+    fn check_error_response(
+        &mut self,
+        response: &HttpResponse,
+        opts: &RequestOptions,
+    ) -> Result<(), RetrieveError> {
+        // For 4xx errors (except 416 Range Not Satisfiable), never save the body
+        // to match wget behavior: error responses are not written to disk.
+        // --content-on-error overrides this and keeps the error body.
+        if response.is_client_error() && response.status_code != 416 && !opts.content_on_error {
+            self.progress.finish(FinishStatus::Error(format!(
+                "错误 {}：{}。",
+                response.status_code, response.reason
+            )));
+            return Err(RetrieveError::Response(WgetError::Http {
+                status: response.status_code,
+                message: response.reason.clone(),
+            }));
+        }
+
+        if response.is_server_error() && !opts.content_on_error {
+            return Err(RetrieveError::Response(WgetError::Http {
+                status: response.status_code,
+                message: response.reason.clone(),
+            }));
+        }
+        Ok(())
+    }
+
+    /// 审查 4.2b + P0-3：输出路径与续传位置解析——Content-Disposition
+    /// 文件名、目录创建、--unlink、--start-pos 与 CD 改名后按最终文件
+    /// 重算（原 ~500 行 `retrieve_http` 的阶段函数拆分）。
+    fn resolve_output_and_resume(
+        &mut self,
+        response: &HttpResponse,
+        output_path: &Path,
+        state: &mut ProtocolState,
+    ) -> Result<(PathBuf, u64), RetrieveError> {
+        // Content-Disposition 文件名、目录创建（--no/--force-directories）
+        // 与 --unlink：见 resolve_output_location（架构 M3）。
+        let url_derived_path = output_path.to_path_buf();
+        let output_path = self.resolve_output_location(response, output_path)?;
+
+        // Handle --start-pos: use configured start position or computed resume position
+        let mut effective_resume_pos = self.config.start_position.unwrap_or(state.resume_position);
+
+        // 审查 P0-3：--content-disposition 改名发生在 resume 位置计算
+        // （retrieve_inner 的 compute_resume_position / 重试续传均按
+        // URL 派生的旧路径大小）**之后**——Range 头按旧文件偏移发出、
+        // 落盘却是 CD 新文件，按旧偏移 append 会损坏新文件内容。GNU
+        // 在发送 Range GET 前即确定文件名（CD + -c 走 preliminary
+        // HEAD，http.c:4304-4308），restval 按最终文件计算
+        // （http.c:4383-4400）。此处对齐"最终文件"语义：改名后按新
+        // 路径重算续传位置，并把链级输出路径同步为新文件（GNU
+        // hstat.local_file 跨重试循环复用；重试续传 retry.rs 按
+        // chain_output_path 大小计算，随之对齐）。已发出的旧 Range 与
+        // 重算偏移失配时，由下方 206 Content-Range 校验兜底——
+        // RangeMismatch 退出且本地文件不动，绝不 append。
+        if output_path != url_derived_path
+            && effective_resume_pos > 0
+            && self.config.start_position.is_none()
+        {
+            effective_resume_pos = if self.config.continue_download {
+                self.compute_resume_position(&output_path)?
+            } else {
+                0
+            };
+            self.chain_output_path = Some(output_path.to_path_buf());
+        }
+
+        Ok((output_path, effective_resume_pos))
+    }
+
+    /// 审查 4.2b：spider 二段式（HEAD 探测 + HTML/CSS 文档再 GET）——
+    /// 原 ~500 行 `retrieve_http` 的阶段函数拆分（可独立测试）。
+    /// 返回 `None` = 非 spider 模式（继续主流程）。
+    fn handle_spider_phase(
+        &mut self,
+        url: &ParsedUrl,
+        opts: &RequestOptions,
+        state: &mut ProtocolState,
+        response: &HttpResponse,
+        start: Instant,
+    ) -> Option<Result<RetrieveOutcome, RetrieveError>> {
+        if !self.config.recursive.spider || response.is_redirect() {
+            return None;
+        }
+        // Spider mode: check the remote file, AND fetch the document body
+        // into memory (never to disk) so the recursive layer can parse
+        // links and check children — wget --spider retrieves each page
+        // into memory, follows links, and discards content. The previous
+        // header-only early return made recursive spider traversal
+        // impossible (children were never discovered).
+        if !(response.status_code >= 200 && response.status_code < 300) {
+            return Some(Err(RetrieveError::Response(WgetError::Http {
+                status: response.status_code,
+                message: response.reason.clone(),
+            })));
+        }
+        // wget-compatible spider output via i18n (GNU wget http.c:
+        // "Remote file exists.").
+        eprintln!("{}", ut_core::i18n::translate("utwget.spider_exists"));
+
+        // 审查 §4.1（P0）：RFC 9110 服务器对 HEAD 不返回 body——
+        // 此前直接从 HEAD 响应读 body，符合 RFC 的服务器上恒为空
+        // → 递归 spider 提取 0 链接、止步于种子 URL。GNU wget 的
+        // 递归 spider 在文档可能含链接（TEXTHTML/TEXTCSS）时落到
+        // 完整 GET 检索（http.c:4665-4680 "Remote file exists and
+        // could contain links to other resources -- retrieving"）。
+        let ct = response.headers.content_type().map(|s| s.to_string());
+        let doc_may_contain_links =
+            content_type_is_html(ct.as_deref()) || content_type_is_css(ct.as_deref());
+        if doc_may_contain_links {
+            // 按 keep-alive 纪律排空 HEAD 响应（RFC 下 header-only），
+            // 连接归还池后由后续 GET 复用。
+            self.discard_pending_body(response, 64 * 1024);
+            // 二段式：对 HTML/CSS 资源再发 GET 取回 body。
+            let mut get_opts = opts.clone();
+            get_opts.method = ut_core::types::HttpMethod::Get;
+            get_opts.range_start = None;
+            let (cookie_str, creds, get_req) = self.prepare_request(url, &get_opts);
+            debug!("spider: document may contain links, re-retrieving with GET");
+            let get_response = match self.send_request(url, &get_req) {
+                Ok(r) => r,
+                Err(e) => return Some(Err(e)),
+            };
+            self.log_response_phase(&get_response);
+            // GET 响应同样经鉴权重试（401 challenge → NTLM/Digest/Basic）。
+            let get_response = match self.handle_auth_retry(
+                url,
+                &mut get_opts,
+                state,
+                get_response,
+                cookie_str.as_deref(),
+                creds.as_ref(),
+            ) {
+                Ok(r) => r,
+                Err(e) => return Some(Err(e)),
+            };
+            self.update_session_state(url, &get_response);
+            if !(get_response.status_code >= 200 && get_response.status_code < 300) {
+                return Some(Err(RetrieveError::Response(WgetError::Http {
+                    status: get_response.status_code,
+                    message: get_response.reason.clone(),
+                })));
+            }
+            let body_mem = match self.read_spider_body(&get_response) {
+                Ok(b) => b,
+                Err(e) => return Some(Err(e)),
+            };
+            return Some(Ok(RetrieveOutcome::Success(BodyResult {
+                bytes_read: body_mem.len() as u64,
+                link_headers: Vec::new(),
+                digest_headers: Vec::new(),
+                elapsed: start.elapsed(),
+                local_file: None,
+                content_type: get_response.headers.content_type().map(|s| s.to_string()),
+                body_mem: Some(body_mem),
+            })));
+        }
+
+        // 非 HTML/CSS（或非 RFC 服务器的 HEAD 回 body）：从当前
+        // 响应读 body（GNU 对不含链接的资源直接 RETROK）。
+        let body_mem = match self.read_spider_body(response) {
+            Ok(b) => b,
+            Err(e) => return Some(Err(e)),
+        };
+
+        Some(Ok(RetrieveOutcome::Success(BodyResult {
+            bytes_read: body_mem.len() as u64,
+            link_headers: Vec::new(),
+            digest_headers: Vec::new(),
+            elapsed: start.elapsed(),
+            local_file: None,
+            content_type: ct,
+            body_mem: Some(body_mem),
+        })))
+    }
+
     pub(crate) fn handle_auth_retry(
         &mut self,
         url: &ParsedUrl,
