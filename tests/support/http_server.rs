@@ -25,6 +25,33 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// 手写标准 base64（mock 服务器独立于外部依赖）。
+fn base64_encode_local(data: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in data.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | (b[2] as u32);
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
 /// 连接模式：响应后的连接处置。
 #[derive(Clone)]
 pub enum ConnectionMode {
@@ -46,6 +73,11 @@ pub struct Route {
     /// 响应前的延迟（并发/线程池测试用）。
     pub delay: Option<Duration>,
     pub connection: ConnectionMode,
+    /// Location 头（302 重定向路由，审查 5-2：兼容性测试本地化）。
+    pub location: Option<String>,
+    /// Basic 认证要求（user, password）——不匹配/缺失回 401 +
+    /// WWW-Authenticate（审查 5-2：认证失败语义的兼容性测试）。
+    pub require_basic: Option<(String, String)>,
 }
 
 impl Route {
@@ -58,6 +90,39 @@ impl Route {
             truncate_at: None,
             delay: None,
             connection: ConnectionMode::Close,
+            location: None,
+            require_basic: None,
+        }
+    }
+
+    /// Basic 认证路由（审查 5-2）：凭据正确 → 200；否则 401 +
+    /// WWW-Authenticate（GNU wget 收到 401 后重发 Basic）。
+    pub fn basic_auth(path: &str, user: &str, password: &str, body: &[u8]) -> Route {
+        Route {
+            path: path.to_string(),
+            status: 200,
+            content_type: "application/json".to_string(),
+            body: body.to_vec(),
+            truncate_at: None,
+            delay: None,
+            connection: ConnectionMode::Close,
+            location: None,
+            require_basic: Some((user.to_string(), password.to_string())),
+        }
+    }
+
+    /// 审查 5-2：302 重定向路由（Location → target）。
+    pub fn redirect(path: &str, target: &str) -> Route {
+        Route {
+            path: path.to_string(),
+            status: 302,
+            content_type: "text/plain".to_string(),
+            body: b"redirecting".to_vec(),
+            truncate_at: None,
+            delay: None,
+            connection: ConnectionMode::Close,
+            location: Some(target.to_string()),
+            require_basic: None,
         }
     }
 
@@ -70,6 +135,8 @@ impl Route {
             truncate_at: None,
             delay: None,
             connection: ConnectionMode::Close,
+            location: None,
+            require_basic: None,
         }
     }
 }
@@ -135,7 +202,7 @@ impl MockServer {
                     });
 
                     let route = routes.get(&path);
-                    let (status, content_type, body, truncate, delay, connection) = match route {
+                    let (status, content_type, body, truncate, delay, connection, location, require_basic) = match route {
                         Some(r) => (
                             r.status,
                             r.content_type.clone(),
@@ -143,8 +210,28 @@ impl MockServer {
                             r.truncate_at,
                             r.delay,
                             r.connection.clone(),
+                            r.location.clone(),
+                            r.require_basic.clone(),
                         ),
-                        None => (404, "text/plain".to_string(), b"not found".to_vec(), None, None, ConnectionMode::Close),
+                        None => (404, "text/plain".to_string(), b"not found".to_vec(), None, None, ConnectionMode::Close, None, None),
+                    };
+                    // Basic 认证检查（审查 5-2）：凭据不匹配 → 401 +
+                    // WWW-Authenticate（wget 重发凭据；错误密码 → 401
+                    // 循环至 --tries 耗尽）。
+                    let (status, body) = match require_basic {
+                        Some((user, password)) => {
+                            let expected = format!(
+                                "Basic {}",
+                                base64_encode_local(format!("{}:{}", user, password).as_bytes())
+                            );
+                            let ok = req_text.contains(&format!("Authorization: {}", expected));
+                            if ok {
+                                (status, body)
+                            } else {
+                                (401, b"401 Unauthorized".to_vec())
+                            }
+                        }
+                        None => (status, body),
                     };
                     if let Some(d) = delay {
                         std::thread::sleep(d);
@@ -153,10 +240,18 @@ impl MockServer {
                     // RFC 9110 §9.3.2：HEAD 响应不携带 body。
                     let is_head = method.eq_ignore_ascii_case("HEAD");
                     let send_len = truncate.unwrap_or(body.len()).min(body.len());
-                    let reason = if status == 200 { "OK" } else if status == 404 { "Not Found" } else { "Status" };
+                    let reason = if status == 200 { "OK" } else if status == 401 { "Unauthorized" } else if status == 404 { "Not Found" } else { "Status" };
+                    let location_hdr = location
+                        .map(|l| format!("Location: {}\r\n", l))
+                        .unwrap_or_default();
+                    let www_auth_hdr = if status == 401 {
+                        "WWW-Authenticate: Basic realm=\"mock\"\r\n"
+                    } else {
+                        ""
+                    };
                     let head = format!(
-                        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                        status, reason, content_type, body.len()
+                        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{}{}Connection: close\r\n\r\n",
+                        status, reason, content_type, body.len(), location_hdr, www_auth_hdr
                     );
                     let _ = stream.write_all(head.as_bytes());
                     if !is_head && send_len > 0 {

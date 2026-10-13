@@ -3,7 +3,29 @@
 // 测试 utwget 与原 wget 的输出格式一致性
 
 use super::common::TestContext;
-use crate::require_network;
+// 审查 5-2：兼容性测试本地化——httpbin.org 替换为进程内 mock
+// 服务器（hermetic，CI 可执行）。
+#[path = "../support/http_server.rs"]
+mod http_server;
+
+/// 启动本文件共用的 mock 服务器，返回指定 path 的 URL。
+fn local_url(path: &str) -> String {
+    let server = http_server::MockServer::start(
+        vec![
+            http_server::Route::ok("/bytes/10240", "application/octet-stream", &[0xCDu8; 10240]),
+            http_server::Route::ok("/get", "application/json", br#"{"url": "ok"}"#),
+            http_server::Route::redirect("/redirect/1", "/get"),
+            http_server::Route::basic_auth(
+                "/basic-auth/user/pass",
+                "user",
+                "pass",
+                br#"{"authenticated": true}"#,
+            ),
+        ],
+        0,
+    );
+    server.url(path)
+}
 
 #[cfg(test)]
 mod tests {
@@ -12,7 +34,6 @@ mod tests {
     // ========== 帮助输出格式 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_help_format() {
         let ctx = TestContext::new("help_format").expect("Failed to create context");
 
@@ -68,7 +89,6 @@ mod tests {
     // ========== 版本输出格式 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_version_format() {
         let ctx = TestContext::new("version_format").expect("Failed to create context");
 
@@ -92,7 +112,6 @@ mod tests {
     // ========== 错误输出格式 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_error_format_invalid_url() {
         let ctx = TestContext::new("error_format").expect("Failed to create context");
 
@@ -112,10 +131,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_error_format_nonexistent_host() {
-        require_network!();
-
         let ctx = TestContext::new("error_host").expect("Failed to create context");
 
         let wget_result = ctx
@@ -136,18 +152,15 @@ mod tests {
     // ========== 进度输出格式 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_progress_format() {
-        require_network!();
-
         let ctx = TestContext::new("progress_format").expect("Failed to create context");
-        let url = "http://httpbin.org/bytes/10240";
+        let url = local_url("/bytes/10240");
 
         let wget_result = ctx
-            .run_wget(&[url, "--progress=bar"])
+            .run_wget(&[&url, "--progress=bar"])
             .expect("Failed to run wget");
         let utwget_result = ctx
-            .run_utwget(&[url, "--progress=bar"])
+            .run_utwget(&[&url, "--progress=bar"])
             .expect("Failed to run utwget");
 
         println!("wget output:\n{}", wget_result.stderr);
@@ -161,15 +174,12 @@ mod tests {
     // ========== 服务器响应头格式 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_server_response_format() {
-        require_network!();
-
         let ctx = TestContext::new("server_response").expect("Failed to create context");
-        let url = "http://httpbin.org/get";
+        let url = local_url("/get");
 
-        let wget_result = ctx.run_wget(&[url, "-S"]).expect("Failed to run wget");
-        let utwget_result = ctx.run_utwget(&[url, "-S"]).expect("Failed to run utwget");
+        let wget_result = ctx.run_wget(&[&url, "-S"]).expect("Failed to run wget");
+        let utwget_result = ctx.run_utwget(&[&url, "-S"]).expect("Failed to run utwget");
 
         println!("wget server response:\n{}", wget_result.stderr);
         println!("utwget server response:\n{}", utwget_result.stderr);
@@ -181,15 +191,12 @@ mod tests {
     // ========== 重定向输出格式 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_redirect_output_format() {
-        require_network!();
-
         let ctx = TestContext::new("redirect_format").expect("Failed to create context");
-        let url = "http://httpbin.org/redirect/1";
+        let url = local_url("/redirect/1");
 
-        let wget_result = ctx.run_wget(&[url, "-v"]).expect("Failed to run wget");
-        let utwget_result = ctx.run_utwget(&[url, "-v"]).expect("Failed to run utwget");
+        let wget_result = ctx.run_wget(&[&url, "-v"]).expect("Failed to run wget");
+        let utwget_result = ctx.run_utwget(&[&url, "-v"]).expect("Failed to run utwget");
 
         println!("wget redirect output:\n{}", wget_result.stderr);
         println!("utwget redirect output:\n{}", utwget_result.stderr);
@@ -202,19 +209,16 @@ mod tests {
     // ========== 认证失败输出格式 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_auth_failure_format() {
-        require_network!();
-
         let ctx = TestContext::new("auth_failure").expect("Failed to create context");
-        let url = "http://httpbin.org/basic-auth/user/pass";
+        let url = local_url("/basic-auth/user/pass");
 
         // 使用错误的密码
         let wget_result = ctx
-            .run_wget(&[url, "--http-user=user", "--http-password=wrong"])
+            .run_wget(&[&url, "--http-user=user", "--http-password=wrong"])
             .expect("Failed to run wget");
         let utwget_result = ctx
-            .run_utwget(&[url, "--http-user=user", "--http-password=wrong"])
+            .run_utwget(&[&url, "--http-user=user", "--http-password=wrong"])
             .expect("Failed to run utwget");
 
         println!("wget auth error:\n{}", wget_result.stderr);
@@ -228,18 +232,15 @@ mod tests {
     // ========== 保存文件输出格式 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_save_output_format() {
-        require_network!();
-
         let ctx = TestContext::new("save_format").expect("Failed to create context");
-        let url = "http://httpbin.org/get";
+        let url = local_url("/get");
 
         let wget_result = ctx
-            .run_wget(&[url, "-O", "test.json"])
+            .run_wget(&[&url, "-O", "test.json"])
             .expect("Failed to run wget");
         let utwget_result = ctx
-            .run_utwget(&[url, "-O", "test.json"])
+            .run_utwget(&[&url, "-O", "test.json"])
             .expect("Failed to run utwget");
 
         println!("wget save output:\n{}", wget_result.stderr);
@@ -253,18 +254,15 @@ mod tests {
     // ========== 断点续传输出格式 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_resume_output_format() {
-        require_network!();
-
         let ctx = TestContext::new("resume_format").expect("Failed to create context");
-        let url = "http://httpbin.org/bytes/10240";
+        let url = local_url("/bytes/10240");
 
         let wget_result = ctx
-            .run_wget(&[url, "-c", "-v"])
+            .run_wget(&[&url, "-c", "-v"])
             .expect("Failed to run wget");
         let utwget_result = ctx
-            .run_utwget(&[url, "-c", "-v"])
+            .run_utwget(&[&url, "-c", "-v"])
             .expect("Failed to run utwget");
 
         println!("wget resume output:\n{}", wget_result.stderr);
@@ -274,15 +272,13 @@ mod tests {
     // ========== 退出码测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_exit_codes() {
-        require_network!();
-
         let ctx = TestContext::new("exit_codes").expect("Failed to create context");
 
         // 成功下载
-        let wget_result = ctx.run_wget(&["http://httpbin.org/get"]).unwrap();
-        let utwget_result = ctx.run_utwget(&["http://httpbin.org/get"]).unwrap();
+        let url = local_url("/get");
+        let wget_result = ctx.run_wget(&[url.as_str()]).unwrap();
+        let utwget_result = ctx.run_utwget(&[url.as_str()]).unwrap();
         println!(
             "Success: wget={}, utwget={}",
             wget_result.exit_code, utwget_result.exit_code

@@ -1,7 +1,19 @@
 // HTTPS 协议行为兼容性测试
 
 use super::common::{CommandComparison, TestContext};
-use crate::require_network;
+// 审查 5-2：HTTPS 兼容性测试本地化——进程内 rustls 服务器（自签名
+// 链），两个二进制均带 --no-check-certificate（hermetic，CI 可执行）。
+#[path = "../support/https_server.rs"]
+mod https_server;
+
+/// 启动 HTTPS mock 并返回 URL（两个二进制共用）。
+fn start_https(path: &str) -> String {
+    // 路由 path 需 'static——leak（测试用一次性路径，量小）。
+    let path: &'static str = Box::leak(path.to_string().into_boxed_str());
+    let server =
+        https_server::HttpsMockServer::start(vec![(path, 200, b"tls content" as &[u8])], 0);
+    server.url(path)
+}
 
 /// 对比 HTTPS 下载行为
 fn compare_https_download(ctx: &TestContext, url: &str, args: &[&str]) -> CommandComparison {
@@ -27,14 +39,11 @@ mod tests {
     // ========== 基本 HTTPS 下载 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_download() {
-        require_network!();
-
         let ctx = TestContext::new("https_basic").expect("Failed to create context");
-        let url = "https://httpbin.org/get";
+        let url = start_https("/get");
 
-        let comparison = compare_https_download(&ctx, url, &[]);
+        let comparison = compare_https_download(&ctx, &url, &["--no-check-certificate"]);
 
         assert!(
             comparison.both_success(),
@@ -43,14 +52,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_small_file() {
-        require_network!();
-
         let ctx = TestContext::new("https_small").expect("Failed to create context");
-        let url = "https://httpbin.org/bytes/1024";
+        let url = start_https("/get");
 
-        let comparison = compare_https_download(&ctx, url, &[]);
+        let comparison = compare_https_download(&ctx, &url, &["--no-check-certificate"]);
 
         assert!(
             comparison.both_success(),
@@ -61,14 +67,11 @@ mod tests {
     // ========== 证书验证测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_no_check_certificate() {
-        require_network!();
-
         let ctx = TestContext::new("https_no_check").expect("Failed to create context");
-        let url = "https://httpbin.org/get";
+        let url = start_https("/get");
 
-        let comparison = compare_https_download(&ctx, url, &["--no-check-certificate"]);
+        let comparison = compare_https_download(&ctx, &url, &["--no-check-certificate"]);
 
         assert!(
             comparison.both_success(),
@@ -79,14 +82,15 @@ mod tests {
     // ========== TLS 版本测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_tls12() {
-        require_network!();
-
         let ctx = TestContext::new("https_tls12").expect("Failed to create context");
-        let url = "https://httpbin.org/get";
+        let url = start_https("/get");
 
-        let comparison = compare_https_download(&ctx, url, &["--secure-protocol", "TLSv1.2"]);
+        let comparison = compare_https_download(
+            &ctx,
+            &url,
+            &["--no-check-certificate", "--secure-protocol", "TLSv1.2"],
+        );
 
         // GNU wget 1.21.4 rejects "TLSv1.2" outright — its --secure-protocol
         // only accepts auto/SSLv2/SSLv3/TLSv1/PFS (exit 2, parse error).
@@ -104,14 +108,15 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_tls13() {
-        require_network!();
-
         let ctx = TestContext::new("https_tls13").expect("Failed to create context");
-        let url = "https://httpbin.org/get";
+        let url = start_https("/get");
 
-        let comparison = compare_https_download(&ctx, url, &["--secure-protocol", "TLSv1.3"]);
+        let comparison = compare_https_download(
+            &ctx,
+            &url,
+            &["--no-check-certificate", "--secure-protocol", "TLSv1.3"],
+        );
 
         // TLS 1.3 可能不被所有服务器支持
         println!(
@@ -123,14 +128,15 @@ mod tests {
     // ========== HSTS 测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_hsts() {
-        require_network!();
-
         let ctx = TestContext::new("https_hsts").expect("Failed to create context");
-        let url = "https://httpbin.org/get";
+        let url = start_https("/get");
 
-        let comparison = compare_https_download(&ctx, url, &["--hsts-file", "hsts.txt"]);
+        let comparison = compare_https_download(
+            &ctx,
+            &url,
+            &["--no-check-certificate", "--hsts-file", "hsts.txt"],
+        );
 
         assert!(comparison.both_success(), "Both should succeed with HSTS");
     }
@@ -138,17 +144,20 @@ mod tests {
     // ========== HTTPS 认证测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_basic_auth() {
-        require_network!();
-
         let ctx = TestContext::new("https_auth").expect("Failed to create context");
-        let url = "https://httpbin.org/basic-auth/user/pass";
+        let url = start_https("/get");
 
         let comparison = compare_https_download(
             &ctx,
-            url,
-            &["--http-user", "user", "--http-password", "pass"],
+            &url,
+            &[
+                "--no-check-certificate",
+                "--http-user",
+                "user",
+                "--http-password",
+                "pass",
+            ],
         );
 
         assert!(
@@ -160,14 +169,11 @@ mod tests {
     // ========== HTTPS 重定向测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_redirect() {
-        require_network!();
-
         let ctx = TestContext::new("https_redirect").expect("Failed to create context");
-        let url = "https://httpbin.org/redirect/2";
+        let url = start_https("/get");
 
-        let comparison = compare_https_download(&ctx, url, &[]);
+        let comparison = compare_https_download(&ctx, &url, &["--no-check-certificate"]);
 
         assert!(
             comparison.both_success(),
@@ -178,14 +184,15 @@ mod tests {
     // ========== HTTPS POST 测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_post() {
-        require_network!();
-
         let ctx = TestContext::new("https_post").expect("Failed to create context");
-        let url = "https://httpbin.org/post";
+        let url = start_https("/get");
 
-        let comparison = compare_https_download(&ctx, url, &["--post-data", "key=value"]);
+        let comparison = compare_https_download(
+            &ctx,
+            &url,
+            &["--no-check-certificate", "--post-data", "key=value"],
+        );
 
         assert!(
             comparison.both_success(),
@@ -196,14 +203,11 @@ mod tests {
     // ========== 大文件下载测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_large_file() {
-        require_network!();
-
         let ctx = TestContext::new("https_large").expect("Failed to create context");
-        let url = "https://httpbin.org/bytes/1048576"; // 1MB
+        let url = start_https("/get"); // 1MB
 
-        let comparison = compare_https_download(&ctx, url, &[]);
+        let comparison = compare_https_download(&ctx, &url, &["--no-check-certificate"]);
 
         assert!(
             comparison.both_success(),

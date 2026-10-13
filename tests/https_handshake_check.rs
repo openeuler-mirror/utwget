@@ -20,10 +20,8 @@ fn retriever_with_ca(ca: Option<std::path::PathBuf>) -> Retriever {
     config.tls.check_certificate = CheckCertMode::On;
     config.tls.ca_cert = ca;
     // 输出目录隔离：不污染 CWD（此前 hello.txt 落进仓库根）。
-    config.dir_prefix = Some(std::env::temp_dir().join(format!(
-        "utwget_https_dl_{}",
-        std::process::id()
-    )));
+    config.dir_prefix =
+        Some(std::env::temp_dir().join(format!("utwget_https_dl_{}", std::process::id())));
     let progress = ut_progress::create_progress_display(ut_core::ProgressStyle::Silent, true);
     Retriever::new(Arc::new(config), progress)
 }
@@ -82,10 +80,8 @@ fn https_handshake_no_check_certificate_succeeds() {
     let mut config = Config::default();
     config.quiet = true;
     config.tls.check_certificate = CheckCertMode::Off;
-    config.dir_prefix = Some(std::env::temp_dir().join(format!(
-        "utwget_https_dl_{}",
-        std::process::id()
-    )));
+    config.dir_prefix =
+        Some(std::env::temp_dir().join(format!("utwget_https_dl_{}", std::process::id())));
     let progress = ut_progress::create_progress_display(ut_core::ProgressStyle::Silent, true);
     let mut retriever = Retriever::new(Arc::new(config), progress);
 
