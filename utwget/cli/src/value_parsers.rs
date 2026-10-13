@@ -157,3 +157,117 @@ mod tests {
         assert_eq!(parse_warc_maxsize("100K"), Some(102400));
     }
 }
+
+/// Parse `--progress` values including the colon-parameter forms GNU wget
+/// supports (report 8.3-4):
+///
+/// - `bar[:[force|noscroll]]`
+/// - `dot[:default|binary|mega|bytes=N[,spacing[,lines]]]`
+///
+/// Returns the style plus a `force_noscroll` override (`None` = leave the
+/// tty-based default).
+///
+/// 审查 §4.3-M9：非法类型报错（GNU cmd_spec_progress init.c:1628
+/// "Invalid progress type" → exit 2）——此前未知值静默回落 Bar。
+pub fn parse_progress_style(s: &str) -> Result<(ut_core::ProgressStyle, Option<bool>), String> {
+    let lowered = s.to_ascii_lowercase();
+    let (kind, params) = match lowered.split_once(':') {
+        Some((k, p)) => (k, Some(p)),
+        None => (lowered.as_str(), None),
+    };
+
+    match kind {
+        "bar" => {
+            // bar:force → draw even on non-tty (override = Some(false):
+            // force_noscroll cleared); bar:noscroll → Some(true).
+            let force = params.map(|p| !p.split(',').any(|t| t.trim() == "force"));
+            Ok((ut_core::ProgressStyle::Bar, force))
+        }
+        "dot" | "d" => {
+            let mut style = ut_core::ProgressStyle::Dot {
+                bytes_per_dot: 1024,
+                dots_per_line: 50,
+                spacing: 10,
+            };
+            if let Some(p) = params {
+                // dot:default | dot:binary | dot:mega | dot:bytes=N[,spacing[,lines]]
+                if let Some(rest) = p.strip_prefix("bytes=") {
+                    let mut it = rest.split(',');
+                    if let Some(n) = it.next().and_then(|v| v.parse::<usize>().ok()) {
+                        let spacing = it.next().and_then(|v| v.parse::<usize>().ok());
+                        let lines = it.next().and_then(|v| v.parse::<usize>().ok());
+                        style = ut_core::ProgressStyle::Dot {
+                            bytes_per_dot: n,
+                            dots_per_line: lines.unwrap_or(50),
+                            spacing: spacing.unwrap_or(10),
+                        };
+                    }
+                } else if p.contains("binary") {
+                    // 审查 §5.4-高1：GNU progress.c:516-522——8192/16/48。
+                    style = ut_core::ProgressStyle::Dot {
+                        bytes_per_dot: 8192,
+                        dots_per_line: 48,
+                        spacing: 16,
+                    };
+                } else if p.contains("mega") {
+                    // GNU progress.c:524-530——65536/8/48。
+                    style = ut_core::ProgressStyle::Dot {
+                        bytes_per_dot: 65536,
+                        dots_per_line: 48,
+                        spacing: 8,
+                    };
+                } else if p.contains("giga") {
+                    // 审查 §5.4-高1：dot:giga 此前完全未实现——GNU
+                    // progress.c:532-537——1M/8/32。
+                    style = ut_core::ProgressStyle::Dot {
+                        bytes_per_dot: 1 << 20,
+                        dots_per_line: 32,
+                        spacing: 8,
+                    };
+                }
+                // dot:default and anything else keep the defaults.
+            }
+            Ok((style, None))
+        }
+        "none" | "silent" => Ok((ut_core::ProgressStyle::Silent, None)),
+        "verbose" | "v" => Ok((ut_core::ProgressStyle::Verbose, None)),
+        other => Err(format!("Invalid progress type: {}", other)),
+    }
+}
+
+/// 解析 `--certificate-type`/`--private-key-type` 取值（pem/asn1/der；
+/// GNU init.c cmd_file_type）。审查 4.1b：此前 config_mapping 与
+/// wgetrc 两侧手写同一 match——分叉风险，收敛到本单源。
+///
+/// # Errors
+///
+/// 无法识别的取值返回 `Err(错误说明)`。
+pub fn parse_key_file_type(s: &str) -> Result<ut_core::types::KeyFileType, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "pem" => Ok(ut_core::types::KeyFileType::Pem),
+        "asn1" => Ok(ut_core::types::KeyFileType::Asn1),
+        "der" => Ok(ut_core::types::KeyFileType::Der),
+        other => Err(format!(
+            "unknown key type '{}' (expected pem, asn1 or der)",
+            other
+        )),
+    }
+}
+
+/// 解析 `--compression`/wgetrc compression 取值（auto/gzip/none；
+/// GNU init.c:460 compression 默认 Auto）。
+///
+/// # Errors
+///
+/// 无法识别的取值返回 `Err(错误说明)`。
+pub fn parse_compression_mode(s: &str) -> Result<ut_core::CompressionMode, String> {
+    match s.to_ascii_lowercase().as_str() {
+        "auto" => Ok(ut_core::CompressionMode::Auto),
+        "gzip" => Ok(ut_core::CompressionMode::Gzip),
+        "none" => Ok(ut_core::CompressionMode::None),
+        other => Err(format!(
+            "unknown compression value '{}' (must be auto, gzip, or none)",
+            other
+        )),
+    }
+}

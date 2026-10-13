@@ -18,9 +18,9 @@ pub use crate::exit_status::ExitStatus;
 // app/link_convert.rs；此处 re-export 保持既有调用方（entry.rs / 测试）
 // 的 `crate::app::…` 路径稳定。
 pub use crate::config_mapping::{
-    apply_args, apply_execute_commands, build_config, parse_progress_style_full, sanity_checks,
-    validate_regex_type,
+    apply_args, apply_execute_commands, build_config, sanity_checks, validate_regex_type,
 };
+pub use crate::value_parsers::parse_progress_style as parse_progress_style_full;
 
 mod link_convert;
 
