@@ -6,6 +6,17 @@
 
 #[path = "unit_tests/cli_args.rs"]
 mod cli_args;
+// 审查 5 章收尾：crate 内测试迁移到 tests/（原 #[cfg(test)] 模块）。
+#[path = "unit_tests/internal/core_regex_filter.rs"]
+mod internal_core_regex_filter;
+#[path = "unit_tests/internal/core_i18n.rs"]
+mod internal_core_i18n;
+#[path = "unit_tests/internal/core_error.rs"]
+mod internal_core_error;
+#[path = "unit_tests/internal/core_url.rs"]
+mod internal_core_url;
+#[path = "unit_tests/internal/core_hsts.rs"]
+mod internal_core_hsts;
 #[path = "unit_tests/cli_wgetrc.rs"]
 mod cli_wgetrc;
 #[path = "unit_tests/connection_pool.rs"]

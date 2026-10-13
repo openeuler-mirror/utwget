@@ -952,6 +952,7 @@ pub fn encode_userinfo(s: &str) -> String {
 /// (0x7F), and raw non-ASCII bytes (0x80-0xFF). Already-percent-encoded
 /// sequences such as `%20` are preserved because `%` is ASCII and outside the
 /// encoded set, so this never double-encodes.
+#[doc(hidden)]
 pub fn encode_request_target(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for &b in s.as_bytes() {
@@ -1064,7 +1065,8 @@ impl std::hash::Hash for ParsedUrl {
 ///
 /// 架构 H-9：替代 `contains("://")` ——后者会把 query 中携带 "://"
 /// 子串的相对引用误判为绝对 URI。
-fn is_absolute_uri(s: &str) -> bool {
+#[doc(hidden)]
+pub fn is_absolute_uri(s: &str) -> bool {
     match s.split_once(':') {
         Some((scheme, rest)) => {
             !scheme.is_empty()
