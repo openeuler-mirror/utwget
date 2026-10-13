@@ -155,18 +155,40 @@ fn dot_output_matches_wget_format() {
     use ut_progress::dot::DotProgress;
     use ut_progress::ProgressDisplay as _;
 
-    // 50 dots（默认 1KB/dot、50/line）填满一行：行首 header "     0K"，
-    // 行末百分比 + 速率。
-    let mut dot = DotProgress::with_defaults();
-    let buf: Vec<u8> = {
-        // 捕获 stderr 略复杂——用 dots_emitted + 无 panic 验证核心；
-        // 格式断言经 GNU 参数下的 50K 行界。
+    // 审查 5-3：重写伪覆盖——真实捕获 stderr 字节并断言 GNU 契约
+    // （"%6sK" 行首 + 点 + 空格分隔 + 行末统计），此前不验证任何
+    // 输出字节。dup2 是进程级的——contains 断言对并发测试的其他
+    // 输出不敏感（可并行）。
+    let captured = capture_stderr(|| {
+        let mut dot = DotProgress::with_defaults();
         dot.begin("http://x/", Some(1024 * 100), None);
+        // 50 dots（默认 1KB/dot、50/line）填满一行：行首 header
+        // "     0K"，行末百分比 + 速率。
         dot.update(1024 * 50, Duration::from_secs(1));
-        assert_eq!(dot.dots_emitted(), 50);
-        vec![]
-    };
-    let _ = buf;
-    // 50 dots = 一行（50/line）——行已完成、行末统计已打印。
-    assert_eq!(dot.dots_emitted(), 50);
+    });
+
+    assert!(captured.contains("\n     0K"), "row header \"%6sK\" contract, got: {:?}", captured);
+    assert!(captured.contains('.'), "dot output");
+    assert!(captured.contains('%'), "row-stats percentage after a full line, got: {:?}", captured);
+}
+
+/// 捕获 stderr 输出（dup2 → 管道）。并发测试的其他 stderr 输出会
+/// 混入——contains 断言对此不敏感。
+fn capture_stderr<F: FnOnce()>(f: F) -> String {
+    use std::io::Read;
+    use std::os::unix::io::FromRawFd;
+    unsafe {
+        let mut fds = [0i32; 2];
+        assert_eq!(libc::pipe(fds.as_mut_ptr()), 0, "pipe");
+        let saved = libc::dup(2);
+        libc::dup2(fds[1], 2);
+        f();
+        libc::dup2(saved, 2);
+        libc::close(fds[1]);
+        libc::close(saved);
+        let mut s = String::new();
+        let mut file = std::fs::File::from_raw_fd(fds[0]);
+        let _ = file.read_to_string(&mut s);
+        s
+    }
 }

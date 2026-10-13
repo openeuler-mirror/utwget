@@ -2111,6 +2111,7 @@ dependencies = [
  "criterion",
  "env_logger",
  "flate2",
+ "libc",
  "md-5",
  "rustls",
  "serde_json",
