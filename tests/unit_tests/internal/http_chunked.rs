@@ -40,7 +40,6 @@ mod chunked_tests {
 mod chunked_edge_tests {
     // Edge-case coverage for the protocol-critical chunked decoder
     // (arch 4.4: previously only happy-path + oversized-line were tested).
-    use std::io;
 use ut_http::chunked::ChunkedReader;
     use std::io::Cursor;
 
