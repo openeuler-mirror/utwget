@@ -1,13 +1,13 @@
 //! i18n 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
 
+use ut_core::i18n::{
+    catalogs, get_translation, normalize_to_supported, set_locale, translate_with_args,
+    MoCatalog, MO_ZH_CN,
+};
+
 #[cfg(test)]
 mod i18n_internal_tests {
-    use ut_core::*;
-use ut_core::i18n::{
-    catalogs,
-    get_translation, normalize_to_supported, set_locale, translate_with_args, MoCatalog,
-    MO_EN, MO_ZH_CN,
-};
+    use super::*;
 
     /// 回归（审查 §3.4-A5）：LANGUAGE 常见形态 `zh_CN.UTF-8` 必须剥
     /// codeset 并命中 zh-CN——旧三处复制的归一化逻辑产出
@@ -62,12 +62,7 @@ use ut_core::i18n::{
 
 #[cfg(test)]
 mod gettext_migration_tests {
-    use ut_core::*;
-use ut_core::i18n::{
-    catalogs,
-    get_translation, normalize_to_supported, set_locale, translate_with_args, MoCatalog,
-    MO_EN, MO_ZH_CN,
-};
+    use super::*;
 
     /// 审查 §4.9（gettext 迁移）守卫：.mo 目录必须覆盖 en 与 zh-CN，
     /// 且两者 key 集合一致——防止 .po 编辑后忘记 msgfmt 就提交
