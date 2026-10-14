@@ -19,9 +19,7 @@ use std::time::Duration;
 
 use ut_core::Config;
 
-// ============================================================================
 // ActiveGuard unit tests
-// ============================================================================
 
 #[test]
 fn active_guard_increments_and_decrements() {
@@ -69,9 +67,7 @@ fn active_guard_decrements_on_panic() {
     );
 }
 
-// ============================================================================
 // End-to-end: parallel recursive with a continue-path URL must terminate
-// ============================================================================
 
 /// Single-shot HTTP server: accepts one connection, writes `response`,
 /// closes. Returns the bound port.
@@ -127,7 +123,7 @@ fn parallel_recursive_with_visited_url_terminates() {
     config.quiet = true;
     // Download into a private temp dir — without this the host-directory
     // layout (`127.0.0.1/a`) landed in the workspace root as residue that
-    // reappeared on every test run (arch 4.4).
+    // reappeared on every test run .
     let tmp_out =
         std::env::temp_dir().join(format!("utwget-test-recursive-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp_out);

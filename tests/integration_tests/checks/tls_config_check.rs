@@ -1,4 +1,3 @@
-//! 审查（安全详评）回归：TLS 配置错误必须硬失败，不得静默回落。
 //!
 //! 此前 --ciphers 中的未知算法名被静默跳过，全部未匹配时仅告警并
 //! 回落默认套件——用户以为套件已被限制，实际没有（wget 把垃圾
@@ -61,9 +60,7 @@ fn no_ciphers_option_still_builds_with_defaults() {
     );
 }
 
-// ============================================================================
-// --pinnedpubkey 文件形式（审查功能7）：PEM/DER 公钥或证书文件
-// ============================================================================
+// --pinnedpubkey 文件形式：PEM/DER 公钥或证书文件
 
 const TEST_PUBLIC_KEY_PEM: &str = "-----BEGIN PUBLIC KEY-----
 MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC+pSfOgz2TgPnZMjCCPBaZXdf2

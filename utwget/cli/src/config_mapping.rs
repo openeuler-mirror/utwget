@@ -1,11 +1,11 @@
-//! CLI → Config 映射（审查 §3.3：从 app.rs 上帝模块拆出的第二种职责）。
+//! CLI → Config 映射。
 //!
 //! 本模块把命令行参数（与部分 `--execute` 命令）映射到 `ut_core::Config`。
 //! 与 app.rs 的关系：app.rs 只保留 App 下载编排与链接改写；配置映射的
 //! 全部职责在此。调用方（entry.rs / 测试）经由 `crate::app::…` 的
 //! re-export 路径访问，路径保持稳定。
 //!
-//! 错误处理（审查 §3.3）：非法取值一律返回 `Err(String)`，由 cli_main
+//! 错误处理：非法取值一律返回 `Err(String)`，由 cli_main
 //! 统一打印并 exit(2)——库层不再散布 `std::process::exit`（exit 跳过
 //! Drop，Zeroizing 密码不清零，且不可测试）。
 
@@ -35,7 +35,7 @@ fn safe_duration_f64(secs: f64) -> Option<Duration> {
     }
 }
 
-/// Shared parser（审查 §3.2）：单源 `value_parsers::parse_warc_maxsize`，
+/// Shared parser：单源 `value_parsers::parse_warc_maxsize`，
 /// re-export 保持 `crate::config_mapping::parse_warc_maxsize` 调用路径稳定。
 pub use crate::value_parsers::parse_warc_maxsize;
 
@@ -63,7 +63,7 @@ pub fn build_config(args: &Args) -> ut_core::Config {
 /// Validates `--regex-type` values.
 ///
 /// "posix" (the `regex` crate) is the only supported engine; "pcre"
-/// errors out instead of being silently ignored (report 9.1-2).
+/// errors out instead of being silently ignored .
 pub fn validate_regex_type(config: &ut_core::Config) -> Result<(), WgetError> {
     match config.recursive.regex_type.as_deref() {
         None | Some("posix") => Ok(()),
@@ -80,10 +80,6 @@ pub fn validate_regex_type(config: &ut_core::Config) -> Result<(), WgetError> {
 /// Parse a `--restrict-file-names` value (comma-separated list) into
 /// `config.filename_restrictions` — the SINGLE truth for this setting.
 ///
-/// 审查 §3.4-A6/M4：此前 CLI 路径解析进结构体、wgetrc 路径只存原始
-/// 字符串（`config.restrict_file_names`），retriever 以字符串
-/// `is_some()` 判定激活却使用默认值结构体——wgetrc 的
-/// `restrict_file_names = windows` 实际按默认（Unix）模式过滤。
 /// 双份真相源已移除（字段删除，两路共用本函数）。
 pub fn parse_restrict_file_names(value: &str, config: &mut ut_core::Config) -> Result<(), String> {
     for part in value.split(',') {
@@ -112,7 +108,7 @@ pub fn parse_restrict_file_names(value: &str, config: &mut ut_core::Config) -> R
 }
 
 pub fn apply_args(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
-    // 主题化子步骤（审查架构3：apply_args 原为 702 行单函数）。
+    // 主题化子步骤。
     // 各子函数按切片顺序调用，切片间为语句边界，语义与拆分前逐行等价。
     apply_basic_download_options(config, args)?;
     apply_http_and_iri_options(config, args)?;
@@ -167,8 +163,6 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     if args.append_output.is_some() {
         config.append_output = args.append_output.clone();
     }
-    // 审查 §4.2-H4：仅当 CLI 显式给值时覆盖——此前 clap 默认值
-    // 无条件冲掉 wgetrc 的对应设置。
     if let Some(t) = args.tries {
         config.tries = t;
     }
@@ -230,8 +224,6 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     }
 
     if let Some(s) = &args.quota {
-        // 审查 §3.4-A6/M7：非法值此前静默当"无限制"——wget 对非法
-        // quota 报错退出（exit 2）。"inf"/0 显式表示无限制。
         if s.eq_ignore_ascii_case("inf") {
             config.quota = None;
         } else {
@@ -299,7 +291,6 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
         } else {
             config.http.password = prompt_password("Password: ").map(ut_core::types::Secret::new);
         }
-        // 审查 §4.3-M12：GNU main.c:1920-1922——提示后仍无密码 → 报错。
         if config.http.password.is_none() {
             return Err("cannot get password (empty response)".into());
         }
@@ -311,10 +302,6 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     // WGET_ASKPASS/SSH_ASKPASS environment variables unless --use-askpass is
     // given, so we gate the whole path on the flag's presence.
     //
-    // 审查 §4.3-M12：GNU use_askpass（main.c:1162-1188）用户名与密码
-    // 都问（缺谁问谁）；程序失败/无输出 → 报错（main.c:1146-1152
-    // "Error reading response from command" exit 1），此前静默继续无
-    // 凭据裸跑。FTP 凭据同样填充（此前只覆盖 HTTP 密码）。
     if config.http.password.is_none() && args.use_askpass.is_some() {
         let program = resolve_askpass(args.use_askpass.as_deref())
             .ok_or_else(|| "no askpass program available".to_string())?;
@@ -416,7 +403,7 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Resu
     // --no-cache: send Cache-Control: no-cache + Pragma: no-cache
     // Positive forms of default-on flags (--cache etc.) are no-ops vs the
     // default but are wired for explicitness and future-proofing
-    // (report 9.1-6: declared-but-unread fields).
+    // .
     if args.cache {
         config.http.no_cache = false;
     }
@@ -425,8 +412,6 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Resu
     }
 
     if let Some(ref method) = args.method {
-        // 审查 §4.3-M9：非法方法报错（此前 if let Ok 静默丢弃 → 按
-        // GET 发出；wgetrc 路径同一选项却报错）。
         let m = method.parse().map_err(|_| {
             format!(
                 "Invalid method '{}' (expected GET, POST, PUT, PATCH, DELETE or HEAD)",
@@ -537,8 +522,6 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
 
     if args.no_check_certificate {
         config.tls.check_certificate = ut_core::CheckCertMode::Off;
-        // 代码审查 P1 #2.4：在 CLI 设置点也加 stderr warning（log::warn! 在 -q 模式下被静音，
-        // 但 --no-check-certificate 是用户应该始终意识到后果的安全开关）
         eprintln!(
             "utwget: WARNING: TLS certificate verification disabled (--no-check-certificate). \
                    The connection will be vulnerable to man-in-the-middle attacks."
@@ -567,14 +550,11 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
     }
 
     // Apply certificate/private-key type options
-    // 审查 4.1b：单源解析器（此前与 wgetrc 两侧手写同一 match）。
     if let Some(ref ct) = args.certificate_type {
-        // 审查 §4.3-M9：非法取值报错（此前静默回落 Pem）。
         config.tls.cert_type = crate::value_parsers::parse_key_file_type(ct)
             .map_err(|_| format!("Invalid certificate type '{}'", ct))?;
     }
     if let Some(ref pt) = args.private_key_type {
-        // 审查 §4.3-M9：非法取值报错（此前静默回落 Pem）。
         config.tls.private_key_type = crate::value_parsers::parse_key_file_type(pt)
             .map_err(|_| format!("Invalid private-key type '{}'", pt))?;
     }
@@ -588,7 +568,7 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
             // (gnutls.c). Surface the same message instead of a bare
             // "invalid value" so users understand the method is gone,
             // not mistyped. TLS 1.0/1.1 在 rustls 中不受支持，此前被
-            // 静默映射为 TLS 1.2——对显式请求的静默改写（审查安全2），
+            // 静默映射为 TLS 1.2——对显式请求的静默改写，
             // 现在与 sslv2/v3 一样硬报错。
             return Err(format!(
                 "The given SSL/TLS method is not supported: --secure-protocol={} \
@@ -670,7 +650,7 @@ fn apply_recursive_options(config: &mut ut_core::Config, args: &Args) -> Result<
     }
     // --regex-type: store the flavor. Validation happens in
     // validate_regex_type (called from main) since apply_args cannot
-    // fail (report 9.1-2).
+    // fail .
     if let Some(ref rt) = args.regex_type {
         config.recursive.regex_type = Some(rt.clone());
     }
@@ -696,9 +676,6 @@ fn apply_recursive_options(config: &mut ut_core::Config, args: &Args) -> Result<
     if args.use_robots == Some(false) {
         config.recursive.use_robots = false;
     }
-    // 审查 P2-3.7：--robots 死选项接线——此前 args.robots 声明后全库
-    // 无消费者，帮助文本宣称 "on, off, or server-specific"。GNU 的
-    // robots 变量是布尔（init.c "robots" → opt.use_robots）。
     if let Some(ref robots) = args.robots {
         match robots.to_ascii_lowercase().as_str() {
             "on" | "yes" | "1" => config.recursive.use_robots = true,
@@ -762,7 +739,6 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
     }
     if let Some(s) = args.connect_timeout {
         config.connect_timeout = safe_duration_f64(s);
-        // 审查 §4.5-A5：同步 TLS 握手同样以 --connect-timeout 兜底。
         config.tls.connect_timeout = config.connect_timeout;
     }
     if let Some(s) = args.read_timeout {
@@ -798,7 +774,6 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
         }
     }
 
-    // 审查 §5.8：-Y on/off（GNU proxy__compat 的 deprecated 短选项）。
     if let Some(ref compat) = args.proxy_compat {
         config.proxy.use_proxy = !compat.eq_ignore_ascii_case("off")
             && !compat.eq_ignore_ascii_case("no")
@@ -882,14 +857,13 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
         if args.no_compression {
             config.compression = ut_core::types::CompressionMode::None;
         } else if let Some(ref mode) = args.compression {
-            // 审查 4.1b：单源解析器。
             config.compression = crate::value_parsers::parse_compression_mode(mode)
                 .map_err(|_| format!("unrecognized compression type '{}'", mode))?;
         }
     }
 
     if let Some(ref family) = args.prefer_family {
-        // Shared parser（审查 §3.2）；审查 §4.3-M9：非法取值报错
+        // Shared parser；
         // （此前 unwrap_or 静默回落 Unspecified，用户以为偏好生效）。
         config.prefer_family = crate::value_parsers::parse_address_family(family)?;
     }
@@ -958,15 +932,11 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
         }
         config.metalink.preferred_location = args.preferred_location.clone();
         config.metalink.preferred_protocols = args.preferred_protocols.clone();
-        // 审查 §5.2-a：--metalink-index 消费（此前缺失）。
         config.metalink.index = args.metalink_index;
     }
 
     // --progress may carry colon params (bar:force, dot:bytes=N...); the
     // force_noscroll override applies on top of the tty detection (8.3-4).
-    // 审查 §4.2-H4：--progress 未给出时不覆盖 wgetrc 的 progress
-    // 样式（此前默认 "bar" 无条件冲掉）。force_noscroll 的默认计算
-    // （--show-progress 与 tty 状态）不受影响。
     let force_override = args.progress.as_ref().and_then(|p| {
         crate::value_parsers::parse_progress_style(p)
             .ok()
@@ -998,11 +968,6 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
         config.report_bps = true;
     }
 
-    // 审查 §5.8：GNU 已知但 utwget 未实现/过时的 CLI 选项——接受并
-    // 告警忽略（不按未知选项 fatal），与 wgetrc 的 KEY_ACCEPT_IGNORE
-    // 同型。
-    // 审查 P1-2.6：--keep-badhash 接线（此前 no-op）——校验失败的
-    // metalink 下载保留为 <name>.badhash（GNU badhash_suffix）。
     if args.keep_badhash {
         config.metalink.keep_badhash = true;
     }
@@ -1123,9 +1088,6 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
         config.recursive.spider = false;
     }
     if args.strict_comments {
-        // 审查 §5.1-中3：--strict-comments 静默 no-op 告警——lol_html
-        // 只支持浏览器宽松规则（C 版 MHT_STRICT_COMMENTS 真实改变
-        // 解析行为）；至少显式告知用户该开关不生效。
         eprintln!("utwget: WARNING: --strict-comments is not effective: the HTML rewriter (lol_html) only implements browser-lenient comment rules.");
         config.recursive.strict_comments = true;
     }
@@ -1190,20 +1152,12 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
     }
     let _ = args.glob; // glob=true is the default; --no-glob handled above
 
-    // 审查 4.1a：--no-cache/--no-use-server-timestamps/--no-if-modified-since/
-    // --no-cookies/--no-hsts 是显式声明的 clap 参数（args.rs），由上方
-    // 对应分支直接消费——此前对应的隐藏 _no_* 旗标永不触发（声明
-    // 参数 → rearrange 不改写），死旗标已删除。
     if args.hsts {
         config.hsts.enabled = true;
     }
 
-    // ── 审查 §3.4-A7/M19：正向旗标显式消费 ──
     // 这些 default-on 选项的正向形式此前从未被读取（编译器静默、
     // 未来改默认值即成 bug）。全部映射到对应的 config 字段。
-    // 审查 P2-3.16：--clobber/--parent 为 optional_argument——
-    // None = 未给出，Some(true) = --clobber（on），Some(false) =
-    // --clobber=off（≡ --no-clobber）。
     if args.clobber == Some(true) {
         config.noclobber = false;
     }
@@ -1296,7 +1250,6 @@ pub fn apply_execute_commands(
     Ok(())
 }
 
-/// 审查 §4.2-H6：互斥/组合 sanity check（GNU wget main.c:1600-1930）。
 ///
 /// 在全部选项（wgetrc + CLI + -e）应用后运行；致命冲突返回 `Err`
 /// （GNU exit WGET_EXIT_GENERIC_ERROR，即 main.c 各 check 的
@@ -1304,10 +1257,6 @@ pub fn apply_execute_commands(
 ///
 /// 此前 utwget 全部缺失（唯一 clap 冲突是 -q/-v）。
 pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
-    // 审查 P1-2.3：SOCKS 代理 scheme（socks4/socks5）不被支持——
-    // 在全部选项应用后（CLI/wgetrc/env/-e）检查最终配置值，任何
-    // socks 前缀的代理设置即报错（此前检索期剥掉前缀静默按 HTTP
-    // CONNECT 处理，用户得到完全错误且无解释的行为）。
     for (label, proxy) in [
         ("http-proxy", config.proxy.http_proxy.as_deref()),
         ("https-proxy", config.proxy.https_proxy.as_deref()),

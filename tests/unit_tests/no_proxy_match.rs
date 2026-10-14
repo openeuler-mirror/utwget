@@ -1,8 +1,6 @@
 //! Unit tests for --no-proxy / no_proxy matching (GNU wget sufmatch
 //! semantics, host.c:1018-1043).
 //!
-//! 审查 P0-4 回归：此前 NO_PROXY=example.com 不匹配 sub.example.com，
-//! 企业旁路配置静默失效，本应直连的流量被错误送入代理。
 
 use ut_retriever::no_proxy_matches;
 

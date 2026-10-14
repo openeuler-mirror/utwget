@@ -23,10 +23,8 @@ pub static SIGINT_COUNT: AtomicUsize = AtomicUsize::new(0);
 pub unsafe fn install_signal_handlers() {
     extern "C" fn handle_sigint(_: libc::c_int) {
         // If the user was mid --ask-password prompt, restore terminal echo
-        // (tcsetattr is async-signal-safe; arch L2).
+        // .
         crate::askpass::restore_terminal_echo();
-        // 审查 P2-3.20：通知 retriever 的可中断 sleep（原子存储，
-        // async-signal-safe）——长退避/节流在 Ctrl-C 后即时响应。
         ut_retriever::stop::request_stop();
         let count = SIGINT_COUNT.fetch_add(1, Ordering::SeqCst);
         if count == 0 {
@@ -44,7 +42,6 @@ pub unsafe fn install_signal_handlers() {
 
     extern "C" fn handle_sigterm(_: libc::c_int) {
         crate::askpass::restore_terminal_echo();
-        // 审查 P2-3.20：同 SIGINT。
         ut_retriever::stop::request_stop();
         SIGTERM_RECEIVED.store(true, Ordering::SeqCst);
     }
@@ -79,9 +76,6 @@ pub unsafe fn install_signal_handlers() {
     sa.sa_sigaction = libc::SIG_IGN;
     libc::sigaction(libc::SIGPIPE, &sa, std::ptr::null_mut());
 
-    // 审查 §6-I7：SIGWINCH → 进度条强制重绘（GNU main.c:2103-2105
-    // 同语义——此前无处理，进度条不随终端 resize 重建；bar 每次
-    // 重绘本就重查宽度，这里只负责绕过刷新节流）。
     extern "C" fn handle_sigwinch(_: libc::c_int) {
         ut_progress::request_resize();
     }
@@ -100,7 +94,7 @@ pub fn should_stop() -> bool {
 /// Check if output should be redirected to a log file (SIGHUP/SIGUSR1 received).
 ///
 /// Consumed by `entry::reopen_log_on_sighup()` between URL iterations
-/// (审查架构7：此前是接线好的死桩，SIGHUP 日志重开现已实现).
+/// .
 pub fn should_redirect_output() -> bool {
     SIGHUP_RECEIVED.load(Ordering::SeqCst)
 }

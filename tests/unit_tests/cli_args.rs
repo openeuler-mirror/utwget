@@ -8,9 +8,7 @@ use ut_core::Config;
 use utwget_cli::app::apply_args;
 use utwget_cli::args::Args;
 
-// ============================================================================
 // TLS options
-// ============================================================================
 
 #[test]
 fn apply_args_no_check_certificate_disables_verification() {
@@ -71,9 +69,7 @@ fn apply_args_no_check_certificate_survives_wgetrc_overrides() {
     assert_eq!(config.tls.check_certificate, ut_core::CheckCertMode::Off);
 }
 
-// ============================================================================
-// Exit-code mapping: structured DNS errors (arch 6.3-1)
-// ============================================================================
+// Exit-code mapping: structured DNS errors
 
 #[test]
 fn dns_errors_map_to_network_fail_without_string_matching() {
@@ -108,9 +104,7 @@ fn dns_errors_map_to_network_fail_without_string_matching() {
     );
 }
 
-// ============================================================================
-// Option introspection single-source-of-truth (arch 6.3-11)
-// ============================================================================
+// Option introspection single-source-of-truth
 
 #[test]
 fn short_options_with_value_includes_j_and_common_wget_shorts() {
@@ -183,9 +177,7 @@ fn declared_long_options_include_no_forms() {
     assert!(declared.iter().any(|d| d == "spider"));
 }
 
-// ============================================================================
-// --progress colon parameter forms (report 8.3-4)
-// ============================================================================
+// --progress colon parameter forms
 
 #[test]
 fn progress_dot_default_form_accepted() {
@@ -244,9 +236,7 @@ fn progress_bar_force_overrides_noscroll() {
     assert_eq!(force, Some(false));
 }
 
-// ============================================================================
-// --strict-comments config wiring (report 8.4-3)
-// ============================================================================
+// --strict-comments config wiring
 
 #[test]
 fn strict_comments_flag_wired_into_config() {
@@ -272,9 +262,7 @@ fn strict_comments_default_is_off() {
     );
 }
 
-// ============================================================================
-// rearrange_args: `--` end-of-options separator (审查 P0-1)
-// ============================================================================
+// rearrange_args: `--` end-of-options separator
 
 use utwget_cli::entry::rearrange_args_from;
 
@@ -331,13 +319,10 @@ fn rearrange_no_foo_rewrite_skipped_after_double_dash() {
     );
 }
 
-// ============================================================================
-// rearrange_args 取值对称化 + 正向旗标消费（审查 §3.4-A7）
-// ============================================================================
+// rearrange_args 取值对称化 + 正向旗标消费
 
 #[test]
 fn rearrange_missing_option_value_errors() {
-    // 回归（M8）：长/短选项在末尾缺值此前静默通过（长）或吞掉 URL
     // 语义（短），现在统一报错。
     assert!(rearrange_args_from(&argv(&["--output-file"])).is_err());
     assert!(rearrange_args_from(&argv(&["-O"])).is_err());
@@ -346,7 +331,6 @@ fn rearrange_missing_option_value_errors() {
 
 #[test]
 fn rearrange_short_option_takes_dash_prefixed_value() {
-    // 回归（M8）：`-O http://x` 此前把 URL 当 URL（拒绝 '-' 开头的
     // 值），与 getopt/wget 相反——下一参数即值。
     let out = rearrange_args_from(&argv(&["-O", "-weird-name.txt"])).unwrap();
     assert_eq!(out, argv(&["-O", "-weird-name.txt"]));
@@ -354,7 +338,6 @@ fn rearrange_short_option_takes_dash_prefixed_value() {
 
 #[test]
 fn positive_flags_are_consumed_into_config() {
-    // 回归（M19）：13 个 default-on 正向旗标此前声明了但从未消费。
     use utwget_cli::app::apply_args;
     use utwget_cli::args::Args;
 
@@ -418,10 +401,6 @@ fn positive_flags_are_consumed_into_config() {
     assert!(!config.no_dns_cache);
 }
 
-// ============================================================================
-// 审查 §4.2-H6：互斥/组合 sanity check（GNU main.c:1600-1930）
-// ============================================================================
-
 #[test]
 fn sanity_timestamping_with_noclobber_is_fatal() {
     let mut config = Config::default();
@@ -441,9 +420,6 @@ fn sanity_inet4_with_inet6_is_fatal() {
     assert!(err.is_err(), "-4 + -6 must be rejected (GNU main.c:1653)");
 }
 
-// 审查 P1-2.3：SOCKS 代理 scheme 不被支持——sanity check 在全部选项
-// 应用后检查最终配置值，socks 前缀的代理设置即报错（此前检索期
-// 剥掉前缀静默按 HTTP CONNECT 处理）。
 #[test]
 fn sanity_socks_proxy_is_fatal() {
     for (label, setting) in [
@@ -460,11 +436,7 @@ fn sanity_socks_proxy_is_fatal() {
             _ => config.proxy.ftp_proxy = Some("socks4://127.0.0.1:1080".into()),
         }
         let err = utwget_cli::app::sanity_checks(&mut config, &args);
-        assert!(
-            err.is_err(),
-            "SOCKS {} must be rejected (审查 P1-2.3)",
-            label
-        );
+        assert!(err.is_err(), "SOCKS {} must be rejected ", label);
         let msg = err.unwrap_err();
         assert!(
             msg.contains("not supported"),
@@ -552,8 +524,6 @@ fn sanity_output_document_with_convert_and_recursive_is_fatal() {
 
 #[test]
 fn retry_on_http_error_accepts_comma_list() {
-    // 审查 §4.3-M8：缺 value_delimiter 时 "404,500" 整体解析失败
-    // exit 2（GNU main.c:423 逗号列表语法）。
     use clap::Parser as _;
     let args = Args::try_parse_from(["utwget", "--retry-on-http-error=404,500"])
         .expect("comma list must parse");
@@ -562,8 +532,6 @@ fn retry_on_http_error_accepts_comma_list() {
 
 #[test]
 fn execute_commands_apply_at_position() {
-    // 审查 §4.3-M11：-e 按命令行位置即时生效（GNU getopt 循环内
-    // case 'e' 即时应用）——先前选项 → -e → 后续选项。
     use utwget_cli::entry::apply_cli_positional;
 
     // `-e tries=5 --tries=1` → GNU 语义 tries=1（后续选项覆盖）。

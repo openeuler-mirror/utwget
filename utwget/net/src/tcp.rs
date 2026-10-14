@@ -29,7 +29,6 @@ use std::time::Duration;
 /// `bind_addr` first. Used by `--bind-address`.
 ///
 /// This is the SINGLE socket-level bind+connect implementation for the
-/// whole workspace (架构 M2：此前 retriever 用约 200 行裸 libc 复制了
 /// 一份，net 层却 warn 后忽略 bind——两条路径行为分叉。现在 retriever
 /// 与 net 的 connect_single 都走这里).
 ///
@@ -53,7 +52,6 @@ use std::time::Duration;
 ///
 /// Returns the underlying `io::Error` on parse/bind/connect/poll failure.
 /// Parse a `--bind-address` string into a local `SocketAddr` for the
-/// given remote (审查 §4.9：H2 直连此前完全忽略 --bind-address，H1/H2
 /// 的解析逻辑必须单一来源)。裸 IP 接受（端口 0，OS 分配）；家族与
 /// remote 不匹配时回退到 remote 家族的通配地址。
 pub fn parse_bind_addr(bind_addr: &str, remote: &SocketAddr) -> io::Result<SocketAddr> {
@@ -105,7 +103,7 @@ pub fn connect_with_bind(
         } else {
             libc::AF_INET6
         };
-        // SOCK_CLOEXEC（审查 §4.2）：fd 会泄漏给子进程——`-b` 后台
+        // SOCK_CLOEXEC：fd 会泄漏给子进程——`-b` 后台
         // 模式 fork 或 askpass 子进程继承所有 socket，连接存续期间
         // 泄漏 fd。Linux 2.6.27+ 支持 socket type | SOCK_CLOEXEC。
         let sock_type = libc::SOCK_STREAM | libc::SOCK_CLOEXEC;
@@ -212,7 +210,7 @@ pub fn connect_with_bind(
                 // 避免 unwrap 残留。
                 // u128 毫秒数必须 clamp 到 c_int 正域：无界截断会把极大
                 // 的 --connect-timeout（如 u64::MAX ms）变成负数，而
-                // poll() 的负超时语义是"永久阻塞"（arch 4.3）。
+                // poll() 的负超时语义是"永久阻塞"。
                 let timeout_ms = if let Some(t) = timeout {
                     t.as_millis().min(libc::c_int::MAX as u128) as libc::c_int
                 } else {
@@ -226,10 +224,6 @@ pub fn connect_with_bind(
                         remaining.as_millis().min(libc::c_int::MAX as u128) as libc::c_int;
                     let r = libc::poll(&mut pfd, 1, remain_ms);
                     if r < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
-                        // 审查 §4.2：信号中断的 poll 此前与超时混为一谈
-                        //（poll_ret <= 0 一律当 TimedOut）——信号驱动的
-                        // 进程（SIGCHLD/SIGWINCH）会伪造超时。重试并
-                        // 按剩余时间继续。
                         continue;
                     }
                     break r;

@@ -78,10 +78,6 @@ pub fn cache_insert(host: &str, port: u16, addrs: Vec<SocketAddr>) {
     }
 }
 
-/// 审查 §3.4-A8：并发 resolver 线程上限。超时的 resolver 线程被
-/// detach 后仍阻塞在 getaddrinfo 直到系统解析返回——对 DNS 不可达
-/// 站点的批量爬取会无限积累线程。达到上限时降级为调用方线程内联
-/// 解析（超时暂不可执行，但后续 connect 仍有 --connect-timeout 兜底）。
 pub const MAX_ACTIVE_RESOLVERS: usize = 64;
 
 static ACTIVE_RESOLVERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -118,7 +114,7 @@ pub fn resolve_with_timeout(
     use std::net::ToSocketAddrs;
 
     let addrs = if let Some(dns_timeout) = timeout {
-        // 并发上限：满载时内联解析（审查 §3.4-A8）。
+        // 并发上限：满载时内联解析。
         if ACTIVE_RESOLVERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
             >= MAX_ACTIVE_RESOLVERS
         {

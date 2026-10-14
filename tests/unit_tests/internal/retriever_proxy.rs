@@ -1,10 +1,9 @@
-//! proxy 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! proxy 的 crate 内测试。
 
 #[cfg(test)]
 mod proxy_uri_tests {
     use ut_retriever::utils::proxy::*;
 
-    // 审查 P1-2.3：SOCKS 代理显式拒绝（不再静默按 HTTP CONNECT 处理）。
     #[test]
     fn socks_proxy_is_rejected() {
         use ut_core::config::Config;
@@ -42,7 +41,6 @@ mod proxy_uri_tests {
         assert_eq!(proxy.port, 8080);
     }
 
-    // H-10：代理绝对 URI 的 IPv6 字面量加方括号（RFC 3986 §3.2.2）
     #[test]
     fn ipv6_target_gets_brackets_in_proxy_uri() {
         use ut_core::config::Config;

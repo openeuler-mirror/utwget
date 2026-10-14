@@ -45,12 +45,10 @@ impl std::str::FromStr for ChecksumType {
     ///
     /// # Examples
     ///
-    /// ```
     /// use ut_metalink::checksum::ChecksumType;
     /// assert_eq!("md5".parse::<ChecksumType>().ok(), Some(ChecksumType::Md5));
     /// assert_eq!("SHA-256".parse::<ChecksumType>().ok(), Some(ChecksumType::Sha256));
     /// assert_eq!("unknown".parse::<ChecksumType>().ok(), None);
-    /// ```
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_ascii_lowercase().as_str() {
             "md5" => Ok(ChecksumType::Md5),
@@ -102,10 +100,7 @@ impl FileChecksum {
         Ok(actual.eq_ignore_ascii_case(&self.expected))
     }
 
-    /// 泛型哈希计算（审查 §4.8-L12：六个 compute_* 函数体此前完全
-    /// 相同仅 hasher 类型不同——复制粘贴。审查 §3.5 单源化：流式
-    /// 读取 + hex 编码逻辑再收敛到 `ut_core::hash::hash_reader`，
-    /// metalink 只负责算法类型与 MetalinkError 适配）。
+    /// 泛型哈希计算。
     fn compute_with<D: md5::Digest>(reader: impl Read) -> Result<String, MetalinkError> {
         ut_core::hash::hash_reader::<D>(reader).map_err(MetalinkError::Io)
     }

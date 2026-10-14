@@ -76,7 +76,7 @@ pub trait ContentExtractor: Send {
 /// converter kept a private, shrunken copy that had already drifted:
 /// `video[src]`, `audio[src/poster]`, `img[lowsrc/href]`,
 /// `table/td/th[background]`, `applet[code]` 等被提取并下载却不被
-/// 转换——-k 后这些资源仍指向远程 URL，离线浏览损坏（审查 §3.4-A1）。
+/// 转换——-k 后这些资源仍指向远程 URL，离线浏览损坏。
 ///
 /// wget 对照：tag_url_attributes 表（html-url.c:141-169），一个 tag
 /// 可对应多个属性。`meta[content]` 与 `base[href]` 在提取侧有专门

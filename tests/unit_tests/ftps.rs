@@ -8,9 +8,7 @@ use std::net::IpAddr;
 
 use ut_ftp::ftps::{parse_complete_response, validate_pasv_ip};
 
-// ============================================================================
 // parse_complete_response
-// ============================================================================
 
 #[test]
 fn parses_single_line_response() {
@@ -86,9 +84,7 @@ fn handles_lf_only_line_endings() {
     assert_eq!(consumed, data.len());
 }
 
-// ============================================================================
 // PASV bounce-attack validation
-// ============================================================================
 
 #[test]
 fn pasv_ip_matching_peer_is_accepted() {
@@ -99,9 +95,6 @@ fn pasv_ip_matching_peer_is_accepted() {
 
 #[test]
 fn pasv_ip_mismatching_peer_is_allowed_with_validation_hook() {
-    // M12: align with GNU wget — a mismatching PASV IP (NAT'd data server)
-    // is tolerated; the caller logs a warning. validate_pasv_ip still
-    // reports the mismatch so callers can warn, but the connection proceeds.
     let pasv: IpAddr = "10.0.0.1".parse().unwrap();
     let peer: IpAddr = "203.0.113.7".parse().unwrap();
     let _ = validate_pasv_ip(pasv, Some(peer));
@@ -132,9 +125,7 @@ fn pasv_ip_ipv6_peer_roundtrip() {
     assert!(validate_pasv_ip(pasv, Some(peer)).is_ok());
 }
 
-// ============================================================================
 // MDTM timestamp parsing unification (M16)
-// ============================================================================
 
 #[test]
 fn mdtm_timestamp_strict_parse_valid() {

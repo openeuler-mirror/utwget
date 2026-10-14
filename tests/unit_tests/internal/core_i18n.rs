@@ -1,4 +1,4 @@
-//! i18n 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! i18n 的 crate 内测试。
 
 use ut_core::i18n::{
     catalogs, get_translation, normalize_to_supported, set_locale, translate_with_args, MoCatalog,
@@ -9,7 +9,7 @@ use ut_core::i18n::{
 mod i18n_internal_tests {
     use super::*;
 
-    /// 回归（审查 §3.4-A5）：LANGUAGE 常见形态 `zh_CN.UTF-8` 必须剥
+    /// 回归：LANGUAGE 常见形态 `zh_CN.UTF-8` 必须剥
     /// codeset 并命中 zh-CN——旧三处复制的归一化逻辑产出
     /// "zh-CN.UTF-8" 无法命中，中文用户静默回退英文。
     #[test]
@@ -64,9 +64,6 @@ mod i18n_internal_tests {
 mod gettext_migration_tests {
     use super::*;
 
-    /// 审查 §4.9（gettext 迁移）守卫：.mo 目录必须覆盖 en 与 zh-CN，
-    /// 且两者 key 集合一致——防止 .po 编辑后忘记 msgfmt 就提交
-    /// （include_bytes! 缺文件会让构建失败，但内容陈旧只能靠这里）。
     #[test]
     fn embedded_catalogs_cover_all_locales_with_matching_keys() {
         let catalogs = catalogs();

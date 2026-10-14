@@ -1,4 +1,4 @@
-//! SSRF 防护域（审查 §3.6 拆分）：解析地址私有网段校验与 SSRF pin
+//! SSRF 防护域：解析地址私有网段校验与 SSRF pin
 //! （含 DNS rebinding 纵深）。
 //!
 //! 从 utils.rs 大杂烩按域拆出；`crate::utils::*` 路径经根模块
@@ -15,8 +15,8 @@ use crate::types::RetrieveError;
 ///
 /// Resolution goes through the SHARED DNS cache so the connector's own
 /// resolution (same cache, 60s TTL) reuses the validated addresses —
-/// the check and the connection observe the same answers (架构 SS-2；
-/// `--no-dns-cache` leaves a narrow re-resolution window, documented
+/// the check and the connection observe the same answers
+/// (`--no-dns-cache` leaves a narrow re-resolution window, documented
 /// residual).
 ///
 /// Returns `Err` (fail-closed) when any resolved address is

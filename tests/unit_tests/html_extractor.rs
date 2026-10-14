@@ -16,10 +16,6 @@ fn extract(html: &str) -> Vec<String> {
     results.into_iter().map(|r| r.url).collect()
 }
 
-// 审查 §5.5：以下 8 个用例此前**根本不调用 extractor**，只断言输入
-// 字符串 contains 自身——虚假覆盖（绿但无意义）。全部改写为真实
-// 调用 extract_urls 并断言提取结果。
-
 #[test]
 fn test_extract_urls_from_anchor() {
     let html = r#"<a href="https://example.com/page1">Link 1</a>
@@ -213,9 +209,7 @@ fn link_stylesheet_is_extracted_with_expect_css() {
     );
 }
 
-// ============================================================================
-// CSS @import string form (report 8.4-2)
-// ============================================================================
+// CSS @import string form
 
 #[test]
 fn css_import_quoted_string_form_extracted() {
@@ -254,9 +248,7 @@ fn css_quoted_string_without_import_not_extracted() {
     assert!(!links.iter().any(|l| l.url == "not-a-url"));
 }
 
-// ============================================================================
-// <link> rel 处理对齐 tag_handle_link + scheme 判定（审查 §4.4）
-// ============================================================================
+// <link> rel 处理对齐 tag_handle_link + scheme 判定
 
 #[test]
 fn link_alternate_stylesheet_expect_css() {
@@ -315,10 +307,6 @@ fn query_containing_scheme_is_relative() {
     );
     assert_eq!(classify_link_public("http://x/"), LinkType::Absolute);
 }
-
-// ============================================================================
-// 审查 §5.1-高2（编码链路）：提取路径的 meta charset / --remote-encoding
-// ============================================================================
 
 #[test]
 fn extract_latin1_page_urls_via_meta_charset() {

@@ -1,4 +1,4 @@
-//! http response 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! http response 的 crate 内测试。
 
 #[cfg(test)]
 mod leading_crlf_tests {
@@ -31,7 +31,6 @@ mod redirect_set_tests {
 
     #[test]
     fn is_redirect_matches_wget_set() {
-        // 架构 H-4：wget 仅跟随 300/301/302/303/307/308（http.c:103-107）
         for code in [300, 301, 302, 303, 307, 308] {
             let r = HttpResponse::new("HTTP/1.1".into(), code, "x".into());
             assert!(r.is_redirect(), "{} should be redirect", code);

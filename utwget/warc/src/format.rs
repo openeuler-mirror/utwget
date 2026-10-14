@@ -83,9 +83,9 @@ pub struct WarcHeader {
     pub gzip_compressed: bool,
     /// Reason for truncation if the record was truncated.
     pub truncated: Option<String>,
-    /// WARC-Refers-To（revisit 记录引用的原记录 UUID，审查 §4.7-M3）。
+    /// WARC-Refers-To。
     pub refers_to: Option<String>,
-    /// WARC-Profile（revisit profile URI，审查 §4.7-M3）。
+    /// WARC-Profile。
     pub profile: Option<String>,
     /// Optional wagon metadata.
     pub wagon: Option<String>,
@@ -133,7 +133,6 @@ impl WarcHeader {
     /// [WARC-Truncated: <reason>\r\n]
     /// [WARC-Wagon: <wagon>\r\n]
     /// \r\n
-    /// ```
     pub fn serialize(&self) -> Vec<u8> {
         // WARC header values must not contain raw CR/LF, otherwise a
         // malicious value (e.g. a target URI carrying a raw CR from a

@@ -1,8 +1,7 @@
-//! ftp client 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! ftp client 的 crate 内测试。
 
 #[cfg(test)]
 mod guard_tests {
-    // Inline coverage for the FTP command-injection guard (arch 4.4: the
     // ftp crate previously had zero tests outside ftps.rs EPSV parsing).
     use ut_ftp::validate_ftp_input;
 

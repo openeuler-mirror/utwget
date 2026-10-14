@@ -13,8 +13,6 @@ pub const WGET_ORIGINAL: &str = "/usr/local/bin/wget";
 
 /// 获取 utwget 二进制路径
 fn get_utwget_binary() -> PathBuf {
-    // 审查 5-2：CARGO_BIN_EXE_utwget 优先（cargo 为同包集成测试目标
-    // 设置，fresh checkout 也有正确路径）；其余候选回退。
     if let Ok(exe) = std::env::var("CARGO_BIN_EXE_utwget") {
         return PathBuf::from(exe);
     }

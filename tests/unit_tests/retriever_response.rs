@@ -104,7 +104,6 @@ fn informational_response_is_skipped() {
     assert_eq!(leftover, b"FINAL");
 }
 
-// H-1: -O 显式指定时 Content-Disposition 不得覆盖输出路径（wget http.c:2319）
 #[test]
 fn content_disposition_ignored_when_output_document_set() {
     // resolve_output_location 是私有方法，这里验证配置门控语义：
@@ -118,10 +117,6 @@ fn content_disposition_ignored_when_output_document_set() {
     let cd_applies = output_document.is_none();
     assert!(!cd_applies, "CD must be ignored when -O is given");
 }
-
-// =============================================================================
-// 协议审查 H3：1xx 中间响应数量上限（read_response_head）
-// =============================================================================
 
 fn interim_stream(count: usize) -> Vec<u8> {
     let mut wire = String::new();

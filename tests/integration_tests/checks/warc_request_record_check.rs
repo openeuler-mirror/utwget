@@ -1,4 +1,3 @@
-//! 审查（功能完整性）回归：WARC Request 记录必须写入。
 //!
 //! write_request（WarcWriter）此前从未在生产路径调用——只有
 //! Response 记录，Request 记录是死代码。本测试用本地一次性 HTTP
@@ -65,9 +64,7 @@ fn warc_contains_request_record() {
     let _ = std::fs::remove_dir_all(&out_dir);
 }
 
-// ============================================================================
-// --warc-keep-log 必须归档实际日志（审查功能6）
-// ============================================================================
+// --warc-keep-log 必须归档实际日志
 
 #[test]
 fn warc_keep_log_archives_actual_log() {

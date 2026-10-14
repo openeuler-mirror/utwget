@@ -12,9 +12,7 @@ fn ip(s: &str) -> IpAddr {
     s.parse().unwrap()
 }
 
-// ============================================================================
 // Public / non-private addresses (must NOT be flagged)
-// ============================================================================
 
 #[test]
 fn public_ipv4_not_private() {
@@ -29,9 +27,7 @@ fn public_ipv6_not_private() {
     assert!(!is_private_ip(&ip("2606:4700::1111")));
 }
 
-// ============================================================================
 // RFC 1918 + loopback + link-local (must be flagged)
-// ============================================================================
 
 #[test]
 fn rfc1918_ranges_flagged() {
@@ -69,9 +65,7 @@ fn ipv6_specials_flagged() {
     assert!(is_private_ip(&ip("ff02::1"))); // multicast
 }
 
-// ============================================================================
 // Regression: IPv4-mapped IPv6 must classify as its embedded IPv4 (H-2)
-// ============================================================================
 
 #[test]
 fn ipv4_mapped_loopback_flagged() {
@@ -117,9 +111,7 @@ fn ipv4_mapped_normalization_excludes_special_v6() {
     assert!(is_private_ip(&ip("::1")));
 }
 
-// ============================================================================
 // TLS config cache signature completeness (M18) — behavioral note
-// ============================================================================
 
 // The cache-signature fix is exercised indirectly: TlsConfig::from_core
 // copies crl_file/pinned_pubkey, and RustlsConnector::new() keys its cache
@@ -129,9 +121,7 @@ fn ipv4_mapped_normalization_excludes_special_v6() {
 // by the pinnedpubkey e2e behavior (pin enforced even with
 // --no-check-certificate), which would fail with a cache collision.
 
-// ============================================================================
 // DNS cache bounded eviction (M23)
-// ============================================================================
 
 #[test]
 fn dns_cache_insert_and_lookup_roundtrip() {

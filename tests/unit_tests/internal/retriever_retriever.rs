@@ -1,4 +1,4 @@
-//! retriever 主模块的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! retriever 主模块的 crate 内测试。
 
 #[cfg(test)]
 mod shared_downloaded_tests {
@@ -11,7 +11,7 @@ mod shared_downloaded_tests {
         Retriever::new(Arc::new(ut_core::Config::default()), progress)
     }
 
-    /// 回归（审查高危#2）：并行 worker 必须共享会话级字节计数，
+    /// 回归：并行 worker 必须共享会话级字节计数，
     /// 否则 N 个 worker 各自对比 --quota，总量可达 N×quota。
     #[test]
     fn session_downloaded_aggregates_shared_counter() {

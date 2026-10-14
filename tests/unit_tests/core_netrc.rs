@@ -6,9 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use ut_core::netrc::NetrcDb;
 
-// ============================================================================
 // Basic Parsing Tests
-// ============================================================================
 
 #[test]
 fn test_netrc_new() {
@@ -90,9 +88,7 @@ account myaccount
     // Account is stored but not returned by lookup
 }
 
-// ============================================================================
 // Lookup Tests
-// ============================================================================
 
 #[test]
 fn test_lookup_case_insensitive() {
@@ -164,9 +160,7 @@ password mypass
     assert!(db.lookup("ftp.example.com").is_none());
 }
 
-// ============================================================================
 // Format Variations Tests
-// ============================================================================
 
 #[test]
 fn test_parse_with_comments() {
@@ -241,9 +235,7 @@ password mypass
     assert_eq!(creds.username, "myuser");
 }
 
-// ============================================================================
 // File Loading Tests
-// ============================================================================
 
 #[test]
 fn test_load_from_file() {
@@ -275,8 +267,6 @@ password testpass
 
 #[test]
 fn test_load_from_file_nonexistent() {
-    // 代码审查 S7 修复后，.netrc 不存在时返回 Ok(()) 静默跳过
-    // （与 GNU wget 行为一致：~/.netrc 不存在不是错误）。
     let mut db = NetrcDb::new();
     let path = PathBuf::from("/nonexistent/path/netrc");
 
@@ -288,9 +278,7 @@ fn test_load_from_file_nonexistent() {
     );
 }
 
-// ============================================================================
 // Macro Definition Tests
-// ============================================================================
 
 #[test]
 fn test_parse_with_macdef() {
@@ -309,9 +297,7 @@ get file.txt
     assert!(!db.is_empty());
 }
 
-// ============================================================================
 // Edge Cases
-// ============================================================================
 
 #[test]
 fn test_parse_empty_content() {
@@ -391,9 +377,7 @@ machine ftp.example.com
     assert!(db.lookup("ftp.example.com").is_none());
 }
 
-// ============================================================================
-// macdef 宏体到空行为止（审查 §4.1）
-// ============================================================================
+// macdef 宏体到空行为止
 
 #[test]
 fn macdef_does_not_swallow_following_entries() {
@@ -414,9 +398,7 @@ fn macdef_does_not_swallow_following_entries() {
     assert_eq!(b.username, "ub");
 }
 
-// ============================================================================
-// 双引号 token（审查 §4.1 低危）
-// ============================================================================
+// 双引号 token
 
 #[test]
 fn netrc_double_quoted_tokens_parse() {

@@ -1,4 +1,4 @@
-//! retriever url_queue 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! retriever url_queue 的 crate 内测试。
 
 #[cfg(test)]
 mod normalize_tests {

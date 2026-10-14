@@ -4,9 +4,7 @@ use ut_core::types::{CaseRestriction, RestrictOs};
 use ut_core::utils::safe_filename_with_restrictions;
 use ut_core::utils::{format_timestamp, parse_size_string, safe_filename};
 
-// ============================================================================
 // safe_filename Tests
-// ============================================================================
 
 #[test]
 fn test_safe_filename_simple() {
@@ -33,9 +31,6 @@ fn test_safe_filename_no_extension() {
     assert_eq!(safe_filename("filename"), "filename");
 }
 
-// 审查 §3.5：Windows 保留设备名单源化——stem 判定逻辑收敛到 core，
-// URL 派生与 Content-Disposition 派生两条路径统一（前缀仅 cfg(windows)
-// 生效，Linux 无危害不改名）。
 #[test]
 fn test_windows_reserved_stem_detection() {
     use ut_core::utils::is_windows_reserved_stem;
@@ -87,9 +82,7 @@ fn test_safe_filename_control_chars() {
     assert!(result.contains("\\x"));
 }
 
-// ============================================================================
 // safe_filename_with_restrictions Tests
-// ============================================================================
 
 #[test]
 fn test_safe_filename_restrictions_unix() {
@@ -171,9 +164,7 @@ fn test_safe_filename_restrictions_empty() {
     assert_eq!(result, "_");
 }
 
-// ============================================================================
 // parse_size_string Tests
-// ============================================================================
 
 #[test]
 fn test_parse_size_string_bytes() {
@@ -240,9 +231,7 @@ fn test_parse_size_string_large() {
     assert_eq!(parse_size_string("1000K"), Some(1000 * 1024));
 }
 
-// ============================================================================
 // format_timestamp Tests
-// ============================================================================
 
 #[test]
 fn test_format_timestamp_epoch() {
@@ -274,9 +263,7 @@ fn test_format_timestamp_large() {
     assert!(result.contains("2100"));
 }
 
-// ============================================================================
 // Edge Cases
-// ============================================================================
 
 #[test]
 fn test_safe_filename_preserves_extension() {
@@ -315,9 +302,7 @@ fn test_format_timestamp_consistency() {
     assert_ne!(fmt1, fmt2);
 }
 
-// ============================================================================
 // Content-Disposition RFC5987 path-separator stripping (security M2)
-// ============================================================================
 
 #[test]
 fn content_disposition_rfc5987_strips_path_separators() {
@@ -343,9 +328,7 @@ fn content_disposition_rfc5987_normal_name_unchanged() {
     assert_eq!(name, "report 2026.pdf");
 }
 
-// ============================================================================
 // Stale keep-alive connection retryability (M1)
-// ============================================================================
 
 #[test]
 fn stale_connection_error_is_retryable() {
@@ -397,9 +380,7 @@ fn safe_filename_esc_still_governed_by_ctrl_flag() {
     assert_eq!(result, "a\\x1Bb");
 }
 
-// ============================================================================
-// 重定向超限是终态错误（审查 P0-6）
-// ============================================================================
+// 重定向超限是终态错误
 
 #[test]
 fn too_many_redirects_is_terminal_not_retryable() {

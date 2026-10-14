@@ -1,4 +1,4 @@
-//! http chunked 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! http chunked 的 crate 内测试。
 
 use std::io;
 use std::io::Cursor;
@@ -39,7 +39,7 @@ mod chunked_tests {
 #[cfg(test)]
 mod chunked_edge_tests {
     // Edge-case coverage for the protocol-critical chunked decoder
-    // (arch 4.4: previously only happy-path + oversized-line were tested).
+    // .
     use std::io::Cursor;
     use ut_http::chunked::ChunkedReader;
 
@@ -123,7 +123,6 @@ mod max_chunk_size_tests {
     use super::*;
     #[test]
     fn oversized_chunk_size_rejected() {
-        // 架构 H-7：16 MiB 上限——0x1000001 = 16MiB+1 必须拒绝
         let data = b"1000001\r\n";
         let mut cur = std::io::Cursor::new(&data[..]);
         let mut r = ChunkedReader::new(&mut cur);

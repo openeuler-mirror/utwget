@@ -72,11 +72,6 @@ pub fn parse_listing(raw: &str) -> Vec<FtpEntry> {
             .filter_map(|l| parse_windows_entry(l))
             .collect(),
         ListingFormat::Vms => lines.iter().filter_map(|l| parse_vms_entry(l)).collect(),
-        // 审查 §4.4：Unknown 格式的三连兜底此前把 banner/垃圾行也当
-        // 条目（"Welcome to VMS FTP server" → unix 解析出 name="FTP
-        // server"）。加结构判据：unix 行必须有权限串（真实 LIST 行以
-        // "-rw-r--r--" 开头）、windows 行必须有日期、VMS 行必须有
-        // ";version"（parse_vms_entry 内已强制）。
         ListingFormat::Unknown => lines
             .iter()
             .filter_map(|l| {
@@ -216,10 +211,6 @@ pub fn parse_unix_listing(raw: &str) -> Vec<FtpEntry> {
 /// some IIS emulations:
 /// `permissions links owner size month day [year|time] filename`.
 ///
-/// 协议审查 F2：此前强制 8 字段且把 parts[4] 当 size——无 group 列时
-/// size 位上是月份名，解析失败导致整行被静默丢弃（递归 FTP 对该类
-/// 服务器返回空列表）。现在以"月份令牌"定位日期三元组，按其位置
-/// 反推 size 与 owner/group 布局，两种格式均容忍。
 ///
 /// # Arguments
 /// * `line` - A single Unix listing line.
@@ -490,7 +481,7 @@ fn parse_windows_entry(line: &str) -> Option<FtpEntry> {
 /// # Returns
 /// `Some(DateTime<Utc>)` if both strings are valid, `None` otherwise.
 fn parse_windows_datetime(date_str: &str, time_str: &str) -> Option<DateTime<Utc>> {
-    // Date format: MM-DD-YYYY（IIS 常见两位年变体 MM-DD-YY，审查 §4.4）
+    // Date format: MM-DD-YYYY
     let date_parts: Vec<&str> = date_str.split('-').collect();
     if date_parts.len() != 3 {
         return None;
@@ -572,9 +563,6 @@ fn parse_vms_entry(line: &str) -> Option<FtpEntry> {
         return None;
     }
 
-    // 审查 §4.4：VMS 条目必须有 ";version" 标记——此前 else 兜底把
-    // 任何无法归类的行（服务器 banner、空提示等）当条目返回，垃圾
-    // 行变假文件。Unknown 格式的三连 or_else 兜底同样受益。
     if !trimmed.contains(';') {
         return None;
     }
@@ -718,7 +706,7 @@ fn month_abbrev_to_num(s: &str) -> Option<u32> {
 }
 
 /// Parse a Unix permission string (`rwxr-xr-x`, the 9 chars after the
-/// type char) into mode bits (架构 F12)。
+/// type char) into mode bits 。
 ///
 /// `s` may include the leading type char (`-rw-r--r--`); it is skipped.
 /// Returns `None` for malformed input or non-Unix formats.
@@ -746,9 +734,6 @@ pub fn parse_permission_string(s: &str) -> Option<u32> {
             b'-' => 0,
             _ => return None,
         };
-        // 审查 §4.4 低危：特殊权限位此前全部丢失——s/S（owner 位）是
-        // setuid（0o4000）、s/S（group 位）是 setgid（0o2000）、t/T
-        // （other 位）是 sticky（0o1000）。
         match (i, b) {
             // owner exec 位（i=2）的 s/S = setuid，group（i=5）= setgid，
             // other（i=8）的 t/T = sticky。

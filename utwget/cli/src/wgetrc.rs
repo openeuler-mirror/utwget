@@ -14,7 +14,6 @@
 //! key = value
 //! flag = on
 //! other_flag = off
-//! ```
 //!
 //! Lines starting with `#` are comments. Settings can be:
 //! - Key-value pairs: `key = value`
@@ -42,7 +41,6 @@
 //! let mut config = ut_core::Config::default();
 //! WgetrcParser::apply(&commands, &mut config)?;
 //! # Ok::<(), ut_core::error::WgetError>(())
-//! ```
 
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -108,6 +106,7 @@ impl WgetrcParser {
     /// let commands = WgetrcParser::parse(Path::new("/etc/wgetrc"))?;
     /// # Ok::<(), ut_core::error::WgetError>(())
     /// ```
+    ///
     /// Parse wgetrc content from a string (test/helper convenience;
     /// file loading goes through [`Self::parse`]).
     pub fn parse_str(content: &str) -> Result<Vec<WgetrcCommand>, WgetError> {
@@ -124,9 +123,8 @@ impl WgetrcParser {
         Ok(commands)
     }
 
-    /// 审查 §4.2-H5：带行号的解析（GNU run_wgetrc 逐行报"文件+行号"）。
     pub fn parse_numbered(path: &Path) -> Result<Vec<(usize, WgetrcCommand)>, WgetError> {
-        // Size cap (arch L3): a multi-gigabyte config is corrupt or hostile.
+        // Size cap : a multi-gigabyte config is corrupt or hostile.
         const MAX_WGETRC_SIZE: u64 = 16 * 1024 * 1024;
         if let Ok(md) = fs::metadata(path) {
             if md.len() > MAX_WGETRC_SIZE {
@@ -242,9 +240,6 @@ impl WgetrcParser {
         commands: &[WgetrcCommand],
         config: &mut ut_core::Config,
     ) -> Result<(), ConfigError> {
-        // 审查 §4.2-H5：GNU 语义是逐行统计错误、**继续应用其余行**
-        // （init.c:706-731）——此前 `?` 遇到第一个错误行即中止，其后
-        // 所有合法配置全部不生效。
         let mut first_err = None;
         for cmd in commands {
             if let Err(e) = Self::apply_command(cmd, config) {
@@ -259,9 +254,6 @@ impl WgetrcParser {
         }
     }
 
-    /// 审查 §4.2-H5：带行号的错误收集（GNU run_wgetrc 语义）：应用
-    /// 全部命令、返回每个失败行 (行号, 错误)——调用方逐条打印
-    /// "文件:行号: 错误" 并在存在错误时 exit 2（init.c:806-808）。
     pub fn apply_numbered(
         commands: &[(usize, WgetrcCommand)],
         config: &mut ut_core::Config,
@@ -336,9 +328,6 @@ impl WgetrcParser {
         let key = normalize_wgetrc_key(&key);
 
         match Self::apply_set_key(&key, value, config) {
-            // 架构 #5（功能实测）：GNU wget 对 wgetrc 键的连字符与
-            // 下划线形态等价（init.c 变量表两种都收）。未知键自动尝试
-            // 另一种形态后再报错。
             Err(ConfigError::UnknownOption(k)) => {
                 let alt = if k.contains('-') {
                     k.replace('-', "_")
@@ -637,7 +626,6 @@ impl WgetrcParser {
             "prefer_family" | "prefer-family" => {
                 config.prefer_family = parse_address_family(value)?;
             }
-            // ── 审查 §5.7：wgetrc 未接线变量（normalize 表有紧凑拼写
             // 别名但 apply_set 无处理器 → UnknownOption）──
             "warc_dedup" | "warc-dedup" | "warcdedup" => {
                 config.warc.cdx_dedup_filename = Some(value.to_string());
@@ -677,7 +665,6 @@ impl WgetrcParser {
                 config.reject_log = Some(PathBuf::from(value));
             }
             "certificate_type" | "certificate-type" | "certificatetype" => {
-                // 审查 4.1b：单源解析器（此前与 CLI 两侧手写）。
                 config.tls.cert_type =
                     crate::value_parsers::parse_key_file_type(value).map_err(|reason| {
                         ConfigError::InvalidValue {
@@ -687,7 +674,6 @@ impl WgetrcParser {
                     })?;
             }
             "private_key_type" | "private-key-type" | "privatekeytype" => {
-                // 审查 4.1b：单源解析器。
                 config.tls.private_key_type = crate::value_parsers::parse_key_file_type(value)
                     .map_err(|reason| ConfigError::InvalidValue {
                         option: "private-key-type".to_string(),
@@ -739,7 +725,6 @@ impl WgetrcParser {
             "header" => {
                 // wget init.c cmd_spec_header：wgetrc 路径同样校验，
                 // 非法头部按命令错误拒绝（不 exit）。空值 = 清空头部
-                // 列表（审查 §3.4-A6/M6：此前压入空串而非清空，与 CLI
                 // 路径的清空语义不一致）。
                 if value.is_empty() {
                     config.http.headers.clear();
@@ -798,7 +783,6 @@ impl WgetrcParser {
             "compression" => {
                 #[cfg(feature = "compression")]
                 {
-                    // 审查 4.1b：单源解析器（此前与 CLI 两侧手写）。
                     config.compression = crate::value_parsers::parse_compression_mode(value)
                         .map_err(|reason| ConfigError::InvalidValue {
                             option: key.to_string(),
@@ -807,9 +791,6 @@ impl WgetrcParser {
                 }
             }
             "progress" => {
-                // 审查 4.1b：单源解析器——wgetrc 路径此前只认 bar/dot
-                //（写 progress = dot:default 会 fatal），CLI 路径支持
-                // 全部参数形式；能力分叉修复（与 CLI 入口一致）。
                 let (style, _) =
                     crate::value_parsers::parse_progress_style(value).map_err(|reason| {
                         ConfigError::InvalidValue {
@@ -832,8 +813,6 @@ impl WgetrcParser {
                 config.iri.remote_encoding = Some(value.to_string());
             }
             "restrict_file_names" | "restrict-file-names" => {
-                // 审查 §3.4-A6/M4：与 CLI 共用单一解析器填充
-                // filename_restrictions（双份真相源已删除）。
                 crate::config_mapping::parse_restrict_file_names(value, config).map_err(
                     |reason| ConfigError::InvalidValue {
                         option: "restrict-file-names".to_string(),
@@ -842,8 +821,6 @@ impl WgetrcParser {
                 )?;
             }
             _ => {
-                // 审查 §5.7：GNU 已知但 utwget 未实现的变量——接受并
-                // 告警忽略（GNU 的已知变量误报未知比实现缺失更糟；
                 // 真正未知的变量仍按 GNU 语义 exit 2）。
                 if KEY_ACCEPT_IGNORE.contains(&key) {
                     eprintln!(
@@ -900,7 +877,6 @@ impl WgetrcParser {
         let key = normalize_wgetrc_key(&key);
 
         match Self::apply_onoff_key(&key, flag, config) {
-            // 架构 #5：同 apply_set——连字符/下划线等价。
             Err(ConfigError::UnknownOption(k)) => {
                 let alt = if k.contains('-') {
                     k.replace('-', "_")
@@ -1042,7 +1018,6 @@ impl WgetrcParser {
             "remove_listing" | "remove-listing" => {
                 config.ftp.remove_listing = flag;
             }
-            // ── 审查 §5.7：OnOff 未接线变量 ──
             "convert_file_only" | "convert-file-only" | "convertfileonly" => {
                 config.convert_file_only = flag;
             }
@@ -1054,7 +1029,6 @@ impl WgetrcParser {
             "add_host_dir" | "add-host-dir" | "addhostdir" => {
                 config.no_host_directories = !flag;
             }
-            // ── 审查 §5.7：OnOff 的 warc 布尔族 ──
             "warc_cdx" | "warc-cdx" | "warccdx" => {
                 config.warc.cdx = flag;
             }
@@ -1095,12 +1069,9 @@ impl WgetrcParser {
                 config.xattr = flag;
             }
             "metalink_over_http" | "metalink-over-http" => {
-                // 审查 §3.4-A6/M5：normalize 表映射 metalinkoverhttp →
-                // metalink-over-http 但无 handler，静默 UnknownOption。
                 config.metalink.over_http = flag;
             }
             "show_progress" | "show-progress" => {
-                // 审查 §3.4-A6/M5：showprogress → show-progress 同上。
                 // on/off 仅控制是否显示进度条（off → 强制非滚动），
                 // 样式仍由 progress 决定，与 CLI 的 force_noscroll 逻辑
                 // 一致。
@@ -1108,7 +1079,6 @@ impl WgetrcParser {
             }
             "iri" => {
                 // --iri / --no-iri toggle (default is on)。
-                // 审查 §3.4-A6/M5：空实现修复，wgetrc 值真正生效。
                 config.iri.enabled = flag;
             }
             "cache" => {
@@ -1149,20 +1119,11 @@ impl WgetrcParser {
                 config.recursive.use_robots = flag;
             }
             "trust_server_names" | "trust-server-names" => {
-                // 审查 §3.4-A6/M5：空实现修复——此前注释称 "handled at
-                // app level" 但 app 层只读 CLI，wgetrc 值被静默丢弃。
                 config.trust_server_names = flag;
             }
-            // 审查 P1-2.4：GNU init.c:141 "alwaysrest"（deprecated，
-            // 即 --continue）——normalize 映射此前无 apply 分支，wgetrc
-            // 写该变量会 fatal exit 2。
             "always-rest" => {
                 config.continue_download = flag;
             }
-            // 审查 P1-2.4：GNU HAVE_SSL 的四个 FTPS 布尔变量
-            // （init.c:211-214）——normalize 映射此前无 apply 分支，
-            // wgetrc 路径 fatal 而 CLI 路径正常（同一选项两条路径生死
-            // 不一致）。
             "ftps-implicit" => {
                 config.ftp.ftps_implicit = flag;
             }
@@ -1175,14 +1136,10 @@ impl WgetrcParser {
             "ftps-fallback-to-ftp" => {
                 config.ftp.ftps_fallback = flag;
             }
-            // 审查 P1-2.6：GNU init.c "keepbadhash"——config 字段此前
-            // 不存在（KEY_ACCEPT_IGNORE 告警忽略）；接线后从忽略表移除。
             "keep-badhash" => {
                 config.metalink.keep_badhash = flag;
             }
             _ => {
-                // 审查 §5.7：同 apply_set——GNU 已知但未实现的变量接受
-                // 并告警忽略；真正未知的变量按 GNU 语义 exit 2。
                 if KEY_ACCEPT_IGNORE.contains(&key) {
                     eprintln!(
                         "utwget: warning: wgetrc variable \"{}\" is recognized but not supported; ignoring.",
@@ -1228,8 +1185,6 @@ impl WgetrcParser {
                         reason: "missing value".to_string(),
                     });
                 }
-                // 审查 §3.4-A6/M5：多参数命令式写法（`accept *.html *.css`）
-                // 此前静默丢弃——GNU wget 以逗号拼接（init.c commands）。
                 Self::apply_set(&key, &args.join(","), config)?;
                 return Ok(());
             }
@@ -1238,8 +1193,6 @@ impl WgetrcParser {
         Ok(())
     }
 }
-/// 审查 §5.7：GNU wget 已知但 utwget 未实现的 wgetrc 变量——
-/// wgetrc 中出现时接受并告警忽略（不按未知变量 fatal）。
 const KEY_ACCEPT_IGNORE: &[&str] = &[
     // 紧凑与连字符两种拼写（normalize 后为连字符形式）。
     "askpassword",
@@ -1253,17 +1206,14 @@ const KEY_ACCEPT_IGNORE: &[&str] = &[
     "noconfig",
     "no-config", // 配置文件控制
     "ftp_stmlf",
-    "ftp-stmlf", // 仅 VMS
-    "wdebug",    // 仅 WATT32
-    // 审查 P1-2.4：CLI 路径接受+告警（config_mapping.rs），wgetrc
-    // 路径此前 fatal——两条路径对齐为接受+告警忽略。
+    "ftp-stmlf",            // 仅 VMS
+    "wdebug",               // 仅 WATT32
     "dot-style",            // GNU deprecated（init.c:197）；CLI --dot-style 同为告警忽略
     "bind-dns-address",     // 需要 c-ares（GNU HAVE_LIBCARES 条件编译）
     "dns-servers",          // 同上（init.c:190）
     "show-all-dns-entries", // DNS 统计展示能力缺失（init.c:324）
 ];
 
-/// 审查 §5.7：wgetrc 布尔取值解析（on/yes/1 → true，off/no/0 → false；
 /// GNU cmd_boolean_internal init.c:1014-1033）。
 pub fn parse_wgetrc_bool(value: &str) -> Result<bool, ConfigError> {
     let v = value.trim();
@@ -1279,7 +1229,7 @@ pub fn parse_wgetrc_bool(value: &str) -> Result<bool, ConfigError> {
     }
 }
 
-/// Shared parser（审查 §3.2）：取值解析单源化到 `value_parsers`。
+/// Shared parser：取值解析单源化到 `value_parsers`。
 /// 此处仅做错误类型适配（`String` → `ConfigError::InvalidValue`）。
 fn parse_secure_protocol(s: &str) -> Result<ut_core::SecureProtocol, ConfigError> {
     crate::value_parsers::parse_secure_protocol(s).map_err(|reason| ConfigError::InvalidValue {
@@ -1288,7 +1238,7 @@ fn parse_secure_protocol(s: &str) -> Result<ut_core::SecureProtocol, ConfigError
     })
 }
 
-/// Shared parser（审查 §3.2）：ms/s/m/h 后缀解析单源化到
+/// Shared parser：ms/s/m/h 后缀解析单源化到
 /// `value_parsers::parse_duration_str`，此处仅做错误类型适配。
 fn parse_duration(s: &str) -> Result<Option<std::time::Duration>, ConfigError> {
     crate::value_parsers::parse_duration_str(s).map_err(|reason| ConfigError::InvalidValue {
@@ -1297,7 +1247,7 @@ fn parse_duration(s: &str) -> Result<Option<std::time::Duration>, ConfigError> {
     })
 }
 
-/// Shared parser（审查 §3.2）：`--prefer-family` 取值解析单源化到
+/// Shared parser：`--prefer-family` 取值解析单源化到
 /// `value_parsers::parse_address_family`（GNU 语义：`IPv4` 意为
 /// *优先* IPv4），此处仅做错误类型适配。
 fn parse_address_family(s: &str) -> Result<ut_core::AddressFamily, ConfigError> {
@@ -1350,7 +1300,6 @@ fn normalize_wgetrc_key(key: &str) -> String {
         "followtags" => "follow-tags".to_string(),
         "forcehtml" => "force-html".to_string(),
         "ftppassword" => "ftp-password".to_string(),
-        // 审查 P1-2.4：GNU 的 deprecated 别名（init.c:206 "ftppasswd"）。
         "ftppasswd" => "ftp-password".to_string(),
         "ftpproxy" => "ftp-proxy".to_string(),
         "ftpuser" => "ftp-user".to_string(),
@@ -1408,7 +1357,6 @@ fn normalize_wgetrc_key(key: &str) -> String {
         "proxypassword" => "proxy-password".to_string(),
         "proxyuser" => "proxy-user".to_string(),
         "randomwait" => "random-wait".to_string(),
-        // 审查 P1-2.4：GNU init.c:324 "showalldnsentries"。
         "showalldnsentries" => "show-all-dns-entries".to_string(),
         "readtimeout" => "read-timeout".to_string(),
         "reclevel" => "level".to_string(),

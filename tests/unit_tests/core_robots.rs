@@ -2,9 +2,7 @@
 
 use ut_core::robots::RobotParser;
 
-// ============================================================================
 // Basic Parsing Tests
-// ============================================================================
 
 #[test]
 fn test_robots_new() {
@@ -76,9 +74,7 @@ Disallow: /private/
     );
 }
 
-// ============================================================================
 // User-Agent Matching Tests
-// ============================================================================
 
 #[test]
 fn test_user_agent_wildcard() {
@@ -151,9 +147,7 @@ Disallow: /
     );
 }
 
-// ============================================================================
 // Allow Directive Tests
-// ============================================================================
 
 #[test]
 fn test_allow_override_disallow() {
@@ -165,9 +159,6 @@ Allow: /tmp/public/
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
 
-    // 架构 B1：wget 首匹配语义（res.c:461-476）——文件顺序第一条
-    // 匹配的规则生效。/tmp/secret 与 /tmp/public/file 的第一条匹配
-    // 都是 Disallow: /tmp/ → 两者皆禁。
     assert_eq!(
         parser.is_allowed("example.com", "http://example.com/tmp/secret"),
         Some(false)
@@ -188,8 +179,6 @@ Allow: /public/
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
 
-    // 架构 B1：首匹配——Disallow: / 在 Allow: /public/ 之前，
-    // /public/file 的第一条匹配是 Disallow: / → 禁。
     assert_eq!(
         parser.is_allowed("example.com", "http://example.com/private/file"),
         Some(false)
@@ -200,9 +189,7 @@ Allow: /public/
     );
 }
 
-// ============================================================================
 // Path Matching Tests
-// ============================================================================
 
 #[test]
 fn test_path_exact_match() {
@@ -275,18 +262,13 @@ Disallow: *
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
 
-    // 架构 B4：wget 不支持 '*' 通配符——"Disallow: *" 是字面量路径
-    // "*"，对实际 URL 永不匹配（res.c）。此前按 Google 语义视为
-    // 匹配一切，与 wget 相反。
     assert_eq!(
         parser.is_allowed("example.com", "http://example.com/any/path"),
         Some(true)
     );
 }
 
-// ============================================================================
 // Crawl Delay Tests
-// ============================================================================
 
 #[test]
 fn test_crawl_delay() {
@@ -324,9 +306,7 @@ fn test_crawl_delay_not_set() {
     assert_eq!(parser.crawl_delay("example.com"), None);
 }
 
-// ============================================================================
 // Sitemap Tests
-// ============================================================================
 
 #[test]
 fn test_sitemap() {
@@ -372,9 +352,7 @@ Sitemap: https://example.com/sitemap.xml
     assert_eq!(sitemaps.len(), 1);
 }
 
-// ============================================================================
 // Multiple Hosts Tests
-// ============================================================================
 
 #[test]
 fn test_multiple_hosts() {
@@ -420,9 +398,7 @@ fn test_host_case_insensitive() {
     );
 }
 
-// ============================================================================
 // Comments Tests
-// ============================================================================
 
 #[test]
 fn test_comments() {
@@ -441,9 +417,7 @@ Disallow: /admin/
     );
 }
 
-// ============================================================================
 // Edge Cases
-// ============================================================================
 
 #[test]
 fn test_unknown_host() {
@@ -524,8 +498,6 @@ Allow: /a/b/c/
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
 
-    // 架构 B1：wget 首匹配（res.c:461-476），不是最长匹配——三条
-    // 规则的第一条 Disallow: /a/ 对所有 /a/ 下路径都生效。
     assert_eq!(
         parser.is_allowed("example.com", "http://example.com/a/x"),
         Some(false)
@@ -561,8 +533,6 @@ Disallow: /admin/
     );
 }
 
-// B2：UA 组匹配对齐 res.c:109-124——"wget" 组恒生效（此前按完整 UA
-// 等值比较而失效，导致按 wget 编写的 robots 被无视而过度抓取）
 #[test]
 fn test_wget_user_agent_group_is_honored() {
     let content = r#"
@@ -606,7 +576,6 @@ Disallow: /google-only/
     );
 }
 
-// B3：纯字节前缀（res.c matches()）——Disallow: /docu 挡 /document
 #[test]
 fn test_prefix_is_pure_byte_prefix() {
     let content = r#"
@@ -625,8 +594,6 @@ Disallow: /docu
     );
 }
 
-// B5：%2F 不解码（res.c DECODE_MAYBE）——Disallow: /a%2Fb 不作为
-// 跨层前缀 /a/b 匹配
 #[test]
 fn test_percent2f_not_decoded() {
     let content = r#"

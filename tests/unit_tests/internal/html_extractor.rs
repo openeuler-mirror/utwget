@@ -1,8 +1,7 @@
-//! html extractor 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! html extractor 的 crate 内测试。
 
 #[cfg(test)]
 mod extractor_tests {
-    // Inline coverage for the recursive-download driver (arch 4.4: the
     // html crate previously had zero inline tests) and for the multi-
     // attribute harvest added with the wget tag_url_attributes alignment.
     use std::io::Cursor;

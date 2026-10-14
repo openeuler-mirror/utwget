@@ -20,12 +20,10 @@ use crate::types::{CaseRestriction, RestrictOs};
 ///
 /// # Example
 ///
-/// ```
 /// use ut_core::utils::safe_filename;
 ///
 /// assert_eq!(safe_filename("file.txt"), "file.txt");
 /// assert_eq!(safe_filename("path/to/file"), "path_to_file");
-/// ```
 pub fn safe_filename(name: &str) -> String {
     let mut result = String::with_capacity(name.len());
 
@@ -47,7 +45,6 @@ pub fn safe_filename(name: &str) -> String {
     }
 
     // Windows 保留设备名（CON/NUL/COM1-9/LPT1-9...）在 Windows 上打开
-    // 即命中设备而非文件（审查 §3.5 单源化：此前仅 retriever 的
     // Content-Disposition 路径有此防护且跨平台生效——Linux 上的
     // "CON" 文件并无危害，故随单源化收敛为 cfg!(windows) 门控，
     // URL 派生与 Content-Disposition 派生两条路径统一）。
@@ -125,10 +122,6 @@ pub fn safe_filename_with_restrictions(
             result.push('_');
             continue;
         }
-        // 架构 SS-10：换行族与 NUL 无论 ctrl 开关一律替换——它们在
-        // 终端/日志中伪造多行记录（文件名注入），且对文件系统本身
-        // 毫无合法用途。其余控制字符仍由 ctrl 开关控制（保留
-        // --restrict-file-names=unix 的既有语义）。
         if ch == '\n' || ch == '\r' || ch == '\0' {
             result.push('_');
             continue;
@@ -191,11 +184,9 @@ fn is_windows_forbidden(ch: char) -> bool {
 ///
 /// # Example
 ///
-/// ```
 /// use ut_core::utils::format_timestamp;
 ///
 /// assert_eq!(format_timestamp(0), "1970-01-01 00:00:00");
-/// ```
 pub fn format_timestamp(epoch_secs: i64) -> String {
     chrono::DateTime::from_timestamp(epoch_secs, 0)
         .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
@@ -217,12 +208,10 @@ pub fn format_timestamp(epoch_secs: i64) -> String {
 ///
 /// # Example
 ///
-/// ```
 /// use ut_core::utils::parse_size_string;
 ///
 /// assert_eq!(parse_size_string("1K"), Some(1024));
 /// assert_eq!(parse_size_string("1.5M"), Some(1572864));
-/// ```
 pub fn parse_size_string(s: &str) -> Option<u64> {
     let s = s.trim();
     if s.is_empty() {

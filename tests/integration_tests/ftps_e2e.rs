@@ -4,11 +4,6 @@
 //! external mock servers) and downloads a file through `FtpsClient`.
 //!
 //! Regression coverage:
-//! - P0 PASV fix: the client connects with the host name `localhost` while
-//!   PASV advertises `127.0.0.1`. The bounce-attack check must compare the
-//!   PASV IP against the control socket's peer IP (they match), NOT the
-//!   host-name string (it never matches) — the old code rejected every
-//!   FTPS-over-domain-name connection.
 //! - TLS 1.3 handshake deadlock fix: the client flight (CKE/CV/Finished)
 //!   is queued when the server's Finished is processed, the same moment
 //!   `is_handshaking()` flips to false — it must be flushed before the

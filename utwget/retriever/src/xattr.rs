@@ -24,7 +24,6 @@
 //!     etag: None,
 //! };
 //! set_xattr(Path::new("file.txt"), &metadata).ok();
-//! ```
 
 use std::io;
 use std::path::Path;
@@ -141,7 +140,6 @@ pub fn apply_permissions(path: &Path, permissions: &RemotePermissions) -> io::Re
 ///     etag: Some("\"abc123\"".to_string()),
 /// };
 /// set_xattr(Path::new("file.txt"), &metadata).expect("failed to set xattr");
-/// ```
 pub fn set_xattr(path: &Path, metadata: &FileMetadata) -> io::Result<()> {
     #[cfg(target_os = "linux")]
     {
@@ -287,7 +285,6 @@ fn set_xattr_linux(path: &Path, metadata: &FileMetadata) -> io::Result<()> {
 /// if let Ok(Some(url)) = url {
 ///     println!("Downloaded from: {}", url);
 /// }
-/// ```
 #[cfg(target_os = "linux")]
 pub fn get_xattr(path: &Path, name: &str) -> io::Result<Option<String>> {
     use std::ffi::CString;

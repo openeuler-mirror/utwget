@@ -262,7 +262,7 @@ pub struct Credentials {
     pub password: zeroize::Zeroizing<String>,
 }
 
-/// A password string with a REDACTED `Debug` (review bug#9).
+/// A password string with a REDACTED `Debug` .
 ///
 /// `zeroize::Zeroizing<String>` wipes its buffer on drop but derives a
 /// *transparent* `Debug`, so `format!("{config:?}")` printed plaintext

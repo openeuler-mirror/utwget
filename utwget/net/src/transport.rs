@@ -26,7 +26,6 @@
 //! // Read response
 //! let mut buf = vec![0u8; 1024];
 //! let n = transport.read(&mut buf)?;
-//! ```
 
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
@@ -43,7 +42,6 @@ use std::time::Duration;
 /// All operations return `io::Error`: TLS record errors are surfaced by
 /// rustls as `io::Error` anyway, and the previous associated `Error` type
 /// split `dyn Transport` into two incompatible object types
-/// (`Error = io::Error` vs `Error = TlsError`) — 审查架构4.
 pub trait Transport: Send {
     /// Reads data from the transport.
     ///
@@ -118,7 +116,7 @@ pub trait Transport: Send {
     /// `true` if the connection is alive, `false` otherwise.
     fn is_alive(&self) -> bool;
 
-    /// CL 读满后的超发探测（审查 §4.2-H1/S4）：socket 级 MSG_PEEK
+    /// CL 读满后的超发探测：socket 级 MSG_PEEK
     /// 非阻塞、不消费。默认 `None` = 无法探测（mock/缓冲型实现），
     /// 调用方按 clean 处理。真持 socket 的实现覆写。
     fn probe_over_send(&self) -> Option<crate::transport::OverSendProbe> {
@@ -128,10 +126,6 @@ pub trait Transport: Send {
     /// Take the underlying `TcpStream` out of the transport, for a TLS
     /// upgrade (FTPS / HTTPS CONNECT).
     ///
-    /// 审查 §3.4-A2：取代 `as_any_mut` + downcast —— TLS 升级不再依赖
-    /// 类型反射，trait 对象的抽象意义得以保留：mock、缓冲型或经代理
-    /// 包装的 Transport 返回 `None`，升级调用方报明确错误；只有真正
-    /// 持有 `TcpStream` 的实现覆写此方法。
     // &mut 是升级语义所需（FTPS/CONNECT 隧道中取出底层流后连接
     // 不可再用）；wrong_self_convention 的 into_* = self-by-value
     // 惯例在此不适用。
@@ -186,7 +180,6 @@ impl Interest {
 ///
 /// let stream = TcpStream::connect("example.com:80")?;
 /// let transport = TcpTransport::new(stream);
-/// ```
 pub struct TcpTransport {
     /// The underlying TCP stream, or `None` if taken/closed.
     stream: Option<TcpStream>,
@@ -210,7 +203,6 @@ impl TcpTransport {
     ///
     /// let stream = TcpStream::connect("example.com:80")?;
     /// let transport = TcpTransport::new(stream);
-    /// ```
     pub fn new(stream: TcpStream) -> Self {
         Self {
             stream: Some(stream),
@@ -391,9 +383,7 @@ impl Transport for TcpTransport {
 
     /// Checks if the TCP stream is still alive.
     ///
-    /// Uses the shared [`probe_socket_alive`] helper（审查 §4.2：三处
-    /// 复制的 MSG_PEEK 探测收敛于此）。相较旧实现不再切换
-    /// nonblocking 状态——`&self` 内部可变的语义本就不可靠，raw
+    /// Uses the shared [`probe_socket_alive`] helper。相较旧实现不再切换 nonblocking 状态——`&self` 内部可变的语义本就不可靠，raw
     /// fd 的 MSG_DONTWAIT 探测无副作用。
     fn is_alive(&self) -> bool {
         use std::os::unix::io::AsRawFd;
@@ -420,7 +410,7 @@ impl Transport for TcpTransport {
 
 /// Non-destructive liveness probe over a raw socket fd: MSG_PEEK |
 /// MSG_DONTWAIT recv. 对端关闭（EOF→0）、RST（ECONNRESET）判死；
-/// EAGAIN/EWOULDBLOCK 表示无数据但存活。审查 §4.2：transport 的
+/// EAGAIN/EWOULDBLOCK 表示无数据但存活。
 /// TcpTransport、TLS 的 TlsTransport、retriever 的连接池三处复制的
 /// 探测逻辑收敛于此（连接池旧实现用阻塞 peek——空闲存活连接会让
 /// 探测真阻塞）。
@@ -445,7 +435,7 @@ pub fn probe_socket_alive(fd: std::os::unix::io::RawFd) -> bool {
     }
 }
 
-/// CL 读满后的超发探测结果（审查 §4.2-H1/S4）。
+/// CL 读满后的超发探测结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OverSendProbe {
     /// 有待读数据——服务器超发，连接带脏数据，不可回池。
@@ -531,8 +521,6 @@ pub(crate) fn poll_fd(fd: i32, interest: Interest, timeout: Duration) -> io::Res
 
         match ret {
             -1 => {
-                // 审查 §4.5-A7：EINTR 重试——信号驱动的进程
-                // （SIGCHLD/SIGWINCH/进度条信号）会伪造 poll 失败；
                 // net/tcp.rs 的 connect poll 已做 EINTR 重试，两处不
                 // 一致。与 tcp.rs 相同：重试并按剩余时间继续（简化为
                 // 重启完整 timeout——poll 被信号打断的时间片不可知，
@@ -569,11 +557,6 @@ pub(crate) fn poll_fd(fd: i32, interest: Interest, timeout: Duration) -> io::Res
 /// `Ok(true)` if interested in readable/writable, `Ok(false)` on timeout.
 #[cfg(not(unix))]
 pub(crate) fn poll_fd(_fd: i32, _interest: Interest, _timeout: Duration) -> io::Result<bool> {
-    // 审查 §4.2：非 unix 的"假就绪"回退（interest 非 0 立即返回
-    // Ok(true)、超时逻辑永不生效）是静默的功能性破坏——后续阻塞
-    // 读写无限挂。改为显式 Unsupported，让调用方走错误路径而非
-    // 伪成就绪。net crate 的目标平台是 unix（utwget 本身即 unix
-    // 工具）；如需 Windows 支持应实现 IOCP/WSAPoll 而非伪造。
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "poll_fd is only implemented on unix platforms",

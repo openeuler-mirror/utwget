@@ -1,4 +1,4 @@
-//! TLS policy helpers extracted from `rustls_impl.rs` (arch review 3.2):
+//! TLS policy helpers extracted from `rustls_impl.rs` :
 //! public-key pinning verifier, `--pinnedpubkey` parsing, cipher-list
 //! parsing, and CRL loading.
 
@@ -104,10 +104,7 @@ impl ServerCertVerifier for PinnedPubKeyVerifier {
 /// - `file://<path>` or a bare path — PEM/DER file containing a public key
 ///   (SPKI) or a certificate (the SPKI is extracted and hashed)
 ///
-/// 架构 SS-8：用户显式提供了 pinnedpubkey 却解析出 0 个有效 pin 时
-/// 返回 `Err`——静默回退普通 CA 校验会让用户误以为 pin 生效
-/// （如 `sha256://` 的拼写错误此前只 warn 后跳过）。
-/// 文件形式（审查功能完整性7）：此前仅支持 sha256// 字面形式。
+/// 文件形式：此前仅支持 sha256// 字面形式。
 pub(super) fn parse_pinnedpubkey(s: &str) -> Result<Vec<Vec<u8>>, String> {
     let mut pins = Vec::new();
     for entry in s.split(';') {

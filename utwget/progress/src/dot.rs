@@ -11,7 +11,6 @@
 //!        0 ..........
 //!    10.0K ..........
 //!    20.0K ..........
-//! ```
 //!
 //! The display shows the total downloaded size at the start of each line,
 //! followed by a configurable number of dots.
@@ -37,7 +36,6 @@ use std::time::Duration;
 /// ```text
 ///        0 ..........  ..........  ..........  ..........  ..........
 ///   50.0K ..........  ..........  ..........  ..........  ..........
-/// ```
 pub struct DotProgress {
     bytes_per_dot: usize,
     dots_per_line: usize,
@@ -47,7 +45,6 @@ pub struct DotProgress {
     total_downloaded: u64,
     line_count: usize,
     finished: bool,
-    /// 审查 §5.4-高1 之二：百分比显示所需的总长度（GNU dp->total_length）。
     total_length: Option<u64>,
     /// -c 续传起点（GNU dp->initial_length——行统计不计 initial 所属
     /// 行的部分）。
@@ -75,10 +72,8 @@ impl DotProgress {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_progress::DotProgress;
     /// let progress = DotProgress::new(1024, 50, 10);
-    /// ```
     pub fn new(bytes_per_dot: usize, dots_per_line: usize, spacing: usize) -> Self {
         DotProgress {
             bytes_per_dot,
@@ -111,7 +106,7 @@ impl DotProgress {
         // NOTE: do NOT zero `current_bytes` here — the caller subtracts
         // bytes_per_dot before calling. Zeroing it discarded the partial
         // remainder (bytes towards the next dot), making the dot count
-        // systematically UNDERCOUNT real progress (report 8.3-1; GNU wget
+        // GNU wget
         // dot.c keeps the remainder across updates).
 
         let mut stderr = io::stderr();
@@ -234,8 +229,6 @@ impl ProgressDisplay for DotProgress {
         self.total_downloaded = 0;
         self.line_count = 0;
         self.finished = false;
-        // 审查 §5.4-高1 之二：百分比所需的 total_length 与 -c 续传起点
-        // （GNU dp->total_length / dp->initial_length）。
         self.total_length = total_size;
         self.initial_length = resume_from.unwrap_or(0);
         self.last_row_elapsed = Duration::ZERO;

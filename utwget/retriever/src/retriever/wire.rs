@@ -2,7 +2,7 @@
 //! 响应头读取与发送（send_request / do_http_request，含 H2 协商与
 //! 认证重试的重发）。
 //!
-//! Split from the monolithic `retriever.rs` (arch review §3.1). Declared
+//! Split from the monolithic `retriever.rs` . Declared
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
@@ -26,10 +26,6 @@ use ut_http::request::{build_request, HttpRequest};
 use ut_http::response::HttpResponse;
 use ut_net::TlsConnector;
 
-/// 审查 §4.6-S5：请求写出失败按幂等性归类——幂等方法（GET/HEAD）
-/// 映射 StaleConnection（可重试，GNU http.c:4433 WRITEFAILED 属非
-/// 致命可重试）；非幂等方法维持 RequestWriteFailed 终态（重放可能
-/// 已到达服务器的请求）。
 fn classify_write_failure(method: &str, detail: String) -> WgetError {
     match method {
         "GET" | "HEAD" => WgetError::StaleConnection,
@@ -56,10 +52,6 @@ impl Retriever {
     ///
     /// # Errors
     ///
-    /// 审查 P0-5：body 文件读取失败是 **fatal**（GNU wget
-    /// http.c:1999-2008 "BODY data file missing" → FILEBADFILE 终态，
-    /// 不发请求）——此前仅 warn 后以无 body 发请求，POST 变 0 长度
-    /// 提交、静默丢数据且退出码可能为 0。
     #[doc(hidden)]
     pub fn build_request_options(
         &self,
@@ -114,9 +106,6 @@ impl Retriever {
         // timestamping is false so no conditional GET is sent — the default
         // "always re-download" behavior is preserved.
         if self.config.timestamping && self.config.if_modified_since {
-            // 审查 §4.6-L20：条件请求的 mtime 应来自**实际**输出路径
-            //（重定向链首记录的 chain_output_path），重算
-            // determine_output_path 出错时会静默丢条件请求。
             let target = self
                 .chain_output_path
                 .clone()
@@ -227,8 +216,6 @@ impl Retriever {
             opts.if_none_match.as_deref(),
             cookie_str.as_deref(),
             auth_header.as_deref(),
-            // 审查 §4.3-M5：递归爬取的父页面 Referer（此前在
-            // build_request_options 填充后从未传入，静默丢失）。
             opts.referer.as_deref(),
             opts.use_proxy,
         );
@@ -238,7 +225,7 @@ impl Retriever {
     /// 发送请求：优先 HTTP/2（feature 门控，连接失败回退 HTTP/1.1；
     /// 请求已发出后的错误是终态——静默重试会双重执行非幂等方法）。
     /// 副作用：整体构造 inflight（InFlightResponse），供正文读取
-    /// 阶段 take() 消费（审查 §3.1）。
+    /// 阶段 take() 消费。
     pub(crate) fn send_request(
         &mut self,
         url: &ParsedUrl,
@@ -247,7 +234,7 @@ impl Retriever {
         #[cfg(feature = "http2")]
         {
             let mut h2_response: Option<(HttpResponse, H2BodyStream)> = None;
-            // HTTP/2 streaming (arch item 2): bodies stream to disk through
+            // HTTP/2 streaming : bodies stream to disk through
             // H2BodyStream — no in-memory cap, so EVERY method (GET/HEAD/
             // POST/PUT/DELETE) is eligible. The fallback boundary is exactly
             // "request not yet sent" (connect errors → HTTP/1.1) vs "sent"
@@ -330,7 +317,6 @@ impl Retriever {
         let host = &url.host;
         let port = url.port;
 
-        // WARC Request record (审查功能5：write_request 此前从未在生产
         // 路径调用)。每个 HTTP/1.1 交换各写一条，先于对应 Response——
         // 对 WARC 语义（请求在前）且覆盖重定向跳。H2 无 HTTP/1.1 线上
         // 格式，不记录。
@@ -340,7 +326,6 @@ impl Retriever {
         let use_proxy = self.config.proxy.use_proxy && is_url_proxied(url, &self.config);
 
         if use_proxy {
-            // 审查 P1-2.3：SOCKS 代理在此显式报错（不再静默 CONNECT）。
             let proxy = resolve_proxy(url, &self.config)?;
             let proxy_host = proxy.host.clone();
             let proxy_port = proxy.port;
@@ -404,12 +389,6 @@ impl Retriever {
                 // record (looping on partial TCP writes). Do NOT "fix" this
                 // to io::Write::write_all — Box<dyn Transport> is not
                 // std::io::Write.
-                // 协议审查 Y2 + §4.6-S5：写出失败按幂等性区分——GET/
-                // HEAD（幂等）映射 StaleConnection 可重试（GNU
-                // http.c:4433 WRITEFAILED 属非致命可重试；池化 keep-
-                // alive 在 is_alive 探测与写出之间被服务器关闭的竞态
-                // 窗口内，幂等请求在新连接重试安全）；非幂等方法维持
-                // 终态（重试会重放可能已到达服务器的请求）。
                 tls_stream.write(&serialized).map_err(|e| {
                     RetrieveError::Protocol(classify_write_failure(
                         request.method.as_str(),
@@ -469,7 +448,6 @@ impl Retriever {
                     crate::utils::redact_sensitive_headers(&String::from_utf8_lossy(&serialized))
                 );
                 // write-all semantics: see the proxy-tunnel call site above.
-                // 协议审查 Y2 + §4.6-S5：同上——按幂等性区分。
                 tls_stream.write(&serialized).map_err(|e| {
                     RetrieveError::Protocol(classify_write_failure(
                         request.method.as_str(),

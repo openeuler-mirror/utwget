@@ -1,6 +1,6 @@
 //! Application exit status (GNU wget exits.h semantics).
 //!
-//! Extracted from the monolithic `app.rs` (arch review 3.2): a
+//! Extracted from the monolithic `app.rs` : a
 //! self-contained enum + mapping with no App dependencies.
 
 use ut_core::error::WgetError;
@@ -56,9 +56,6 @@ impl ExitStatus {
             | WgetError::CannotCreateDir(_)
             | WgetError::WriteError(_) => ExitStatus::IoFail,
 
-            // 架构 E4：-nc "已存在跳过"不是错误（wget 对 -nc 跳过只
-            // 打日志，进程退出码不受影响）→ Success(0)。此前映射
-            // IoFail(3) 使批量下载因个别已存在文件而整体报错。
             WgetError::FileExists(_) => ExitStatus::Success,
 
             WgetError::HostNotFound(_)
@@ -66,7 +63,6 @@ impl ExitStatus {
             | WgetError::ConnectionTimeout(_)
             | WgetError::ReadTimeout
             | WgetError::SocketError(_)
-            // DNS failures are network failures (arch 6.3-1: previously
             // matched via msg.contains("DNS") on WgetError::Other, which
             // broke silently when the message wording changed).
             | WgetError::DnsResolution(_)
@@ -75,15 +71,12 @@ impl ExitStatus {
             // Transient protocol/FTP network I/O failures are network
             // failures (wget retr.c read/write errors → NETWORK_FAIL).
             // RequestWriteFailed is terminal (非幂等请求不可重放) but
-            // still a network-class failure (审查协议 Y2).
+            // still a network-class failure .
             WgetError::ProtocolIo(_) | WgetError::FtpIo(_) | WgetError::RequestWriteFailed(_) => ExitStatus::NetworkFail,
 
             // Deterministic garbage from the server (wget HERR → exit 7).
             WgetError::MalformedResponse(_) => ExitStatus::ProtocolError,
 
-            // 架构 E2：TLS 握手失败多为网络/协议层问题（wget
-            // CONSSLERR → NETWORK_FAIL 4）；证书语义失败（CertError/
-            // 自签/过期等）保持 SslAuthFail 5。
             WgetError::Tls(TlsError::HandshakeFailed(_)) => ExitStatus::NetworkFail,
 
             WgetError::Tls(TlsError::CertError(_))
@@ -149,7 +142,6 @@ impl ExitStatus {
     /// ```text
     /// if new != 0 && (current == 0 || new < current)
     ///     current = new
-    /// ```
     pub fn aggregate(current: ExitStatus, new: ExitStatus) -> ExitStatus {
         if new != ExitStatus::Success && (current == ExitStatus::Success || new < current) {
             new

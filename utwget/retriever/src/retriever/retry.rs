@@ -1,6 +1,6 @@
 //! Retry loop and backoff scheduling for the retriever.
 //!
-//! Split from the monolithic `retriever.rs` (arch review §3.1). Declared
+//! Split from the monolithic `retriever.rs` . Declared
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility. The retry semantics mirror GNU
 //! wget retr.c: `--tries` loop, `--waitretry` linear backoff,
@@ -28,8 +28,6 @@ impl Retriever {
             // A fresh chain also starts with an unsuspended method (wget
             // retr.c SUSPEND_METHOD scope is one retrieve_url chain).
             self.redirect_method_suspended = false;
-            // 审查 §4.6-L29：两个集合在递归爬取下无界增长。与方法挂起
-            // 记忆同生命周期（链级）——链开始时清空 redirect 集合；
             // basic_authed_hosts 保留 wget 的会话级语义但封顶（超过
             // 4096 host 后按插入序淘汰，递归爬取的冷 host 被淘汰可
             // 接受：最坏是多一次 401 往返）。
@@ -73,12 +71,6 @@ impl Retriever {
                 Err(e) => {
                     let retryable = is_retryable(&e, &self.config);
                     if retryable && attempt + 1 < max_tries {
-                        // 审查 §4.3-M1：重试续传——GNU http.c:4395-4408
-                        // 重试（count>1）从上次收到的字节继续（restval =
-                        // hstat.len）；此前每次重试从头截断重下，弱网 +
-                        // --tries=20 传输量可达 20×。数据流式落盘，文件
-                        // 大小即已接收字节；gzip 解压传输的落盘是解压后
-                        // 尺寸（Range 不适用，维持从头重下）。
                         if !self.transfer_was_decompressed {
                             if let Some(ref out) = self.chain_output_path {
                                 if let Ok(md) = std::fs::metadata(out) {
@@ -91,9 +83,6 @@ impl Retriever {
                         }
                         let wait = self.calculate_backoff(attempt);
                         info!("retry {} after {:?}: {}", attempt + 1, wait, e);
-                        // 审查 P2-3.20：退避 sleep 可被停机请求打断
-                        // （Ctrl-C 即时响应，此前 --wait 3600 的退避睡
-                        // 满全程）；打断即不再重试。
                         if crate::stop::interruptible_sleep(wait) {
                             last_error = Some(e);
                             break;
@@ -114,18 +103,12 @@ impl Retriever {
         )
     }
 
-    /// Sleep between retry attempts, mirroring GNU wget's
-    /// sleep_between_retrievals (retr.c:1333-1375):
+    /// Sleep between retry attempts, mirroring GNU wget's sleep_between_retrievals (retr.c:1333-1375):
     ///
     /// - `--waitretry` with retry N (1-based): linear backoff — sleep
-    ///   N-1 seconds, capped at --waitretry. The previous exponential
-    ///   ×2^attempt schedule diverged from wget's documented linear
-    ///   behavior.
-    /// - otherwise `--wait`: **fixed interval**（审查 §4.3-M4/L1：GNU
-    ///   retr.c:1355-1359 重试（count>1）用精确 `--wait`，`--random-wait`
-    ///   的 [0.5×wait, 1.5×wait) 抖动只作用于 count==1 的**检索之间**
-    ///   等待——递归循环的 per-URL 等待（recursive.rs run_worker_loop）
-    ///   已实现该抖动；此前本函数把抖动错误应用到每次重试）。
+    /// N-1 seconds, capped at --waitretry. The previous exponential ×2^attempt schedule diverged from
+    /// wget's documented linear behavior.
+    /// - otherwise `--wait`: **fixed interval**。
     #[doc(hidden)]
     pub fn calculate_backoff(&self, attempt: u32) -> Duration {
         // `attempt` is 0-based here; wget's `count` is the 1-based retry

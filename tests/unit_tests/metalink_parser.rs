@@ -9,7 +9,6 @@ use ut_metalink::MetalinkParser;
 #[test]
 fn test_metalink_xml_structure() {
     // Basic Metalink XML structure validation —— 调用真实 parser
-    //（审查 5-3：此前 9 个用例只对 XML 字面量做 contains 自身断言，
     // 不调用 parser——伪覆盖）。
     let xml = r#"<?xml version="1.0" encoding="utf-8"?>
 <metalink version="3.0">
@@ -302,9 +301,7 @@ fn test_checksum_type_from_str_all() {
     assert_eq!(("unknown").parse::<ChecksumType>().ok(), None);
 }
 
-// ============================================================================
-// URL attributes: location / maxconnections (report 8.2-3)
-// ============================================================================
+// URL attributes: location / maxconnections
 
 #[test]
 fn parses_url_location_and_maxconnections_attributes() {
@@ -332,9 +329,7 @@ fn parses_url_location_and_maxconnections_attributes() {
     assert_eq!(r[1].max_connections, Some(5));
 }
 
-// ============================================================================
-// Self-closing element parsing (report 8.2-4)
-// ============================================================================
+// Self-closing element parsing
 
 #[test]
 fn self_closing_hash_element_does_not_swallow_next_element() {
@@ -363,10 +358,6 @@ fn self_closing_hash_element_does_not_swallow_next_element() {
     assert_eq!(files[0].resources[0].url, "http://example.com/f.iso");
 }
 
-// ============================================================================
-// 审查 §5.2-b：<signature> 元素解析（此前静默丢弃）
-// ============================================================================
-
 #[test]
 fn signature_element_is_parsed() {
     use ut_metalink::MetalinkParser;
@@ -393,10 +384,6 @@ fake
     assert_eq!(sig.mediatype, "application/pgp-signature");
     assert!(sig.content.contains("PGP SIGNATURE"));
 }
-
-// ============================================================================
-// 审查 5-7：XXE / DOCTYPE 回归（防御锚定）
-// ============================================================================
 
 /// DOCTYPE + 内部 ENTITY：quick-xml pull 解析器只展开预定义/数字
 /// 实体（unescape()）；ENTITY 声明事件（Event::DocType）被忽略——

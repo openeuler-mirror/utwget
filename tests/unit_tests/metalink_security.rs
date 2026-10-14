@@ -143,9 +143,7 @@ fn weak_only_mismatch_still_fails() {
     assert!(!ok);
 }
 
-// ============================================================================
-// verify_file no-checksum acceptance + size verification (report 8.2-5)
-// ============================================================================
+// verify_file no-checksum acceptance + size verification
 
 #[test]
 fn no_checksums_means_accepted() {

@@ -1,4 +1,4 @@
-//! progress status 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! progress status 的 crate 内测试。
 
 #[cfg(test)]
 mod tests {

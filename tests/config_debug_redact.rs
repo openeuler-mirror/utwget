@@ -1,4 +1,3 @@
-//! 审查高危#9 回归：Config 的 Debug 输出不得包含明文密码。
 //!
 //! zeroize 1.8.1 的 `Zeroizing<String>` 是透明 `#[derive(Debug)]`——密码
 //! 字段虽在 drop 时清零，但任何 `format!("{config:?}")`、日志或 panic

@@ -1,4 +1,4 @@
-//! url 的剩余 crate 内测试（审查 5 章收尾）。
+//! url 的剩余 crate 内测试。
 
 #[cfg(test)]
 mod request_target_tests {
@@ -41,7 +41,6 @@ mod absolute_uri_tests {
 
     #[test]
     fn is_absolute_uri_rfc3986_scheme() {
-        // H-9：合法 scheme
         for s in [
             "http://x/",
             "https://example.com/p",

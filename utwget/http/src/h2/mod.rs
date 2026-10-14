@@ -7,7 +7,7 @@
 //! - Server push
 //! - Stream priorities
 //!
-//! # Async 边界声明（审查 §3.4）
+//! # Async 边界声明
 //!
 //! 本模块是 workspace 中**唯一**的 tokio/async 消费者（`http2` feature
 //! 门控）。其余全部代码路径——HTTP/1.1、FTP/FTPS、DNS、TLS、文件 IO
@@ -28,7 +28,6 @@
 //!    `tls_pool.rs`（阻塞 socket，空闲 300s + MSG_PEEK 探活），H2 走
 //!    `h2_integration.rs` 的 `H2ConnectionPool`（LRU 8 条 + in-flight
 //!    感知驱逐）。这是 H1/H2 传输类型不可互通的结构性结果（与上文
-//!    TLS 三处封装同因），池**策略**组件化见审查报告 §3.5。
 //!
 //! # Features
 //!
@@ -56,7 +55,7 @@
 //! - Server push is not currently supported
 //! - Stream priorities are not implemented
 
-// TLS 管道架构决策（架构 M5，2026-09-17 复核）：
+// TLS 管道架构决策：
 // workspace 存在三处 rustls 封装——ut-net（同步 + Transport 抽象，支持
 // poll 超时/peek/is_alive）、ut-ftp/ftps（同步 + 直连 TcpStream，需要
 // conn.reader()/writer() 的字节级精确控制以满足 FTP 控制通道"逐字节
@@ -81,10 +80,6 @@ use tokio::net::TcpStream;
 use tokio::runtime::Runtime;
 use tokio_rustls::TlsConnector;
 
-/// 审查 §4.3：h2 API 的错误此前全是 `Box<dyn Error>`——调用方
-///（h2_integration）只能 `downcast_ref::<io::Error>()` 靠运行时类型
-/// 识别超时，类型化信息全丢。统一为类型化错误；`io::Error` 作
-/// `#[from]` 保留底层 kind（TimedOut 归类仍可行）。
 #[derive(Debug)]
 pub enum H2Error {
     /// 底层 I/O 错误（含 connect/timeout 的 TimedOut kind）。
@@ -168,24 +163,17 @@ static H2_RUNTIME: OnceLock<Runtime> = OnceLock::new();
 /// shared process-wide runtime: calling them from WITHIN an async context
 /// would make `block_on` panic ("Cannot start a runtime from within a
 /// runtime"). Entry points check this helper and return an error /
-/// degraded result instead of panicking (review bug#12).
+/// degraded result instead of panicking .
 pub fn is_inside_async_runtime() -> bool {
     tokio::runtime::Handle::try_current().is_ok()
 }
 
 /// 获取共享 H2 tokio runtime，或在不存在时创建。
 ///
-/// 代码审查 S5：原 3 处 .expect("failed to create H2 runtime") 在系统资源
-/// 耗尽时会 panic。现在统一返回 Result，调用方可优雅降级。
 fn h2_runtime_or_err() -> H2Result<&'static Runtime> {
     if let Some(rt) = H2_RUNTIME.get() {
         return Ok(rt);
     }
-    // 审查 P2-3.14：worker 数从固定 2 提升为可用核数（封顶 8）——
-    // 全部 H2 连接驱动任务 + 被 block_on 的 future 共享这些线程，
-    // 2 线程在多主机并行递归下易饱和（is_healthy 的 500ms poll_ready
-    // cap 高负载下假阴性误杀连接）。块内 block_on 仍独占线程，但
-    // 驱动任务有独立余量。
     let workers = std::thread::available_parallelism()
         .map(|n| n.get().clamp(2, 8))
         .unwrap_or(4);
@@ -199,9 +187,8 @@ fn h2_runtime_or_err() -> H2Result<&'static Runtime> {
 
 /// Returns the process-wide tokio runtime shared by all HTTP/2 code.
 ///
-/// Single source of truth: both `ut-http` (client) and `ut-retriever`
-/// (integration layer) drive their H2 work on THIS runtime (arch 6.3-3:
-/// previously each crate lazily built its own 2-worker runtime).
+/// Single source of truth: both `ut-http` (client) and `ut-retriever` (integration layer) drive
+/// their H2 work on THIS runtime .
 pub fn shared_h2_runtime() -> H2Result<&'static Runtime> {
     h2_runtime_or_err()
 }
@@ -213,13 +200,9 @@ pub struct H2Client {
     /// Tokio runtime for async operations. This is a static reference
     /// to a shared runtime, avoiding one-runtime-per-connection overhead.
     runtime: &'static tokio::runtime::Runtime,
-    /// 协议审查 K1：响应头/body 读取超时（--read-timeout/--timeout）。
     /// 此前 h2 的 response await 与 body 读取全部无界——静默服务器可以
     /// 无限挂死下载。`None` 保持无界（与未配置超时的 HTTP/1.1 路径一致）。
     read_timeout: Option<std::time::Duration>,
-    /// 协议审查 K2：在途 body 流计数。每个经 `body_stream` 产出的
-    /// H2BodyStream 持有同一个计数器（创建 +1，drop -1）；连接池驱逐
-    /// 时跳过仍有在途流的连接，避免 LRU 淘汰切断正在消费的 body。
     inflight_bodies: Arc<std::sync::atomic::AtomicUsize>,
 }
 
@@ -288,14 +271,9 @@ impl H2Client {
 
     /// like [`Self::connect`]，但接受调用方**预解析**的 `SocketAddr`。
     ///
-    /// 审查 §4.2：H2 直连此前用 tokio 内置解析——DNS 超时策略、缓存
-    /// 与 H1 路径（retriever dns::resolve_with_timeout）行为分叉。
     /// retriever 侧解析后传入 `addr`（`None` 回退 tokio 解析）；
     /// `host` 仍用于 TLS SNI。
     ///
-    /// 审查 §4.9：`bind` 为本地绑定地址（--bind-address 经
-    /// `ut_net::tcp::parse_bind_addr` 预解析），经 tokio `TcpSocket`
-    /// 绑定后建连——H2 直连不再忽略本地绑定。
     #[allow(clippy::too_many_arguments)]
     pub fn connect_resolved(
         host: &str,
@@ -308,7 +286,7 @@ impl H2Client {
     ) -> H2Result<Self> {
         if is_inside_async_runtime() {
             // block_on from inside a runtime panics; fail cleanly instead
-            // (review bug#12).
+            // .
             return Err(H2Error::Connect(
                 "H2Client::connect is a blocking facade; it must not be \
                  called from within an async runtime context"
@@ -325,7 +303,6 @@ impl H2Client {
         // (M19), matching the TLS path — the previous raw hostname made
         // every IDN HTTP/2 connect fail and fall back to HTTP/1.1.
         // TCP 建连：`bind` 存在时经 tokio TcpSocket 本地绑定（--bind-
-        // address，审查 §4.9：H2 直连此前完全忽略本地绑定，注释宣称
         // 「调用方经 addr 完成」但实际未实现）；`addr` 为调用方预解析
         // 的 SocketAddr（None 回退 tokio 内置解析）。
         let remote: std::net::SocketAddr = match addr {
@@ -383,7 +360,6 @@ impl H2Client {
         let server_name =
             rustls::pki_types::ServerName::try_from(ut_core::url::to_punycode(host).to_string())?;
 
-        // Perform TLS handshake. 协议审查 K1：握手此前无界——connect
         // 超时只覆盖 TCP，静默服务器可把 TLS 握手挂死。同样受
         // connect-timeout 约束。
         let tls_stream = match connect_timeout {
@@ -412,7 +388,6 @@ impl H2Client {
             return Err(H2Error::Protocol("Server does not support HTTP/2".into()));
         }
 
-        // Perform HTTP/2 handshake (connection preface). 协议审查 K1：
         // 同样受 connect-timeout 约束，防止握手半途挂死。
         let (sender, conn) = match connect_timeout {
             Some(t) => {
@@ -435,7 +410,7 @@ impl H2Client {
         // Spawn the connection driver
         runtime.spawn(async move {
             if let Err(e) = conn.await {
-                // 库代码走 log 体系（bug#12）；此前 eprintln! 绕过日志
+                // 库代码走 log 体系；此前 eprintln! 绕过日志
                 // 且无类别归属。
                 log::error!("HTTP/2 connection error: {}", e);
             }
@@ -490,7 +465,6 @@ impl H2Client {
             let response = response_future.await?;
             Ok::<_, H2Error>((response, send_stream))
         };
-        // 协议审查 K1：响应头接收此前无界——静默服务器可挂死整个下载。
         // 套上 read_timeout（--read-timeout/--timeout）；超时以
         // io::Error(TimedOut) 上抛，调用方按 ReadTimeout 语义归类（可重试）。
         let (response, send_stream) = match read_timeout {
@@ -518,7 +492,6 @@ impl H2Client {
         )
     }
 
-    /// 协议审查 K2：连接上是否仍有在途 body 流（供连接池驱逐判定）。
     pub fn has_inflight_bodies(&self) -> bool {
         self.inflight_bodies
             .load(std::sync::atomic::Ordering::SeqCst)
@@ -537,7 +510,7 @@ impl H2Client {
         use std::time::Duration;
         if is_inside_async_runtime() {
             // Degraded-but-safe: report unhealthy so the pool evicts this
-            // connection instead of panicking on block_on (review bug#12).
+            // connection instead of panicking on block_on .
             log::warn!("H2Client::is_healthy called from an async runtime context");
             return false;
         }
@@ -578,11 +551,7 @@ impl H2Client {
     }
 }
 
-// 架构 H-14：无上限的 `read_body()`（整体读入内存，doc 引用的
-// read_body_limited 亦不存在）已删除——全仓零调用者，主路径一律经
-// H2BodyStream 流式写盘。保留它只留一个"将来被误用即 OOM"的隐患。
-
-/// Streaming reader over an HTTP/2 response body (arch item 2).
+/// Streaming reader over an HTTP/2 response body .
 ///
 /// Implements `std::io::Read` by driving `RecvStream::poll_data` through
 /// the shared tokio runtime, releasing flow-control capacity for every
@@ -593,9 +562,7 @@ pub struct H2BodyStream {
     runtime: &'static tokio::runtime::Runtime,
     pending: Option<bytes::Bytes>,
     eof: bool,
-    /// 协议审查 K1：单次 body 读取的超时上限（None = 无界）。
     read_timeout: Option<std::time::Duration>,
-    /// 协议审查 K2：所属连接的在途 body 计数（drop 时 -1）。
     inflight: Option<Arc<std::sync::atomic::AtomicUsize>>,
 }
 
@@ -648,7 +615,7 @@ impl std::io::Read for H2BodyStream {
         }
         if is_inside_async_runtime() {
             // block_on from inside a runtime panics; surface a clean I/O
-            // error instead (review bug#12).
+            // error instead .
             return Err(std::io::Error::other(
                 "H2BodyStream::read must not be called from within an async \
                  runtime context (block_on would panic); drive H2 work from a \
@@ -669,9 +636,6 @@ impl std::io::Read for H2BodyStream {
         if self.eof {
             return Ok(0);
         }
-        // 协议审查 K1：body 读取此前无界——服务器停止发流时下载永久
-        // 挂死。套上 read_timeout；超时以 io::Error(TimedOut) 返回，
-        // 经 classify_read_error 归类为可重试的 ReadTimeout。
         let chunk = {
             let fut = async {
                 use std::future::poll_fn;
@@ -717,7 +681,7 @@ impl std::io::Read for H2BodyStream {
 
 #[cfg(test)]
 mod body_stream_tests {
-    // Streaming verification (arch item 2): an in-process h2 server driven
+    // Streaming verification : an in-process h2 server driven
     // over a tokio duplex pair, exercising the H2BodyStream Read impl —
     // multi-frame reads, the pending-tail path (frame > caller buffer),
     // clean EOF, and mid-body connection loss.

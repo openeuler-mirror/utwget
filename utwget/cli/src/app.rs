@@ -14,9 +14,6 @@ use ut_metalink::{MetalinkDownloader, MetalinkParser};
 
 pub use crate::exit_status::ExitStatus;
 
-// 审查 §3.3：配置映射拆分至 config_mapping.rs，链接改写拆分至子模块
-// app/link_convert.rs；此处 re-export 保持既有调用方（entry.rs / 测试）
-// 的 `crate::app::…` 路径稳定。
 pub use crate::config_mapping::{
     apply_args, apply_execute_commands, build_config, sanity_checks, validate_regex_type,
 };
@@ -40,7 +37,6 @@ pub struct App {
     urls_attempted: u32,
     /// Total number of URLs that completed downloading successfully.
     urls_downloaded: u32,
-    /// 架构 #7：递归路径的下载统计（Retriever 实例独立，需单独汇总）。
     recursive_bytes: u64,
     recursive_files: u64,
     /// Tracks the worst (highest numeric) exit status across all URLs.
@@ -68,13 +64,9 @@ impl App {
 
         // The bar renders to stderr (bar.rs eprint!) — probe stderr, not
         // stdout, so `utwget file | cat` with a TTY stderr still shows the
-        // animated bar; probing stdout suppressed it wrongly (审查架构9,
+        // animated bar;
         // matches GNU wget progress.c).
         let is_interactive = io::stderr().is_terminal();
-        // 架构 #2：-nv（verbose==0）不显示进度条（wget -nv 仅一行结果）。
-        // 审查 §5.4-中1：--show-progress 在 quiet 模式也显示进度条
-        // （GNU main.c:1633-1646 明确支持 -q --show-progress）——此前
-        // quiet 分支硬编码 Silent，show_progress 根本到不了 bar。
         let progress = if ((!config.quiet && config.verbose != 0) || config.progress.show_progress)
             && !config.recursive.spider
         {
@@ -143,13 +135,6 @@ impl App {
             for (original, replacements) in force_html_urls {
                 let idx = all_urls.iter().position(|u| u == &original);
                 if let Some(idx) = idx {
-                    // Review bug#7: splice the extracted URLs into the list
-                    // as SEPARATE elements. The previous
-                    // `all_urls[idx] = replacements.join("\n")` collapsed
-                    // them into one "\n"-joined String that every consumer
-                    // (single-shot, concurrent, metalink) treated as a
-                    // single URL — ParsedUrl::parse rejected it and ALL
-                    // URLs from the -F file failed.
                     let _ = all_urls.splice(idx..idx + 1, replacements);
                 }
             }
@@ -162,7 +147,7 @@ impl App {
                         // -i -F: the whole input file is ONE HTML document;
                         // expand it to the URLs it references (GNU wget
                         // retr.c). Treating it line-by-line pushed raw
-                        // HTML into the URL list (report 9.1-1).
+                        // HTML into the URL list .
                         let file_urls = self.read_html_file_urls(input_file.as_path())?;
                         all_urls.extend(file_urls);
                     } else {
@@ -198,7 +183,6 @@ impl App {
             return Err(WgetError::Other("no URLs specified".to_string()));
         }
 
-        // 审查 P1-2.1/2.2：检索间全局节流器（--wait/--random-wait）。
         // 2.1：CLI 串行多 URL 循环此前完全没有 --wait——GNU 的
         // sleep_between_retrievals（retr.c:1333-1375）作用于每次检索
         // 之间（首次检索免睡），与递归无关。2.2：所有路径共享同一
@@ -280,9 +264,6 @@ impl App {
             // "too many redirects" on its first hop (P1-12). Redirect
             // FOLLOW-UPS below still use retrieve_with_retry, which
             // preserves the chain counter.
-            // 审查 P1-2.1：检索前等待到下一节拍（GNU
-            // sleep_between_retrievals 语义，首次检索免睡；重定向
-            // follow-up 是 gethttp 内部跳转，不重复节流）。
             throttle.acquire();
             let result = self
                 .retriever
@@ -291,8 +272,6 @@ impl App {
             match result {
                 Ok(RetrieveOutcome::Success(_body_result)) => {
                     self.urls_downloaded += 1;
-                    // 架构 #13：进度条 finish 已输出"已保存"行——这里
-                    // 的"已保存到"是重复输出，删除（wget 只打印一次）。
                 }
                 Ok(RetrieveOutcome::NotModified) => {
                     if self.config.verbose >= 1 {
@@ -440,7 +419,7 @@ impl App {
     /// `Retriever` on its own thread and shares one TLS connection pool, so
     /// keep-alive connections are reused across downloads.
     ///
-    /// Concurrency model (arch 6.4): this is the same std::thread model the
+    /// Concurrency model : this is the same std::thread model the
     /// parallel recursive path uses. The previous implementation built a
     /// fresh multi-thread tokio runtime per call just to run
     /// `spawn_blocking` — runtime spin-up/teardown per `-j` invocation
@@ -486,13 +465,11 @@ impl App {
         // thread — the semaphore bounded *work*, not *threads*, so an input
         // file with 100k URLs created 100k OS threads (~2 MB stack
         // reservation each) even though only N ran concurrently. The pool
-        // bounds threads to the requested concurrency (review P0-7).
+        // bounds threads to the requested concurrency .
         let urls_len = urls.len();
         let queue: Arc<std::sync::Mutex<std::collections::VecDeque<String>>> =
             Arc::new(std::sync::Mutex::new(urls.into_iter().collect()));
 
-        // Review bug#4: snapshot the App retriever's session state (cookie
-        // jar / netrc / HSTS) so every worker ADOPTS the same instances.
         // Previously each worker — worse, each URL — built a fresh
         // Retriever that reloaded its own session from disk: cookies
         // received while downloading one URL were invisible to the next,
@@ -512,25 +489,15 @@ impl App {
             let urls_attempted = urls_attempted.clone();
             let queue = queue.clone();
             let session_ctx = session_ctx.clone();
-            // 审查 P1-2.2：所有 worker 共享同一节流器——聚合请求率
-            // = 1/wait（此前并发循环完全没有 --wait，P1-2.1）。
             let throttle = throttle.clone();
 
             let handle = std::thread::Builder::new()
                 .name(format!("dl-worker-{}", worker_id))
                 .spawn(move || {
                     // One Retriever per WORKER, reused across its URLs
-                    // (review bug#4) — mirrors the serial path, which
+                    //  — mirrors the serial path, which
                     // already reuses a single retriever for the whole loop.
-                    // 审查 §4.9-L3：并发 worker 的进度样式此前由隐藏
-                    // 环境变量 UTWGET_CONCURRENT_SILENT 控制（暗门）——
-                    // 语义改为：非交互终端强制 Silent（管道/重定向输出
-                    // 动画条无意义且污染日志），交互终端 Verbose。
                     // env 暗门保留但标记 deprecated。
-                    // 审查 §5.4-中2：并发 worker 尊重用户 --progress
-                    // 样式（此前无视配置强制 Silent/Verbose，与单发路径
-                    // 行为不一致）；非交互终端仍强制 Silent（管道输出
-                    // 动画无意义）。
                     let style = if std::env::var("UTWGET_CONCURRENT_SILENT").is_ok()
                         || !io::stderr().is_terminal()
                     {
@@ -546,9 +513,6 @@ impl App {
                     loop {
                         // SIGHUP/SIGUSR1 → reopen the `-o` log file.
                         crate::entry::reopen_log_on_sighup();
-                        // 审查 §4.9-M1：SIGINT/SIGTERM 优雅停机此前只覆盖
-                        // 单发循环——并发 worker 收到 Ctrl-C 后继续跑完
-                        // 整个队列。每次取 URL 前检查停机标志。
                         if crate::signal::should_stop() {
                             break;
                         }
@@ -567,8 +531,6 @@ impl App {
 
                         // Chain-start entry: resets per-URL chain state
                         // (chain_redirect_count etc.) between URLs.
-                        // 审查 P1-2.2：检索前等待到下一节拍（共享节流器，
-                        // 首次检索免睡）。
                         throttle.acquire();
                         let result = retriever.retrieve_new_chain_with_retry(&url);
 
@@ -674,7 +636,7 @@ impl App {
         // Create a new progress display for recursive retriever
         // The bar renders to stderr (bar.rs eprint!) — probe stderr, not
         // stdout, so `utwget file | cat` with a TTY stderr still shows the
-        // animated bar; probing stdout suppressed it wrongly (审查架构9,
+        // animated bar;
         // matches GNU wget progress.c).
         let is_interactive = io::stderr().is_terminal();
         let progress = if !self.config.quiet {
@@ -690,14 +652,11 @@ impl App {
         };
 
         let mut recursive_retriever = RecursiveRetriever::new(self.config.clone(), progress);
-        // 审查 P1-2.2：进程级共享节流器注入（与 CLI 串行路径同实例）。
         recursive_retriever.set_throttle(throttle);
 
         let mut overall_status = ExitStatus::Success;
 
         for start_url in urls {
-            // 审查 §4.9-M1：递归路径同样响应 SIGINT/SIGTERM——每个起始
-            // URL 之间检查停机标志。
             if crate::signal::should_stop() {
                 if self.config.verbose >= 1 {
                     eprintln!("{}", crate::i18n::translate("utwget.signal_interrupted"));
@@ -748,8 +707,6 @@ impl App {
             }
         }
 
-        // 架构 #7：汇总递归下载统计（审查 §4.9：此处曾有重复块——
-        // stats 被累加两次，summary 字节/文件数双倍上报）
         let (rb, rf) = recursive_retriever.stats();
         self.recursive_bytes += rb;
         self.recursive_files += rf;
@@ -778,7 +735,7 @@ impl App {
         num_workers: usize,
         throttle: std::sync::Arc<ut_retriever::RetrievalThrottle>,
     ) -> Result<ExitStatus, WgetError> {
-        // stderr probe — see the comment in App::new (审查架构9).
+        // stderr probe — see the comment in App::new .
         let is_interactive = io::stderr().is_terminal();
         let progress = if !self.config.quiet {
             let style = self.config.progress.style;
@@ -793,8 +750,6 @@ impl App {
         };
 
         let mut recursive_retriever = RecursiveRetriever::new(self.config.clone(), progress);
-        // 审查 P1-2.2：进程级共享节流器注入——并行 worker 共享同一
-        // 节流器，聚合请求率 = 1/wait。
         recursive_retriever.set_throttle(throttle);
         let mut overall_status = ExitStatus::Success;
 
@@ -848,7 +803,6 @@ impl App {
             }
         }
 
-        // 架构 #7：汇总递归下载统计
         let (rb, rf) = recursive_retriever.stats();
         self.recursive_bytes += rb;
         self.recursive_files += rf;
@@ -902,11 +856,6 @@ impl App {
                 let parsed =
                     ParsedUrl::parse(url_str).map_err(|e| WgetError::UrlParse(format!("{}", e)))?;
 
-                // 审查 P2-3.9：HEAD-first（GNU texi:524-527 "Issues HTTP
-                // HEAD request instead of GET"、http.c
-                // send_head_first+METALINK_METADATA）——先以 HEAD 提取
-                // 元数据再决定路径；此前全量 GET 后才嗅探（存在元数据
-                // 时白白下载整个文件）。
                 let probe = match self.retriever.retrieve_head_probe(url_str) {
                     Ok(p) => Some(p),
                     Err(e) => {
@@ -978,9 +927,6 @@ impl App {
                     if probe.status == 500 || probe.status == 501 {
                         // fall through to ordinary download below
                     } else {
-                        // 审查 P2-3.9：无有效 Metalink 元数据 → 回退普通
-                        // HTTP 下载（GNU texi:527 / http.c:4524-4530
-                        // "Could not find Metalink data in HTTP response.
                         // Downloading file using HTTP GET."）。此前全量
                         // GET 后嗅探、无回退语义。
                         match self.retriever.retrieve(&parsed.display_with_credentials()) {
@@ -1119,8 +1065,6 @@ impl App {
         Ok(status)
     }
 
-    /// 审查 §5.2-a：Metalink 文件列表的下载管线（XML 解析与下载分离，
-    /// 供 metalink-over-http 的内存 MetalinkFile 复用同一下载管线）。
     fn process_metalink_files(
         &mut self,
         metalink_files: Vec<ut_metalink::parser::MetalinkFile>,
@@ -1138,8 +1082,6 @@ impl App {
             );
         }
 
-        // 审查 §5.2-a：--metalink-index 消费（GNU cmd_number_inf）——
-        // None/0 = 全部；N = 第 N 个文件（1-based），越界报错。
         let metalink_files: Vec<_> = match self.config.metalink.index {
             Some(n) if n > 0 => {
                 let idx = (n - 1) as usize;
@@ -1157,12 +1099,6 @@ impl App {
             _ => metalink_files,
         };
 
-        // Review bug#10: IN-PROCESS mirror downloads (GNU wget metalink.c
-        // downloads mirrors in-process). The previous closure spawned
-        // `utwget -O <path> <url>` as a SUBPROCESS:
-        //   - options had to be re-serialized to CLI flags
-        //     (inherit_metalink_options — a table that already drifted and
-        //     never forwarded WARC/cookies);
         //   - the cookie jar / HSTS store / DNS cache were lost across the
         //     process boundary;
         //   - stderr was swallowed by .output() (progress invisible);
@@ -1221,7 +1157,6 @@ impl App {
             downloader =
                 downloader.with_protocols(self.config.metalink.preferred_protocols.clone());
         }
-        // 审查 P1-2.6：--keep-badhash 接线（此前 no-op）。
         if self.config.metalink.keep_badhash {
             downloader = downloader.with_keep_badhash(true);
         }
@@ -1362,7 +1297,6 @@ impl App {
         }
 
         let elapsed = self.start_time.elapsed();
-        // 架构 #7：递归路径统计与单 URL 路径合并
         let total = self.retriever.total_downloaded() + self.recursive_bytes;
         let files = self.urls_downloaded as u64 + self.recursive_files;
 
@@ -1397,10 +1331,6 @@ impl App {
     }
 }
 
-/// 审查 §5.2-a：从 RFC 6249 Metalink/HTTP 信号头构造内存 MetalinkFile：
-/// - `Link: <URL>; rel=duplicate; pri=N; geo=xx` → 镜像资源（GNU
-///   metalink_from_http http.c:2644-2710 以 Link/Digest 头为权威信号）
-/// - `Digest: SHA-256=..., MD5=...`（RFC 3230，base64 值）→ 校验和
 fn build_metalink_from_http(
     local_name: &str,
     link_headers: &[String],

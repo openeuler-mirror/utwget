@@ -572,8 +572,6 @@ fn test_warc_header_strips_crlf_injection() {
     assert!(text.contains("WARC-Target-URI: http://evil/WARC-Injected: forged\r\n"));
 }
 
-// W1：finalize_temp_file 的 resource 记录在文件中必须含
-// WARC-Block-Digest（此前摘要只赋回内存对象，文件内缺失）
 #[test]
 fn resource_record_from_temp_file_has_block_digest() {
     use ut_warc::writer::WarcWriterImpl;

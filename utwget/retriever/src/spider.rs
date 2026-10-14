@@ -27,7 +27,6 @@ pub struct SpiderResult {
     pub successful: usize,
     /// Number of redirected URLs.
     pub redirected: usize,
-    /// 递归检索的退出状态（审查 §4.6-M14 补完：此前
     /// `RecursiveExitStatus::Error` 被 spider() 吞掉——broken-link 报告
     /// 有输出但退出码恒 Success，无人值守脚本无法感知失败）。
     pub exit_status: RecursiveExitStatus,
@@ -121,10 +120,6 @@ impl Spider {
     pub fn spider(&mut self, url: &str) -> Result<SpiderResult, crate::RetrieveError> {
         info!("spidering: {}", url);
 
-        // 审查 §4.6-M14：record_* 此前全工程无调用点——SpiderResult 恒
-        // 为空统计、broken-link 报告名存实亡。worker 循环把每次检索的
-        // outcome 经回调回报；回调经 Arc<Mutex> 收集（'static，不借
-        // self），retrieve_tree 返回后并回 self 统计。
         let acc: std::sync::Arc<std::sync::Mutex<SpiderAccum>> =
             std::sync::Arc::new(std::sync::Mutex::new(SpiderAccum::default()));
 
@@ -198,10 +193,6 @@ impl Spider {
         self.print_broken_links();
         Ok(result)
     }
-
-    // 审查 §3.7：record_success/record_redirect/record_broken 死 API 已
-    // 删除——SpiderOutcomeCallback（审查 §4.6-M14）取代了逐条手工记账，
-    // 三个方法全工程无调用点。
 
     /// Print a summary of broken links to the log.
     ///

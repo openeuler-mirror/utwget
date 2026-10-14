@@ -1,8 +1,8 @@
-//! ftp data_conn 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! ftp data_conn 的 crate 内测试。
 
 #[cfg(test)]
 mod pasv_parse_tests {
-    // RFC 959 PASV reply framing (arch 4.4).
+    // RFC 959 PASV reply framing .
     use ut_ftp::parse_pasv_response;
 
     #[test]

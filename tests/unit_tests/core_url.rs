@@ -3,9 +3,7 @@
 use ut_core::types::Scheme;
 use ut_core::url::{decode_iri, encode_iri, ParsedUrl};
 
-// ============================================================================
 // URL Parsing Tests
-// ============================================================================
 
 #[test]
 fn test_parse_http_url() {
@@ -126,17 +124,13 @@ fn test_parse_ipv6_url_no_port() {
 
 #[test]
 fn test_parse_url_with_params() {
-    // 协议审查 U3：';params' 仅 FTP/FTPS 截取（wget scm_has_params），
-    // HTTP 的 ';' 保留在路径中。
     let url = ParsedUrl::parse("http://example.com/path;params?query").unwrap();
     assert_eq!(url.path, "/path;params");
     assert!(url.params.is_none());
     assert_eq!(url.query.as_deref(), Some("query"));
 }
 
-// ============================================================================
 // URL Merge Tests
-// ============================================================================
 
 #[test]
 fn test_merge_relative_path() {
@@ -201,9 +195,7 @@ fn test_merge_from_directory() {
     assert_eq!(merged.path, "/dir/file.html");
 }
 
-// ============================================================================
 // Filename Generation Tests
-// ============================================================================
 
 #[test]
 fn test_to_filename_simple() {
@@ -234,9 +226,7 @@ fn test_to_filename_with_query() {
     assert_eq!(filename.to_str().unwrap(), "file.txt");
 }
 
-// ============================================================================
 // IRI Encoding/Decoding Tests
-// ============================================================================
 
 #[test]
 fn test_encode_iri_ascii() {
@@ -279,9 +269,7 @@ fn test_encode_decode_roundtrip() {
     assert_eq!(decoded, original);
 }
 
-// ============================================================================
 // URL Display Tests
-// ============================================================================
 
 #[test]
 fn test_url_display_simple() {
@@ -326,9 +314,7 @@ fn test_url_display_with_user_info() {
     );
 }
 
-// ============================================================================
 // Full Path Tests
-// ============================================================================
 
 #[test]
 fn test_full_path_simple() {
@@ -354,9 +340,7 @@ fn test_full_path_with_params_and_query() {
     assert_eq!(url.full_path(), "/path;params?q=1");
 }
 
-// ============================================================================
 // Error Cases
-// ============================================================================
 
 #[test]
 fn test_parse_missing_scheme() {
@@ -382,9 +366,7 @@ fn test_parse_invalid_port() {
     assert!(result.is_err());
 }
 
-// ============================================================================
 // Glob-expanded FTP URL percent-encoding (M15)
-// ============================================================================
 
 #[test]
 fn encode_request_target_escapes_space_for_ftp_glob() {
@@ -404,9 +386,7 @@ fn encode_request_target_keeps_path_separators() {
     assert_eq!(encode_request_target("dir/file.txt"), "dir/file.txt");
 }
 
-// ============================================================================
 // IDN punycode helper for TLS SNI (M19)
-// ============================================================================
 
 #[test]
 fn to_punycode_converts_unicode_host() {
@@ -424,9 +404,7 @@ fn to_punycode_passes_ascii_and_ips_through() {
     assert_eq!(to_punycode("::1"), "::1");
 }
 
-// ============================================================================
-// merge() authority reconstruction: IPv6 brackets + userinfo (审查 P0-2)
-// ============================================================================
+// merge() authority reconstruction: IPv6 brackets + userinfo
 
 #[test]
 fn test_merge_absolute_path_with_ipv6_literal_keeps_host() {
@@ -484,9 +462,7 @@ fn test_display_ipv6_is_bracketed() {
     assert_eq!(url.to_string(), "http://[2001:db8::1]/a");
 }
 
-// ============================================================================
-// percent-decode 字节级正确性（审查架构5a）
-// ============================================================================
+// percent-decode 字节级正确性
 
 #[test]
 fn test_decode_iri_restores_multibyte_utf8() {
@@ -522,8 +498,6 @@ fn test_strip_fragment() {
     assert_eq!(strip_fragment("only#"), "only");
 }
 
-// ========== 协议审查 U1：裸 IPv6 字面量必须拒绝 ==========
-
 #[test]
 fn test_bare_ipv6_localhost_is_parse_error() {
     // 此前 `http://::1/` 解析成 host=":" port=1。
@@ -552,8 +526,6 @@ fn test_ipv4_with_port_still_parses() {
     assert_eq!(url.port, 8080);
 }
 
-// ========== 协议审查 U2：URL 内嵌凭据 percent-decode ==========
-
 #[test]
 fn test_userinfo_percent_decoding() {
     // wget 会反转义 userinfo（url_unescape）；此前发送字面 "%61lice"。
@@ -576,7 +548,7 @@ fn test_userinfo_without_escapes_unchanged() {
     assert_eq!(url.password.as_deref().map(String::as_str), Some("s3cret"));
 }
 
-// ========== 协议审查 U3：';params' 仅 FTP/FTPS 截取，HTTP 保留 ';' ==========
+//params' 仅 FTP/FTPS 截取，HTTP 保留 ';' ==========
 
 #[test]
 fn test_http_semicolon_stays_in_path_and_filename() {
@@ -619,9 +591,7 @@ fn test_child_authority_re_encodes_decoded_credentials() {
     assert_eq!(url.password.as_deref().map(String::as_str), Some("p@ss"));
 }
 
-// ============================================================================
-// IDN through the full parse() pipeline (审查高危#5)
-// ============================================================================
+// IDN through the full parse() pipeline
 
 #[test]
 fn parse_converts_unicode_host_to_punycode() {
@@ -658,9 +628,7 @@ fn parse_ascii_url_unchanged_by_iri_reorder() {
     assert_eq!(url.fragment.as_deref(), Some("frag"));
 }
 
-// ============================================================================
-// Authority boundary at /, ?, # (审查高危#6)
-// ============================================================================
+// Authority boundary at /, ?, #
 
 #[test]
 fn parse_query_only_url_does_not_leak_into_host() {
@@ -691,9 +659,7 @@ fn parse_ipv6_with_query_keeps_literal_intact() {
     assert_eq!(url.query.as_deref(), Some("a=b"));
 }
 
-// ============================================================================
-// -A/-R 大小写敏感默认 + --ignore-case（审查 §4.1）
-// ============================================================================
+// -A/-R 大小写敏感默认 + --ignore-case
 
 #[test]
 fn pattern_filter_case_sensitive_by_default() {
@@ -728,9 +694,7 @@ fn pattern_filter_ignore_case_opt_in() {
     );
 }
 
-// ============================================================================
-// -A/-R 无通配符模式按后缀匹配（审查 P0-2）
-// ============================================================================
+// -A/-R 无通配符模式按后缀匹配
 
 #[test]
 fn pattern_filter_suffix_match_no_wildcards() {
@@ -777,9 +741,7 @@ fn pattern_filter_ignore_case_suffix() {
     assert!(f.is_accepted("http://x/", "photo.JPG"));
 }
 
-// ============================================================================
-// 空端口 / userinfo 重建转义（审查 §4.1 低危）
-// ============================================================================
+// 空端口 / userinfo 重建转义
 
 #[test]
 fn parse_empty_port_means_default_port() {

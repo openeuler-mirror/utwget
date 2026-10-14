@@ -1,6 +1,6 @@
 //! WARC record assembly for the retriever.
 //!
-//! Split from the monolithic `retriever.rs` (arch review §3.1). Declared
+//! Split from the monolithic `retriever.rs` . Declared
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility. Feature-gated: compiled only
 //! when the `warc` feature is enabled (the methods carry their own cfg
@@ -53,9 +53,6 @@ impl Retriever {
         };
         let (header_bytes, body) = split_request_wire(&wire);
         if let Some(warc) = &self.warc {
-            // 审查 P0-1：writer 为进程级共享（Arc<Mutex>），跨 worker
-            // 序列化写入；锁内不做网络/文件 I/O 之外的递归调用，无重入。
-            // 审查 P2-3.17：HTTP 版本单点传递（H1 请求恒为 HTTP/1.1；
             // H2 桥接未来写入 request 记录时传 HTTP/2.0 即可）。
             let mut warc = warc.lock().unwrap_or_else(|e| e.into_inner());
             match warc.write_request(
@@ -67,8 +64,6 @@ impl Retriever {
                 "HTTP/1.1",
             ) {
                 Ok(id) => {
-                    // 审查 §4.7-M2：缓存 Request UUID，response 记录写
-                    // WARC-Concurrent-To 关联请求/响应对。
                     self.last_request_id = Some(id);
                 }
                 Err(e) => {
@@ -87,14 +82,9 @@ impl Retriever {
         output_path: &std::path::Path,
     ) {
         if let Some(warc) = &self.warc {
-            // 审查 P0-1：共享 writer 互斥锁——跨 worker 序列化写入。
             let mut warc = warc.lock().unwrap_or_else(|e| e.into_inner());
             let date = Utc::now();
             let header_bytes = serialize_headers(&response.headers);
-            // 审查 §4.6-M11：body 流式写入——此前 `fs::read(output_path)`
-            // 把整个已下载文件读进内存（--warc + 大文件 OOM）。改为
-            // write_response_streaming：digest 在流过时计算，gzipmember
-            // 直写。空文件/读不了的退化路径保持 write_response。
             let ct = meta
                 .content_type
                 .as_deref()

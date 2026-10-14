@@ -61,9 +61,7 @@ fn pasv_empty_parens_rejected() {
     assert!(parse_pasv_response("227 ()").is_err());
 }
 
-// ============================================================================
-// EPSV 端口解析（审查架构1：解析器自 ftps.rs 迁移至 data_conn.rs 统一维护）
-// ============================================================================
+// EPSV 端口解析
 
 use ut_ftp::data_conn::parse_epsv_port;
 

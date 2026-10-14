@@ -26,7 +26,6 @@
 //!     "/path",
 //!     None,
 //! );
-//! ```
 
 pub mod basic;
 #[cfg(feature = "auth-digest")]
@@ -139,7 +138,6 @@ impl AuthChallenge {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_http::auth::{AuthChallenge, AuthScheme};
     ///
     /// let challenges = AuthChallenge::from_www_authenticate(
@@ -148,13 +146,9 @@ impl AuthChallenge {
     /// assert_eq!(challenges.len(), 1);
     /// assert_eq!(challenges[0].scheme, AuthScheme::Basic);
     /// assert_eq!(challenges[0].realm.as_deref(), Some("WallyWorld"));
-    /// ```
     /// Parse MULTIPLE `WWW-Authenticate` header values, merging their
     /// challenges in order.
     ///
-    /// 架构 H-8：此前调用方把多个头用 `", "` 拼接后再整体解析——
-    /// quoted-string 内含逗号的 realm（`Basic realm="a, b"`）会被错误
-    /// 拆分成两个 challenge。逐头解析后拼接结果集即可。
     pub fn from_www_authenticate_headers<S: AsRef<str>>(headers: &[S]) -> Vec<AuthChallenge> {
         let mut challenges = Vec::new();
         for h in headers {
@@ -323,10 +317,6 @@ fn parse_auth_params(input: &str) -> (Vec<(String, String)>, &str) {
             // backslash escapes to avoid treating an escaped DQUOTE as the
             // end of the string.
             //
-            // 审查 §4.3：按**字节** `as char` push 把 UTF-8 多字节序列
-            // 拆成 Latin-1 乱码（realm="域" 变 6 个乱码字符）——Digest
-            // 认证的用户可见 realm 与服务器期望不一致 → 401 循环。改
-            // 为 char 级处理。
             let bytes = rest.as_bytes();
             let mut val = String::new();
             let mut i = 1; // skip opening quote

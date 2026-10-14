@@ -229,7 +229,7 @@ impl HstsStore {
     ///
     /// Returns an error if the file cannot be read or parsed.
     pub fn load_from_file(&mut self, path: &Path) -> Result<()> {
-        // 使用 File::open + fstat 消除 TOCTOU 窗口（代码审查 S7）。
+        // 使用 File::open + fstat 消除 TOCTOU 窗口。
         // 先打开文件获取 fd，再对 fd 做权限检查，最后从同一 fd 读取。
         let file = match std::fs::File::open(path) {
             Ok(f) => f,
@@ -257,7 +257,7 @@ impl HstsStore {
         }
 
         // 从同一 fd 读取，消除 TOCTOU 窗口。
-        // 大小上限（arch L3）：文件是用户可替换的持久化状态，异常巨大
+        // 大小上限：文件是用户可替换的持久化状态，异常巨大
         // 即为损坏/敌意，拒绝加载而非无界读入内存。
         const MAX_HSTS_FILE_SIZE: u64 = 16 * 1024 * 1024;
         if metadata.len() > MAX_HSTS_FILE_SIZE {
@@ -355,7 +355,7 @@ impl HstsStore {
                     if let Ok(n) = val.trim().parse::<u64>() {
                         // RFC 6797 §6.1：同一头内重复 max-age 取**第一个**、
                         // 未知指令忽略——此后者覆盖前者，异常/恶意服务器
-                        // 可用第二个 max-age 缩短策略窗口（审查 §4.6-S1）。
+                        // 可用第二个 max-age 缩短策略窗口。
                         if max_age.is_none() {
                             max_age = Some(n);
                         }
@@ -381,7 +381,6 @@ impl HstsStore {
     /// # Edit at your own risk.
     /// # <hostname>\t<port>\t<incl. subdomains>\t<created>\t<max-age>
     /// example.com\t0\t1\t1718123456\t31536000
-    /// ```
     ///
     /// # Arguments
     ///
@@ -422,12 +421,6 @@ impl HstsStore {
         // Write HSTS file with 0600 permissions (owner-only) to protect
         // the user's browsing history, matching GNU wget behavior.
         //
-        // 架构 SS-4：写入走"同目录临时文件（创建即 0600）→ rename 原子
-        // 替换"。此前直接 open(path, create+truncate)：① mode(0o600)
-        // 只在新建时生效，已存在的 0644 文件权限永不收紧；② 预置的
-        // 符号链接会被跟随写穿（加载端有 world-writable 检查，保存端
-        // 机制不对称）。rename 原子替换同时消除半写文件与符号链接
-        // 跟随（符号链接本身被替换而非其目标）。
         #[cfg(unix)]
         {
             use std::io::Write;

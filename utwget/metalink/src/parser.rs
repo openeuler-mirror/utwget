@@ -34,11 +34,9 @@ pub struct MetalinkFile {
     pub version: Option<String>,
     /// Human-readable description of the file.
     pub description: Option<String>,
-    /// 审查 §5.2-b：加密签名（<signature mediatype="application/pgp-signature">）。
     pub signature: Option<MetalinkSignature>,
 }
 
-/// 审查 §5.2-b：Metalink 文档的加密签名元素。
 #[derive(Debug, Clone)]
 pub struct MetalinkSignature {
     /// 签名的 mediatype（GNU 仅处理 application/pgp-signature）。
@@ -102,8 +100,7 @@ pub enum MetalinkError {
     Download(String),
     /// No download resources available for a file.
     #[error("no resources available for download")]
-    /// 无可用资源（审查 §4.8-L11：当前下载路径在资源为空时返回
-    /// Download 类错误，此变体预留）。
+    /// 无可用资源。
     #[allow(dead_code)]
     NoResources,
 }
@@ -131,7 +128,6 @@ pub enum MetalinkError {
 /// "#;
 ///
 /// let files = MetalinkParser::parse(Cursor::new(metalink_xml)).unwrap();
-/// ```
 pub struct MetalinkParser;
 
 impl MetalinkParser {
@@ -166,7 +162,6 @@ impl MetalinkParser {
     ///     println!("File: {} ({} bytes)", file.name, file.size.unwrap_or(0));
     /// }
     /// # Ok::<(), ut_metalink::parser::MetalinkError>(())
-    /// ```
     pub fn parse(reader: impl BufRead) -> Result<Vec<MetalinkFile>, MetalinkError> {
         let mut xml_reader = Reader::from_reader(reader);
         xml_reader.config_mut().trim_text(true);
@@ -190,7 +185,7 @@ impl MetalinkParser {
                     // consumed the FOLLOWING element (quick-xml delivers
                     // it as the next event) and broke parsing whenever a
                     // metalink used self-closing <hash/> or <size/>
-                    // (report 8.2-4).
+                    // .
                     let is_empty_elem = matches!(event, Event::Empty(_));
                     let local_name = e.local_name();
                     let tag = String::from_utf8_lossy(local_name.as_ref()).to_string();
@@ -200,10 +195,6 @@ impl MetalinkParser {
 
                     match tag.as_str() {
                         "file" => {
-                            // 审查 5-7：name 属性此前未经实体反转义
-                            // （String::from_utf8 直接取值）——`&amp;`
-                            // 等预定义实体保持字面量，本地文件名错误
-                            // （"a&amp;b.xml" 而非 "a&b.xml"）；
                             // unescape_value 只展开预定义/数字实体，
                             // 外部/未声明实体 Err → 默认空名（XXE
                             // 结构上不可行）。
@@ -243,9 +234,6 @@ impl MetalinkParser {
                             }
                         }
                         "signature" => {
-                            // 审查 §5.2-b：<signature mediatype="..."> 解析
-                            // ——此前被静默丢弃（GNU metalink.c:702 用
-                            // gpgme 验证）。
                             let mediatype = e
                                 .attributes()
                                 .find(|a| {
@@ -328,12 +316,7 @@ impl MetalinkParser {
 
                             if let (Some(length), Some(ht)) = (piece_length, piece_hash_type) {
                                 pieces_ctx = Some((length, ht));
-                            }
-                            // 审查 §4.8-L10：<pieces> 缺 length/type 属性时
-                            // pieces_ctx 保持 None，子 <hash> 会落入顶层
-                            // 分支被误当整文件哈希——无效 piece 声明下的
-                            // 子哈希必须跳过（警示后仍可整体忽略）。
-                            else {
+                            } else {
                                 log::warn!(
                                     "metalink <pieces> missing length/type attributes; skipping child <hash> elements"
                                 );
@@ -347,7 +330,7 @@ impl MetalinkParser {
                             // Parse URL attributes. location/maxconnections
                             // drive mirror selection (preferred_location
                             // sorting) and were previously dropped
-                            // (report 8.2-3), silently disabling
+                            // , silently disabling
                             // --preferred-location.
                             let mut type_ = None;
                             let mut preference = None;

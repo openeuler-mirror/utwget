@@ -21,13 +21,11 @@ mod internal_retriever_utils_retry;
 mod internal_retriever_utils_root;
 // 单元测试模块
 //
-// Cargo 自动发现的 `--test unit_tests` 入口（审查 5-6：此前注释自称
 // 被 tests/unit.rs 引用——该文件不存在）。每个子模块用 #[path] 显式
 // 指向 unit_tests/ 子目录。
 
 #[path = "unit_tests/cli_args.rs"]
 mod cli_args;
-// 审查 5 章收尾：crate 内测试迁移到 tests/（原 #[cfg(test)] 模块）。
 #[path = "unit_tests/cli_wgetrc.rs"]
 mod cli_wgetrc;
 #[path = "unit_tests/connection_pool.rs"]
@@ -124,7 +122,7 @@ mod internal_retriever_utils;
 mod internal_retriever_wire;
 
 // h2_integration 测试依赖 retriever 的 h2_integration 模块（feature 门控），
-// 需 `cargo test --features http2` 运行（审查高危#12：默认构建不再编译 h2）。
+// 需 `cargo test --features http2` 运行。
 #[path = "unit_tests/cli_concurrency.rs"]
 mod cli_concurrency;
 #[path = "unit_tests/error_retry_semantics.rs"]

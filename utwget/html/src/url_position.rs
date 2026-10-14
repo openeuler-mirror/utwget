@@ -41,7 +41,7 @@ pub struct UrlPosition {
     pub expect_css: bool,
     /// Whether a meta robots nofollow directive disallows following this link.
     pub meta_disallow_follow: bool,
-    /// 架构 H-tag2：wget html-url.c tag_handle_form 对 form[action] 置
+    /// wget html-url.c tag_handle_form 对 form[action] 置
     /// ignore_when_downloading=1——只参与链接转换，不作为下载目标。
     pub convert_only: bool,
 }
@@ -89,7 +89,7 @@ fn default_follow_tags() -> Vec<String> {
 /// from HTML documents.
 #[derive(Debug, Clone)]
 pub struct ExtractOptions {
-    /// 页面默认编码标签（审查 §5.1-高2：--remote-encoding 消费）。
+    /// 页面默认编码标签。
     /// meta charset 检测优先于该默认；都未设置时 utf-8。
     pub default_encoding: Option<String>,
     /// Whether to follow URLs in `<base>` elements.

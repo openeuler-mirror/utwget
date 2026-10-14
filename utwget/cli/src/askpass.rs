@@ -1,12 +1,12 @@
 //! Password acquisition: interactive prompt and --use-askpass helpers.
 //!
-//! Extracted from the monolithic `app.rs` (arch review 3.2): self-contained
+//! Extracted from the monolithic `app.rs` : self-contained
 //! credential-input helpers with no App dependencies.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Original terminal attributes while ECHO is disabled for the password
-/// prompt (arch L2). Held in a process-lifetime cell so the signal handler
+/// prompt . Held in a process-lifetime cell so the signal handler
 /// can access it without allocation; tcsetattr is async-signal-safe.
 ///
 /// The cell is allocated on the first prompt and REUSED for every later

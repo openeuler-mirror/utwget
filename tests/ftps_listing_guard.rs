@@ -1,5 +1,3 @@
-//! 审查（安全详评）回归：FTP 路径的目录创建与 .listing 写入必须拒绝
-//! 预埋符号链接（与 HTTP 输出路径的加固语义对齐）。
 //!
 //! 此前 FTP 路径用 fs::create_dir_all / fs::write（跟随符号链接）：
 //! 多用户机器上预埋 `out/host -> ~/.ssh` 或 `.listing -> ~/.bashrc`
@@ -25,9 +23,7 @@ const FILE_CONTENT: &[u8] = b"FTP-LISTING-GUARD-CONTENT";
 const LISTING: &str = "drwxr-xr-x   2 owner  group    4096 Jan 15 10:30 .\n\
                        -rw-r--r--   1 owner  group      25 Jan 15 10:30 data.txt\n";
 
-// ============================================================================
 // 迷你 FTP fixture：USER/PASS/TYPE/PWD/SIZE/MDTM/PASV/LIST/RETR/QUIT
-// ============================================================================
 
 fn read_ctrl_line(stream: &mut TcpStream) -> std::io::Result<String> {
     let mut line = Vec::new();
@@ -169,9 +165,7 @@ fn handle_ftp_conn(
     }
 }
 
-// ============================================================================
 // 测试
-// ============================================================================
 
 fn tmp_dir(tag: impl std::fmt::Display) -> PathBuf {
     let d = std::env::temp_dir().join(format!("utwget-ftp-guard-{}-{}", tag, std::process::id()));

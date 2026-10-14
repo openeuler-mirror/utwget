@@ -1,4 +1,4 @@
-//! recursive 编排的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! recursive 编排的 crate 内测试。
 
 #[cfg(test)]
 mod no_parent_tests {

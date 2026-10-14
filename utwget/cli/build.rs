@@ -1,7 +1,5 @@
 // build.rs - 编译时生成版本信息（与根包原 build.rs 相同）
 //
-// 架构 M1：版本输出的代码已移入 utwget-cli 库（entry.rs），这些
-// 环境变量必须由本 crate 的构建脚本提供。
 
 use std::env;
 

@@ -75,18 +75,13 @@ pub enum WgetError {
 
     /// FTP protocol violation or command failure (negative completion code
     /// outside the cases with dedicated variants). Structured alternative to
-    /// formatting FtpError into stringly-typed carriers (arch 6.3-10).
+    /// formatting FtpError into stringly-typed carriers .
     #[error("FTP protocol error: {0}")]
     FtpProtocol(String),
 
     /// FTP transient negative completion (RFC 959 4yz reply, e.g. 425 "Can't
     /// open data connection", 426 "Connection closed; transfer aborted").
     ///
-    /// 协议审查 F1：4yz 是瞬时失败，wget 对 RETR 后的 4xx 应答返回
-    /// FTPRETRINT 并由 ftp_loop_internal 按 --tries 重试（ftp.c:
-    /// 1627-1664、1999-2013）；此前 4yz 落入 FtpProtocol 且不可重试，
-    /// 瞬时数据连接失败没有第二次机会。重试耗尽后 exit 8（exits.c
-    /// FTPRETRINT → WGET_EXIT_SERVER_ERROR）。
     #[error("FTP transient error: {0}")]
     FtpTransient(String),
 
@@ -192,10 +187,6 @@ pub enum WgetError {
     /// The request could not be fully written to the connection after
     /// (possibly partial) delivery.
     ///
-    /// 协议审查 Y2：请求写出失败时请求可能已到达服务器——静默重试
-    /// 会重放非幂等请求（POST/PUT 双执行），与 H2 路径"发送后失败须
-    /// 终态"的设计注释一致。终态错误；exit 4 对齐 wget CONERROR
-    /// （exits.c → WGET_EXIT_NETWORK_FAIL）。
     #[error("request write failed (request may have been delivered; not retrying): {0}")]
     RequestWriteFailed(String),
 
@@ -335,7 +326,6 @@ impl WgetError {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_core::error::WgetError;
     ///
     /// let err = WgetError::ReadTimeout;
@@ -343,14 +333,13 @@ impl WgetError {
     ///
     /// let err = WgetError::AuthFailed("example.com".to_string());
     /// assert!(!err.is_retryable());
-    /// ```
     ///
     /// 注意：`ConnectionRefused` 与 `SocketError`（连接建立阶段 IO 错误，
     /// 含 ECONNREFUSED）**不在**无条件可重试列表——wget 默认不重试
     /// 拒连（--retry-connrefused 才开），由 retriever 的
     /// `is_retryable(err, config)` 按 config 门控。此前 SocketError
     /// 被无条件判为可重试，绕过该门控：死站点在默认配置下被
-    /// --tries × --waitretry 退避锤击数分钟（审查 §3.2 端到端测试揪出）。
+    /// --tries × --waitretry 退避锤击数分钟。
     pub fn is_retryable(&self) -> bool {
         matches!(
             self,
@@ -364,7 +353,7 @@ impl WgetError {
                 | WgetError::FtpIo(_)
                 // FTP 4yz transient negative completion (425/426/421/450/...)
                 // — wget maps these to FTPRETRINT/CONERROR and retries
-                // (审查协议 F1).
+                // .
                 | WgetError::FtpTransient(_)
                 | WgetError::Http { status: 500..=599, .. }
                 | WgetError::BodyTruncated { .. }

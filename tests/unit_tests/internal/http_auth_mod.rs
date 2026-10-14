@@ -1,11 +1,9 @@
-//! http auth/mod 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! http auth/mod 的 crate 内测试。
 
 #[cfg(test)]
 mod multi_header_tests {
     use ut_http::*;
 
-    // H-8：多 WWW-Authenticate 头逐头解析——拼接会破坏 quoted-string
-    // 内含逗号的 realm
     #[test]
     fn quoted_realm_with_comma_survives_per_header_parse() {
         let headers = vec![

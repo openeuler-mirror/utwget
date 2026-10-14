@@ -29,7 +29,6 @@ use crate::url_position::{ExtractOptions, LinkType, UrlPosition};
 ///     @import url("reset.css");
 /// "#;
 /// let urls = extractor.extract_urls(&mut css.as_bytes(), "http://example.com/", &ExtractOptions::default())?;
-/// ```
 pub struct CssExtractor;
 
 /// Checks if a URL should be skipped during extraction.
@@ -84,15 +83,12 @@ fn try_parse_url_token(parser: &mut Parser) -> Option<String> {
 ///
 /// # Arguments
 ///
-/// 审查 §5.1-高1：检测 CSS 的 `@charset "X";` 声明（前 256 字节）。
 ///
 /// # Arguments
 ///
 /// * `parser` - The CSS parser to read tokens from.
 /// * `results` - Vector to append extracted URL positions to.
 /// * `at_import_found` - Flag indicating if the previous token was `@import`.
-// 审查 P2-3.10：pub——CLI 的 -k CSS 转换（link_convert）复用同一
-// 检测（单一真相源），此前私有且 CLI 侧非 UTF-8 CSS 直接失败。
 pub fn detect_css_charset(raw: &[u8]) -> Option<String> {
     let head = &raw[..raw.len().min(256)];
     let text = String::from_utf8_lossy(head).to_ascii_lowercase();
@@ -167,7 +163,7 @@ fn extract_urls_recursive(
             }
             // `@import "file.css"` — the string form (CSS Syntax Level 3
             // §8.1). The previous code fell into `_ => {}` and only
-            // extracted `@import url(...)` (report 8.4-2). A QuotedString
+            // extracted `@import url(...)` . A QuotedString
             // right after @import is the imported stylesheet; elsewhere
             // quoted strings are content and skipped.
             Token::QuotedString(ref s) if *at_import_found => {
@@ -247,10 +243,6 @@ impl ContentExtractor for CssExtractor {
         _base_url: &str,
         _opts: &ExtractOptions,
     ) -> Result<Vec<UrlPosition>, ConvertError> {
-        // 审查 §5.1-高1（字节保真）：read_to_string 对非 UTF-8 的 CSS
-        // 直接报错——URL 全部丢失。改走字节 + @charset 检测：CSS 的
-        // 编码声明是 `@charset "X";`（首个规则）；未声明且非 UTF-8 时
-        // lossy 兜底（与 HTML converter 的 meta charset 检测同因）。
         let mut raw: Vec<u8> = Vec::new();
         reader.read_to_end(&mut raw).map_err(ConvertError::Io)?;
         let content = match std::str::from_utf8(&raw) {

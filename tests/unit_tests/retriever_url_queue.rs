@@ -607,9 +607,7 @@ fn test_url_queue_fragment_only() {
     assert!(queue.is_visited("http://example.com/page.html#"));
 }
 
-// ============================================================================
-// Redirect hop counting in recursive queue (arch 6.3-4)
-// ============================================================================
+// Redirect hop counting in recursive queue
 
 #[test]
 fn queue_entry_tracks_redirect_count() {
@@ -640,9 +638,7 @@ fn queue_entry_tracks_redirect_count() {
     assert_eq!(popped.redirect_count, 1);
 }
 
-// ============================================================================
-// 默认端口归一 + -p 第二 pseudo-level（审查 §4.6 L21/M9）
-// ============================================================================
+// 默认端口归一 + -p 第二 pseudo-level
 
 #[test]
 fn normalize_strips_default_port() {

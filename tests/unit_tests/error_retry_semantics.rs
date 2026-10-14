@@ -2,8 +2,6 @@
 
 use ut_core::WgetError;
 
-// ========== 协议审查 Y2：请求写出失败为终态错误 ==========
-
 #[test]
 fn test_request_write_failed_is_not_retryable() {
     // 请求写出失败时请求可能已到达服务器——静默重试会重放非幂等

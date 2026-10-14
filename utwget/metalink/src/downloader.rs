@@ -58,7 +58,6 @@ pub struct DownloadResult {
 /// let downloader = MetalinkDownloader::new(my_download)
 ///     .with_location("CN")
 ///     .with_protocols(vec!["HTTP".into(), "HTTPS".into()]);
-/// ```
 pub struct MetalinkDownloader {
     /// The function used to perform actual downloads.
     download_fn: DownloadFn,
@@ -66,7 +65,7 @@ pub struct MetalinkDownloader {
     preferred_location: Option<String>,
     /// List of allowed protocols for downloads.
     allowed_protocols: Vec<String>,
-    /// Keep bad-hash files（--keep-badhash，审查 P1-2.6）：校验失败的
+    /// Keep bad-hash files：校验失败的
     /// 下载保留为 `<name>.badhash`（GNU badhash_suffix，metalink.c
     /// :1104-1129），否则删除。
     keep_badhash: bool,
@@ -128,7 +127,7 @@ impl MetalinkDownloader {
         self
     }
 
-    /// Keep bad-hash files（--keep-badhash，审查 P1-2.6）。
+    /// Keep bad-hash files。
     ///
     /// When enabled, a download that fails checksum/size verification is
     /// kept as `<name>.badhash` (uniquely numbered) instead of being
@@ -164,9 +163,6 @@ impl MetalinkDownloader {
     ) -> Result<DownloadResult, MetalinkError> {
         let safe_name = sanitize_metalink_filename(&file.name);
         let mut output_path = output_dir.join(&safe_name);
-        // 审查 §5.2-c：rename 防覆盖——GNU metalink.c:453 用
-        // unique_create 创建不冲突的唯一名（safe.1、safe.2...；-c 才
-        // 续传已有文件，本管线不支持续传）——此前直接覆盖已存在目标。
         if output_path.exists() {
             let mut n = 1;
             loop {
@@ -181,23 +177,15 @@ impl MetalinkDownloader {
                 }
             }
         }
-        // 架构 SS-5：下载写入同目录临时文件，校验（哈希+大小）通过后
-        // rename 原子提交——未校验内容不再以正式文件名暴露（TOCTOU
-        // 窗口），校验失败时正式路径从未被触碰。多个镜像复用同一
-        // 临时文件（下载方以 create/truncate 打开）。
         let tmp_path =
             output_dir.join(format!(".{}.utwget-part-{}", safe_name, std::process::id()));
         // 清理上次运行可能残留的临时文件
         let _ = std::fs::remove_file(&tmp_path);
 
-        // Mirror fallback (report 8.2-1, mirrors GNU wget metalink.c):
+        // Mirror fallback :
         // try resources in preference order; on download error OR checksum
         // mismatch, remove the file and move to the next mirror. Only an
         // exhausted list fails the download.
-        // 架构 SS-6：零校验文档显著告警。GNU wget 同样接受无哈希的
-        // metalink（行为对齐），但"完整性无从验证"是用户应当看到的
-        // 安全信号——尤其 --metalink-over-http 场景下，中间人剥离
-        // <hash> 元素后，任一被劫持镜像的内容都会被静默接受。
         // 保持接受（不阻断），仅告警。
         if file.hashes.is_empty() && file.pieces.is_empty() {
             warn!(
@@ -235,8 +223,6 @@ impl MetalinkDownloader {
                         file.size.unwrap_or(0)
                     )));
                 }
-                // 审查 §5.2-b：加密签名验证——<signature> 存在时
-                // 用 gpg 验证（GNU metalink.c:696-760 用 gpgme；
                 // mediatype 非 pgp-signature 报错）。失败 → 该镜像
                 // 拒绝、回退下一镜像。
                 if let Some(ref sig) = file.signature {
@@ -277,11 +263,6 @@ impl MetalinkDownloader {
                     // Remove the bad temp file before trying the next mirror
                     // (wget metalink.c deletes on checksum failure). The
                     // final path was never written.
-                    // 审查 P1-2.6：--keep-badhash 时保留为 `<name>.badhash`
-                    // （唯一化对齐 GNU badhash_suffix，metalink.c:1104-1129
-                    // 与 unique_name；--delete-after 或未开 keep-badhash
-                    // 时删除）——此前校验失败一律删除，--keep-badhash
-                    // 是 no-op。
                     if self.keep_badhash && tmp_path.exists() {
                         let badhash = unique_badhash_name(output_dir, &safe_name);
                         match std::fs::rename(&tmp_path, &badhash) {
@@ -321,9 +302,6 @@ impl MetalinkDownloader {
     ) -> Result<Vec<&'a MetalinkResource>, MetalinkError> {
         let mut indices: Vec<usize> = (0..resources.len()).collect();
 
-        // 审查 §5.2-c：协议白名单——未配置时用 GNU 默认
-        // RES_TYPE_SUPPORTED（metalink.h:37-42 仅 http/https/ftp/ftps）：
-        // 此前 sftp/magnet 等资源 URL 也进入下载尝试、失败后才回退。
         // type_ 缺省时按 URL scheme 判定。
         let effective_allowed: Vec<String> = if self.allowed_protocols.is_empty() {
             vec!["http".into(), "https".into(), "ftp".into(), "ftps".into()]
@@ -351,11 +329,6 @@ impl MetalinkDownloader {
             }
         }
 
-        // 审查 P2-3.8：preferred-location 是**同级 tiebreak**而非硬
-        // 过滤（GNU metalink_res_cmp，metalink.c:1247-1267——preference
-        // 降序 → priority 升序 → location 仅在同级时前置）——此前任一
-        // 本地镜像存在即完全丢弃其他镜像，即使本地镜像 preference 更
-        // 低（本应排在后面）。
         let preferred_loc = self.preferred_location.clone();
         indices.sort_by(|&a, &b| {
             let ra = &resources[a];
@@ -477,7 +450,7 @@ impl MetalinkDownloader {
         // No hashes and no pieces: GNU wget treats this as success with a
         // warning (metalink.c: "no checksum" → accept the file); the old
         // Ok(false) here rejected valid downloads of metalinks without any
-        // hashes (report 8.2-5).
+        // hashes .
         warn!(
             "no checksums in metalink for '{}'; accepting download without verification",
             file.name
@@ -487,8 +460,7 @@ impl MetalinkDownloader {
 
     /// Verifies the declared `<size>` of a file against the actual size.
     ///
-    /// Returns `Ok(false)` on mismatch (report 8.2-5: `<size>` was parsed
-    /// but never checked). A missing size is not an error.
+    /// Returns `Ok(false)` on mismatch . A missing size is not an error.
     pub fn verify_size(&self, file: &MetalinkFile, path: &Path) -> Result<bool, MetalinkError> {
         let Some(expected) = file.size else {
             return Ok(true);
@@ -607,9 +579,6 @@ pub fn sanitize_metalink_filename(name: &str) -> String {
     safe_parts.join("/")
 }
 
-/// 审查 P1-2.6：badhash 保留名——`<name>.badhash`，已存在时唯一化
-/// 为 `.badhash.1`、`.badhash.2`……（GNU badhash_suffix +
-/// unique_name，metalink.c:1104-1129）。
 fn unique_badhash_name(output_dir: &Path, safe_name: &str) -> std::path::PathBuf {
     let base = format!("{}.badhash", safe_name);
     if !output_dir.join(&base).exists() {
@@ -624,8 +593,6 @@ fn unique_badhash_name(output_dir: &Path, safe_name: &str) -> std::path::PathBuf
     output_dir.join(base)
 }
 
-/// 审查 §5.2-b：PGP 签名验证——armor 签名写入临时文件后用 `gpg
-/// --verify` 验证（GNU 用 gpgme 库；shell out 无 gpgme 绑定依赖）。
 /// mediatype 非 application/pgp-signature 报错（GNU metalink.c 同语义）。
 fn verify_pgp_signature(
     sig: &crate::parser::MetalinkSignature,

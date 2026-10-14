@@ -3,7 +3,7 @@
 //! This module provides integration between the HTTP/2 client and the retriever,
 //! allowing transparent use of HTTP/2 when available, including over proxies.
 //!
-//! # Async 边界（审查 §3.4）
+//! # Async 边界
 //!
 //! 本模块是引擎侧**唯一**允许接触 tokio runtime 的桥接层（`http2`
 //! feature 门控）：同步 retriever 经 `h2_runtime()`（委托
@@ -48,19 +48,12 @@ pub fn h2_pool() -> &'static H2ConnectionPool {
 
 /// Returns the process-wide tokio runtime for HTTP/2 operations.
 ///
-/// Delegates to `ut_http::h2::shared_h2_runtime()` — the single tokio
-/// runtime in the process (arch 6.4: this module previously kept a SECOND
-/// lazily-built 2-worker runtime, doubling idle threads and split-braining
-/// H2 work across two schedulers). `None` on construction failure so
-/// callers degrade gracefully to HTTP/1.1 instead of panicking.
+/// Delegates to `ut_http::h2::shared_h2_runtime()` — the single tokio runtime in the process .
+/// `None` on construction failure so callers degrade gracefully to HTTP/1.1 instead of panicking.
 fn h2_runtime() -> Option<&'static tokio::runtime::Runtime> {
     ut_http::h2::shared_h2_runtime().ok()
 }
 
-/// 协议审查 K2：池条目驱逐感知。LRU 驱逐此前会盲选最旧条目——若该
-/// 连接上仍有正在消费的 HTTP/2 body 流（H2Retriever 把连接放回池后
-/// body 继续流式落盘），drop 连接即切断流（>8 主机并行递归时偶发
-/// 截断）。H2PoolEntry 让池驱逐时优先跳过在途连接。
 pub trait H2PoolEntry {
     /// 连接上是否仍有在途工作（如正在消费的 body 流）。默认 false。
     fn has_inflight_work(&self) -> bool {
@@ -80,7 +73,6 @@ impl H2PoolEntry for ut_http::h2::H2Client {
 /// with a mock connection type. In production, `T = ut_http::h2::H2Client`.
 ///
 /// 与 H1 侧 `tls_pool.rs` 的分工及未合并原因见该模块头注释
-/// （审查 §3.5：键/条目数/容量/驱逐/探活五维均不同，属结构性差异）。
 pub struct ConnectionPool<T> {
     cache: Mutex<std::collections::HashMap<(String, u16), T>>,
     order: Mutex<std::collections::VecDeque<(String, u16)>>,
@@ -118,7 +110,7 @@ impl<T> ConnectionPool<T> {
     /// Return a connection to the pool for reuse.
     ///
     /// If the pool is full, the least-recently-used entry without in-flight
-    /// work is evicted (协议审查 K2)；若所有条目都在途，退回纯 LRU 驱逐，
+    /// work is evicted ；若所有条目都在途，退回纯 LRU 驱逐，
     /// 保证池容量上界仍然成立。
     pub fn put(&self, host: String, port: u16, conn: T)
     where
@@ -134,9 +126,6 @@ impl<T> ConnectionPool<T> {
         }
 
         if cache.len() >= self.max_entries {
-            // 审查 P2-3.15：仅驱逐"最旧的、无在途工作"的条目——全部
-            // 在途时**不再驱逐**（此前退回 LRU 驱逐在途连接，drop 即
-            // 切断其正在消费的 body 流——>8 主机并行递归时偶发截断）；
             // 容量临时超出，在途连接完成后由后续 put 的驱逐回收。
             let victim = order
                 .iter()
@@ -213,10 +202,6 @@ impl H2Retriever {
         let port = url.port;
 
         // Try to reuse a pooled HTTP/2 connection first (multiplexing).
-        // 架构 H-3：`H2Client::is_healthy` 此前已定义但从未被调用——
-        // 服务器空闲关闭连接后，池中死连接被复用，send_request 失败即
-        // 终端错误（请求未发出也不回退 HTTP/1.1）。取出时先做
-        // poll_ready 健康检查，死连接直接丢弃（不回池）并走新建路径。
         if let Some(mut client) = h2_pool().take(&host, port) {
             if client.is_healthy() {
                 debug!("reusing pooled HTTP/2 connection to {}:{}", host, port);
@@ -239,9 +224,8 @@ impl H2Retriever {
         // (crate::utils::resolve_proxy): scheme-based proxy selection,
         // no_proxy exclusions, and URL-embedded proxy credentials — the
         // previous separate get_proxy_config duplicated the parsing and
-        // ignored userinfo (arch 3.3.2).
+        // ignored userinfo .
         let proxy = if config.proxy.use_proxy && crate::utils::is_url_proxied(url, config) {
-            // 审查 P1-2.3：SOCKS 代理在此显式报错（不再静默 CONNECT）。
             Some(crate::utils::resolve_proxy(url, config)?)
         } else {
             None
@@ -264,7 +248,7 @@ impl H2Retriever {
 
     /// Create a direct HTTP/2 connection (no proxy).
     fn connect_direct(host: &str, port: u16, config: &Config) -> Result<Self, RetrieveError> {
-        // Connect-time SSRF enforcement (架构 SS-1)：H2 直连有自己的 TCP
+        // Connect-time SSRF enforcement ：H2 直连有自己的 TCP
         // 路径（H2Client::connect），不经过 create_tcp_stream 的检查点。
         // 经代理的 H2 连接目标是代理本身，与 H1 代理路径语义一致，不检查。
         crate::utils::enforce_connect_ssrf(config, host, port)?;
@@ -272,14 +256,7 @@ impl H2Retriever {
         tls_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
 
         let connect_timeout = config.connect_timeout.or(config.timeout);
-        // 协议审查 K1：接入读取超时（--read-timeout/--timeout），否则
-        // H2 响应头/body 读取无界，--timeout 全部失效。
         let read_timeout = config.read_timeout.or(config.timeout);
-        // 审查 §4.2：H2 直连此前用 tokio 内置解析——DNS 超时策略/缓存
-        // 与 H1 路径（dns::resolve_with_timeout，60s TTL + --dns-timeout
-        // + --no-dns-cache）行为分叉；--bind-address 亦不生效。改为
-        // retriever 侧解析出 SocketAddr 传入（host 仅用于 SNI），
-        // 本地绑定经 tokio TcpSocket 完成。
         let resolved = if let Some(cached) = crate::dns::cache_lookup(host, port) {
             cached
         } else {
@@ -297,10 +274,6 @@ impl H2Retriever {
                 host
             )))
         })?;
-        // 审查 §4.9：--bind-address 经 parse_bind_addr 预解析为本地
-        // SocketAddr（家族与 remote 对齐），H2 直连经 tokio TcpSocket
-        // 绑定后建连——与 H1 路径（create_tcp_stream →
-        // connect_with_bind）语义一致。
         let bind = config
             .bind_address
             .as_deref()
@@ -343,7 +316,6 @@ impl H2Retriever {
 
         let connect_timeout = config.connect_timeout.or(config.timeout);
 
-        // Connect to proxy. 协议审查 K1：裸 TcpStream::connect 无界——
         // 静默代理地址会挂死整个连接流程；受 --connect-timeout 约束。
         let proxy_addr = format!("{}:{}", proxy.host, proxy.port);
         let mut stream = match config.connect_timeout.or(config.timeout) {
@@ -383,7 +355,6 @@ impl H2Retriever {
             })?,
         };
 
-        // CONNECT 握手阶段的读超时上界（审查 §4.5-A6：connect_timeout
         // 只约束 CONNECT 响应读取——此前残留到 TLS/H2 阶段；隧道建立
         // 后显式恢复，socket 随后转 nonblocking + tokio（tokio 用自身
         // 定时器，SO_RCVTIMEO 对其 inert，恢复仅为卫生）。
@@ -393,9 +364,6 @@ impl H2Retriever {
             })?;
         }
 
-        // 审查 §3.4-A4：CONNECT 握手下沉 net::proxy 单一实现（与 H1、
-        // FTPS 路径共享读取/校验/leftover 语义），替代此处的逐字节
-        // 手写隧道读取。凭据优先级与 H1 路径一致。
         let leftover = ut_net::proxy::establish_tunnel_on_stream(
             &mut stream,
             host,
@@ -429,8 +397,6 @@ impl H2Retriever {
 
         debug!("CONNECT tunnel established, performing TLS handshake");
 
-        // 审查 §4.5-A6：CONNECT 阶段结束，恢复读超时（残留的
-        // connect_timeout 不带入 TLS/H2 阶段）。
         stream.set_read_timeout(None).ok();
 
         // Convert std TcpStream to tokio TcpStream for async HTTP/2
@@ -468,8 +434,6 @@ impl H2Retriever {
             ))
         })?;
 
-        // 协议审查 K1：隧道 TLS 握手此前无界——同样受 connect-timeout
-        // 约束（与 H2Client::connect 的直连握手一致）。
         let tls_stream = match connect_timeout {
             Some(t) => match rt.block_on(async {
                 tokio::time::timeout(t, tls_connector.connect(server_name, tokio_stream)).await
@@ -493,7 +457,7 @@ impl H2Retriever {
         debug!("TLS handshake completed through proxy tunnel");
 
         // Perform HTTP/2 handshake over TLS using the shared runtime
-        // (协议审查 K1：h2 握手同样受 connect-timeout 约束).
+        // .
         let (sender, conn) = match connect_timeout {
             Some(t) => match rt.block_on(async {
                 tokio::time::timeout(t, ut_http::h2::client::handshake(tls_stream)).await
@@ -524,7 +488,6 @@ impl H2Retriever {
             }
         });
 
-        // 协议审查 K1：H2 客户端携带读取超时，响应头/body 读取套上限。
         let read_timeout = config.read_timeout.or(config.timeout);
         let client = ut_http::h2::H2Client::from_sender(sender, read_timeout).map_err(|e| {
             RetrieveError::Protocol(WgetError::Http2(format!(
@@ -571,9 +534,6 @@ impl H2Retriever {
         })?;
 
         // Convert ut_http request to http crate request
-        // 架构 H-3：PATCH/OPTIONS 此前静默降级为 GET（`_ => GET` 兜底），
-        // 语义完全错误——PATCH 部分更新会被当作读取执行。逐一映射全部
-        // 方法，不存在兜底分支（新增 HttpMethod 变体时编译器报错提醒）。
         let method = match request.method {
             ut_http::request::HttpMethod::Get => http::Method::GET,
             ut_http::request::HttpMethod::Post => http::Method::POST,
@@ -653,7 +613,7 @@ impl H2Retriever {
             headers.insert(name.as_str().to_string(), vs.to_string());
         }
 
-        // Streaming hand-off (arch item 2): the body is NOT buffered — the
+        // Streaming hand-off : the body is NOT buffered — the
         // caller gets an io::Read over the h2 RecvStream and streams it to
         // disk, so there is no size cap and no post-headers fallback (which
         // would double-execute non-idempotent requests). The connection may
@@ -699,14 +659,10 @@ impl Drop for H2Retriever {
     }
 }
 
-/// 协议审查 K1：H2 连接错误归类。超时（TCP/TLS/h2 握手）以
-/// io::Error(TimedOut) 上抛——映射为可重试的 ConnectionTimeout，
-/// 而非笼统的 Http2（终态）错误。
 fn map_h2_connect_error(
     e: ut_http::h2::H2Error,
     connect_timeout: Option<std::time::Duration>,
 ) -> RetrieveError {
-    // 审查 §4.3：H2Error 类型化后超时归类不再依赖运行时 downcast。
     if e.is_timeout() {
         return RetrieveError::Protocol(match connect_timeout {
             Some(t) => WgetError::ConnectionTimeout(t),
@@ -716,8 +672,6 @@ fn map_h2_connect_error(
     RetrieveError::Protocol(WgetError::Http2(format!("HTTP/2 connection failed: {}", e)))
 }
 
-/// 协议审查 K1：H2 请求/响应头错误归类。响应头等待超时映射为可重试
-/// 的 ReadTimeout（与 HTTP/1.1 路径 classify_read_error 的语义一致）；
 /// 其余仍为 Http2 终态。
 fn map_h2_request_error(e: ut_http::h2::H2Error) -> WgetError {
     if e.is_timeout() {

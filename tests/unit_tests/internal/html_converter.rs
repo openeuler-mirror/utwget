@@ -1,10 +1,10 @@
-//! html converter 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! html converter 的 crate 内测试。
 
 #[cfg(test)]
 mod replace_all_urls_tests {
     use ut_html::convert_srcset_value;
 
-    /// 回归（审查 P2-3.10）：srcset 中 URL 互为子串（a.png vs
+    /// 回归：srcset 中 URL 互为子串（a.png vs
     /// a.png.bak）——此前 out.replace 串行替换把长 URL 内部改写
     /// （a.png 命中 a.png.bak 的前缀）；单次扫描 + 最长匹配优先后
     /// 各自独立转换。

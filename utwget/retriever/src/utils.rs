@@ -5,11 +5,6 @@
 
 use ut_http::HeaderMap;
 
-// 审查 §3.6：utils.rs 原 ~1150 行混杂 15+ 互不相关职责（脱敏/代理/
-// 重试/文件系统/SSRF/编码），按域拆为四个子模块；根模块保留脱敏与
-// 无所属的编码/压缩决策助手，并 re-export 各域符号使 `crate::utils::*`
-// 调用路径全部保持稳定。
-
 // 子模块 pub：`ut_retriever::utils::fs_ops::*` 等既有路径保持可用
 // （既有测试经此路径访问）；根模块同时 re-export 保持 `crate::utils::*`
 // 短路径稳定。
@@ -84,8 +79,6 @@ pub fn redact_sensitive_headers(text: &str) -> String {
 /// A valueless cookie (deletion form `SID=`) carries no secret and is kept
 /// as-is. A valueless header without `=` is redacted entirely.
 ///
-/// 审查（安全详评）：此前 `-S`/`--debug` 原文打印响应头，会话令牌随
-/// `Set-Cookie` 泄漏到终端/粘贴日志；请求侧早已掩码，响应侧对齐。
 pub fn redact_set_cookie_value(value: &str) -> String {
     match value.split_once('=') {
         Some((name, rest)) => {
@@ -128,7 +121,7 @@ pub(crate) fn base64_encode(input: &str) -> String {
 }
 
 /// Decide whether a gzip `Content-Encoding` response body should be
-/// decompressed on write-out (架构 H-5)。
+/// decompressed on write-out 。
 ///
 /// Three gates, mirroring GNU wget:
 /// 1. `--no-compression` (mode `None`) → never decompress, save as-is;

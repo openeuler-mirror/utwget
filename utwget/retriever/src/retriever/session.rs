@@ -1,7 +1,7 @@
 //! Shared session state (cookie jar / .netrc / HSTS) for cross-worker
 //! session adoption.
 //!
-//! Split from the monolithic `retriever.rs` (arch review §3.1). Declared
+//! Split from the monolithic `retriever.rs` . Declared
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
@@ -10,14 +10,10 @@ use super::Retriever;
 use ut_core::HstsStore;
 use ut_core::{CookieJar, NetrcDb};
 
-/// Shared per-session state: cookie jar, .netrc credentials and the HSTS
-/// store. Retriever owns these behind `Arc<Mutex<>>`; `session_context()`
-/// snapshots the handles and `adopt_session_context()` points a second
-/// Retriever at the SAME instances, so parallel recursive workers and
-/// concurrent batch workers share login state and persist it on exit
-/// (review bug#4 — previously every worker loaded its own copy, cookies
-/// received by one worker were invisible to the others, and worker
-/// cookies were never saved).
+/// Shared per-session state: cookie jar, .netrc credentials and the HSTS store. Retriever owns
+/// these behind `Arc<Mutex<>>`; `session_context()` snapshots the handles and
+/// `adopt_session_context()` points a second Retriever at the SAME instances, so parallel recursive
+/// workers and concurrent batch workers share login state and persist it on exit .
 #[derive(Clone)]
 pub struct SessionContext {
     /// Shared cookie jar handle.
@@ -43,7 +39,7 @@ impl Retriever {
 
     /// Adopt a shared session context: from this point the retriever reads
     /// and writes the SAME cookie jar / netrc / HSTS instances as the
-    /// retriever the context was snapshotted from (review bug#4).
+    /// retriever the context was snapshotted from .
     pub fn adopt_session_context(&mut self, ctx: SessionContext) {
         self.session = ctx;
     }

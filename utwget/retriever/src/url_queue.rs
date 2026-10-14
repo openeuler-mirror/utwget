@@ -30,7 +30,7 @@ pub struct QueueEntry {
     /// Number of redirects followed to reach this URL. Bounded by
     /// `--max-redirect`: without it a server returning an unbounded chain
     /// of distinct (non-repeating) redirect URLs makes the recursive crawl
-    /// never terminate (arch 6.3-4). Defaults to 0 for seed entries.
+    /// never terminate . Defaults to 0 for seed entries.
     pub redirect_count: u32,
     /// Whether this entry is an inline page requisite (`-p`): images,
     /// stylesheets, scripts. GNU wget fetches requisites of leaf pages
@@ -39,7 +39,7 @@ pub struct QueueEntry {
     /// level. Defaults to false.
     pub inline_requisite: bool,
     /// Whether this entry is a REDIRECT TARGET re-queued after a 3xx
-    /// (审查 §3.2-M7). GNU wget follows redirects INSIDE retrieve_url
+    /// . GNU wget follows redirects INSIDE retrieve_url
     /// (retr.c) and never re-applies the robots/acc-rej filters to the
     /// target; our queue-based model re-pop the target, so this flag
     /// exempts it from the pop-time robots/acc-rej checks (only
@@ -71,7 +71,6 @@ impl QueueEntry {
 ///
 /// # Example
 ///
-/// ```
 /// use ut_retriever::url_queue::{UrlQueue, QueueEntry};
 ///
 /// let mut queue = UrlQueue::new(Some(3));
@@ -83,7 +82,6 @@ impl QueueEntry {
 /// while let Some(entry) = queue.pop() {
 ///     // Process entry
 /// }
-/// ```
 #[derive(Debug)]
 pub struct UrlQueue {
     /// FIFO queue of URLs waiting to be processed.
@@ -125,9 +123,6 @@ impl UrlQueue {
     /// * `entry` - The queue entry to add.
     pub fn push(&mut self, entry: QueueEntry) {
         if let Some(md) = self.max_depth {
-            // 审查 §4.6-M9：wget（recur.c:390-414）在 depth==reclevel+1
-            // 的页面仍会**下载**其 inline 资源（frames 页 requisite），
-            // depth==reclevel+2 才不下钻——即 -p 的第二个 pseudo-level。
             // 此前只放行 md+1，md+2 直接丢弃。inline 入队判定
             //（dash_p_leaf）已在递归循环限制下钻，队列侧放宽到 md+2。
             let requisite_overstep = entry.inline_requisite && entry.depth <= md.saturating_add(2);
@@ -240,9 +235,6 @@ pub fn normalize(url: &str) -> String {
         Some(stripped) => stripped,
         None => no_frag,
     };
-    // 架构 R6：host 大小写规范化——DNS 不区分大小写，页面同时出现
-    // "Example.com/x" 与 "example.com/x" 时此前会重复下载（scheme 与
-    // 路径保留原样：path 部分区分大小写）。
     if let Some(scheme_end) = no_empty_query.find("://") {
         let host_start = scheme_end + 3;
         let host_end = no_empty_query[host_start..]
@@ -256,9 +248,6 @@ pub fn normalize(url: &str) -> String {
         if let Some(port_pos) = host_only.rfind(':') {
             let (h, p) = host_only.split_at(port_pos);
             if p[1..].chars().all(|c| c.is_ascii_digit()) {
-                // 审查 §4.6-L21：默认端口归一——http://x:80/ 与
-                // http://x/ 是同一资源，此前分叉导致重复下载与
-                // registry 键分叉（wget url.c 归一默认端口）。
                 let default_port = match &no_empty_query[..scheme_end] {
                     "http" => Some(80),
                     "https" => Some(443),

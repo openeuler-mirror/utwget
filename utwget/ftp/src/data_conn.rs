@@ -256,10 +256,6 @@ pub fn enter_pasv(
         // mid-transfer. Honors --timeout/--read-timeout via data_timeout;
         // defaults to 60s when no configuration reached us (M14).
         let dt = data_timeout.unwrap_or(std::time::Duration::from_secs(60));
-        // 审查 §4.4-F4：数据连接也带 connect 超时——bounce/NAT 场景
-        // advertise 不可达地址时挂起至 OS 默认超时（约 2 分钟）；此前
-        // 只有读写超时、连接本身无超时（FTPS 侧有 data_timeout，
-        // plain FTP 侧没有）。
         let stream = TcpStream::connect_timeout(&addr, dt).map_err(FtpCommandError::Io)?;
         stream.set_nonblocking(false).ok();
         stream.set_read_timeout(Some(dt)).ok();
@@ -304,7 +300,7 @@ pub fn enter_epsv(
         let addr = match parsed {
             EpsvAddr::Resolved(a) => {
                 // Bounce-attack awareness for the explicit-address EPSV form
-                // (arch M3): a malicious server can redirect the data
+                // : a malicious server can redirect the data
                 // connection to an arbitrary IP:port. Match the PASV path's
                 // stance (wget parity): WARN on control-peer mismatch and
                 // connect anyway — legitimate NAT setups advertise a
@@ -330,7 +326,6 @@ pub fn enter_epsv(
         // mid-transfer. Honors --timeout/--read-timeout via data_timeout;
         // defaults to 60s when no configuration reached us (M14).
         let dt = data_timeout.unwrap_or(std::time::Duration::from_secs(60));
-        // 审查 §4.4-F4：同 PASV——数据连接带 connect 超时。
         let stream = TcpStream::connect_timeout(&addr, dt).map_err(FtpCommandError::Io)?;
         stream.set_nonblocking(false).ok();
         stream.set_read_timeout(Some(dt)).ok();
@@ -508,15 +503,12 @@ fn bind_for_control(
 
 /// Parse a PASV response to extract the data connection address.
 ///
-/// The response format is: `227 Entering Passive Mode (h1,h2,h3,h4,p1,p2)`
-/// where the IP is h1.h2.h3.h4 and the port is p1*256 + p2.
-/// Parse the data port from an EPSV response body (RFC 2428 §3):
-/// the parenthesized field is `proto|sport|addr|port` — for the common
-/// `|||port|` form the first two fields are empty. The port is always the
-/// fourth delimitation field.
+/// The response format is: `227 Entering Passive Mode (h1,h2,h3,h4,p1,p2)` where the IP is
+/// h1.h2.h3.h4 and the port is p1*256 + p2. Parse the data port from an EPSV response body (RFC
+/// 2428 §3): the parenthesized field is `proto|sport|addr|port` — for the common `|||port|` form
+/// the first two fields are empty. The port is always the fourth delimitation field.
 ///
-/// Moved here from ftps.rs (审查架构1：PASV/EPSV 解析此前存在
-/// ftps.rs / data_conn.rs 双实现)。
+/// Moved here from ftps.rs 。
 pub fn parse_epsv_port(text: &str) -> Result<u16, FtpCommandError> {
     let start = text
         .find('(')

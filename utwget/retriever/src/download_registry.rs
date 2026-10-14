@@ -19,7 +19,6 @@ use std::path::{Path, PathBuf};
 ///
 /// # Example
 ///
-/// ```
 /// use ut_retriever::DownloadRegistry;
 /// use std::path::PathBuf;
 ///
@@ -29,21 +28,15 @@ use std::path::{Path, PathBuf};
 ///
 /// assert!(registry.is_downloaded("http://example.com/file.html"));
 /// assert!(registry.is_visited("http://example.com/old"));
-/// ```
 #[derive(Debug, Clone, Default)]
 pub struct DownloadRegistry {
     /// Direct downloads: normalized URL → local file path.
     downloads: HashMap<String, PathBuf>,
     /// Redirections: normalized source URL → normalized target URL.
     redirections: HashMap<String, String>,
-    /// Reverse index of the redirections map: normalized target URL →
-    /// sources redirecting (directly) into it. Lets `register_download`
-    /// backfill `url_to_local` for redirect sources whose target is
-    /// downloaded AFTER the redirect was registered (review bug#3 —
-    /// `register_redirection` runs at redirect-follow time, when the
-    /// target cannot have been downloaded yet, so its backfill branch
-    /// never fired and `--convert-links` never rewrote links pointing
-    /// at redirect sources).
+    /// Reverse index of the redirections map: normalized target URL → sources redirecting (directly)
+    /// into it. Lets `register_download` backfill `url_to_local` for redirect sources whose target is
+    /// downloaded AFTER the redirect was registered .
     redirect_sources: HashMap<String, Vec<String>>,
     /// Combined mapping: normalized URL → local file path (including redirected URLs).
     url_to_local: HashMap<String, PathBuf>,
@@ -89,10 +82,6 @@ impl DownloadRegistry {
             .insert(normalized.clone(), local_file.to_path_buf());
         self.url_to_local
             .insert(normalized.clone(), local_file.to_path_buf());
-        // Review bug#3: backfill url_to_local for every redirect source
-        // whose chain terminates at this (newly) downloaded URL. wget
-        // registers redirections after the target download completes
-        // (retr.c:1131-1136), so its conversion map is always complete;
         // we register at redirect-follow time — before the target exists —
         // so the mapping must be completed here instead.
         self.backfill_redirections(&normalized, local_file);
@@ -122,16 +111,10 @@ impl DownloadRegistry {
 
     /// Removes a download registration.
     ///
-    /// 架构 C3：robots.txt 内部抓取的注册项撤销——防止 -k 转换指向
-    /// 已删除的临时文件。
     pub fn remove_download(&mut self, url: &str) {
         let normalized = normalize_url(url);
         self.downloads.remove(&normalized);
         self.url_to_local.remove(&normalized);
-        // 架构 C3 补全（审查 §4.6-M13）：robots.txt 经 retrieve() 注册
-        // 后仅从 downloads 移除会残留①url_to_local 指向已删除的临时
-        // 文件、②redirections 入向键使页面链接的 robots URL 永远被判
-        // visited 不再抓取。三表同删 + 反向索引清理。
         self.redirect_sources.retain(|_, sources| {
             sources.retain(|s| s != &normalized);
             !sources.is_empty()

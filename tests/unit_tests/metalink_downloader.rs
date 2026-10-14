@@ -53,9 +53,7 @@ fn test_strips_dot_components() {
     assert_eq!(sanitize_metalink_filename("dir/./file.iso"), "dir/file.iso",);
 }
 
-// ============================================================================
-// Mirror fallback (report 8.2-1)
-// ============================================================================
+// Mirror fallback
 
 #[test]
 fn mirror_fallback_tries_next_on_checksum_failure() {
@@ -135,10 +133,6 @@ fn mirror_fallback_tries_next_on_checksum_failure() {
     assert!(result.checksum_verified);
     let _ = std::fs::remove_dir_all(&dir);
 }
-
-// ============================================================================
-// 审查 P1-2.6：--keep-badhash 接线（GNU badhash_suffix，metalink.c:1104-1129）
-// ============================================================================
 
 #[test]
 fn keep_badhash_preserves_failed_download() {
@@ -252,10 +246,6 @@ fn without_keep_badhash_deletes() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
-
-// ============================================================================
-// 审查 P2-3.8：preferred-location 是同级 tiebreak 而非硬过滤
-// ============================================================================
 
 fn resource(
     url: &str,

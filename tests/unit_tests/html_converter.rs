@@ -55,9 +55,7 @@ fn test_deep_nesting() {
     assert_eq!(result, "../../x/y.html");
 }
 
-// ============================================================================
-// Fragment preservation in link conversion (report 8.4-4)
-// ============================================================================
+// Fragment preservation in link conversion
 
 #[test]
 fn convert_preserves_fragment_on_local_links() {
@@ -102,9 +100,7 @@ fn convert_preserves_fragment_on_local_links() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// ============================================================================
-// --convert-file-only basename rewriting (report 9.1-4)
-// ============================================================================
+// --convert-file-only basename rewriting
 
 #[test]
 fn convert_file_only_rewrites_basename_only() {
@@ -140,10 +136,6 @@ fn convert_file_only_rewrites_basename_only() {
         .unwrap();
 
     let converted = std::fs::read_to_string(&in_path).unwrap();
-    // 架构 C1：wget convert_basename——本地 basename 与原 URL basename
-    // 相同时结果就是原 URL（链接保持绝对形式；convert-file-only 只修
-    // 重命名的 basename，不做本地化）。此前实现产出裸 "page2.html"，
-    // 把 /deep/dir/ 目录部分丢掉。
     assert!(
         converted.contains(r#"href="http://x.com/deep/dir/page2.html""#),
         "same-basename link must keep original URL, got: {}",
@@ -195,9 +187,7 @@ fn convert_file_only_grafts_basename_onto_original_url() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// ============================================================================
-// 共享 URL_ATTR_MAP：全部 (tag, attr) 组合参与转换（审查 §3.4-A1）
-// ============================================================================
+// 共享 URL_ATTR_MAP：全部 (tag, attr) 组合参与转换
 
 #[test]
 fn convert_rewrites_all_attributes_from_shared_map() {
@@ -315,9 +305,6 @@ fn convert_does_not_touch_meta_or_base_href() {
         "base href must survive: {}",
         converted
     );
-    // 审查 §5.1-中2：meta refresh 目标**转换**（GNU
-    // replace_attr_refresh_hack）——此前直接 return，-k 后跳转页
-    // 离线仍指远程（原断言固化了旧行为）。
     assert!(
         !converted.contains("url=http://x.com/next.html") && converted.contains("next.html"),
         "meta refresh URL must be converted to a relative path: {}",
@@ -325,10 +312,6 @@ fn convert_does_not_touch_meta_or_base_href() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
-
-// ============================================================================
-// 审查 §5.1-高1（字节保真）：非 UTF-8 页面的 -k 转换不再静默损坏
-// ============================================================================
 
 #[test]
 fn convert_links_preserves_latin1_bytes() {
@@ -387,10 +370,6 @@ fn convert_links_preserves_latin1_bytes() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
-
-// ============================================================================
-// 审查 P2-3.11：skip 属性不早退整个元素处理器
-// ============================================================================
 
 #[test]
 fn skip_attribute_does_not_abort_remaining_url_attributes() {

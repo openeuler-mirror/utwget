@@ -6,7 +6,7 @@
 //! - Handling informational (1xx) interim responses
 //!
 //! These functions were extracted from the monolithic `retriever.rs` to improve
-//! readability and testability (代码审查 P0 #1.3, second step).
+//! readability and testability .
 
 use std::io::{Read, Write};
 
@@ -73,9 +73,6 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
     progress: &mut dyn ProgressDisplay,
     resume_from: u64,
     ignore_length: bool,
-    // 审查 P2-3.4：传输中的配额检查闭包（每次写入后调用，参数为本次
-    // 传输已接收字节）——GNU wget 在读循环中中止配额超限；此前只在
-    // 传输完成后检查，单个超大下载可整体超出 --quota（文件已落盘）。
     quota_check: Option<&dyn Fn(u64) -> Result<(), RetrieveError>>,
 ) -> Result<BodyReadResult, RetrieveError> {
     let start = std::time::Instant::now();
@@ -88,11 +85,6 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
     // keep-alive connection — the server sends nothing, so the download
     // stalls until --read-timeout (default 900s) fires (P0-4).
     //
-    // 协议审查 H2：304 对此尤其致命——CDN 惯于在 304 中回显原资源的
-    // Content-Length（RFC 允许 304 携带 CL 表示缓存实体尺寸，但 body
-    // 仍然为空）。此前 CL≤64KB 时 discard_pending_body 会按 CL 尝试
-    // 排空不存在的 body，每个条件请求（-N/--mirror）都阻塞至
-    // --read-timeout 后断连。304 与 204/205 一样按纯头处理。
     if response.status_code == 204 || response.status_code == 205 || response.status_code == 304 {
         return Ok(BodyReadResult {
             bytes: 0,
@@ -147,8 +139,6 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
                     q(received)?;
                 }
             }
-            // 审查 §4.6-L22 + §4.2-H1：读满即回池——服务器超发（多写
-            // 的尾部字节）滞留 socket，连接带脏数据回池污染下一次请求。
             // 超发探测移出本函数（H1）：此前的"非阻塞多读一字节"实际
             // 是阻塞 read——reader 落在 SO_RCVTIMEO（默认 900s）的
             // socket 上，keep-alive 服务器发完恰好 CL 字节后不再发送
@@ -178,7 +168,6 @@ pub fn read_until_eof<R: Read, W: Write + ?Sized>(
     writer: &mut W,
     progress: &mut dyn ProgressDisplay,
     resume_from: u64,
-    // 审查 P2-3.4：同 stream_response_body——传输中配额检查。
     quota_check: Option<&dyn Fn(u64) -> Result<(), RetrieveError>>,
 ) -> Result<BodyReadResult, RetrieveError> {
     let start = std::time::Instant::now();
@@ -209,11 +198,6 @@ pub fn read_until_eof<R: Read, W: Write + ?Sized>(
 /// Maximum number of informational (1xx) interim responses tolerated
 /// before the final response.
 ///
-/// 协议审查 H3：`read_response_head` 对 1xx 中间响应此前无数量上限——
-/// 恶意服务器可以无限滴灌 `100 Continue`（仅受滴速 vs 读超时限制），
-/// 让一次请求解析挂起任意久。RFC 9110 §15.2 允许任意多个 1xx，但
-/// 正常交互（100 Continue、103 Early Hints、101 Switching Protocols 之前
-/// 的协商）个位数封顶；超过上限视为服务器协议滥用，fail-closed。
 const MAX_INTERIM_RESPONSES: usize = 10;
 
 /// Reads only the HTTP response head (status line + headers), returning any
@@ -253,10 +237,6 @@ pub fn read_response_head<R: Read>(
         };
 
         if response.is_informational() {
-            // 审查 §4.6-S2：101 Switching Protocols 只在客户端主动请求
-            // 协议升级时合法（RFC 9110 §15.2.2）——utwget 从不请求升级，
-            // 收到 101 属协议违规，后续字节是另一协议的流（Websocket
-            // 等），当作 informational 跳过会把它们当 HTTP 响应头解析。
             // wget 按错误处理。
             if response.status_code == 101 {
                 return Err(RetrieveError::Protocol(WgetError::MalformedResponse(
@@ -335,12 +315,12 @@ fn read_one_response_head<R: Read>(
     reader: &mut R,
 ) -> Result<(HttpResponse, Vec<u8>), RetrieveError> {
     // The no-prefix variant is the prefix variant with an empty buffer
-    // (arch 3.3.4: the two were near-identical copies).
+    // .
     let mut buf = Vec::new();
     read_one_response_head_with_prefix(reader, &mut buf)
 }
 
-/// spider 模式的内存写入器（审查 §4.2-H1）：流式写入 `Vec<u8>` 并在
+/// spider 模式的内存写入器：流式写入 `Vec<u8>` 并在
 /// 防御上限处报错——配合 stream_response_body 的 CL/chunked 定界，
 /// spider body 读不再读至 EOF（keep-alive 上阻塞至 read-timeout），
 /// chunked 响应也正确去块（旧循环读原始 wire 字节）。

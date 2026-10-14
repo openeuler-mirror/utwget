@@ -1,4 +1,4 @@
-//! http request 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! http request 的 crate 内测试。
 
 use ut_core::config::Config;
 use ut_core::types::HttpMethod;
@@ -13,9 +13,6 @@ mod serialize_tests {
     #[test]
     fn header_name_crlf_is_dropped_not_merged() {
         let mut req = HttpRequest::new(HttpMethod::Get, "/".to_string());
-        // 审查 §4.3：含 CR/LF 的头此前被剥除后继续发送
-        //（X-Injected\r\nHost: evil → X-InjectedHost）——注入被阻止
-        // 但语义被静默损毁。现在整头拒绝（不发送）。
         req.header("X-Injected\r\nHost: evil", "value");
         let bytes = req.serialize().unwrap();
         let text = String::from_utf8(bytes).unwrap();
@@ -78,8 +75,6 @@ mod no_body_post_tests {
 
     #[test]
     fn per_request_referer_overrides_config() {
-        // 审查 §4.3-M5：递归爬取的父页面 Referer（per-request 参数）
-        // 优先于 --referer 配置值；仅配置时用配置；都无时不发送。
         let url = ParsedUrl::parse("http://example.com/sub/page").unwrap();
         let mut config = Config::default();
         config.http.referer = Some("http://config.example/".to_string());
@@ -133,9 +128,6 @@ mod no_body_post_tests {
 
     #[test]
     fn post_without_body_sends_content_length_zero() {
-        // 架构 H-2：--method=POST 不带 --post-data 时必须发送
-        // Content-Length: 0（wget http.c:2010-2015），否则部分服务器
-        // 挂起等待请求体。
         let req = build(HttpMethod::Post);
         assert_eq!(req.get_header("Content-Length"), Some("0"));
     }

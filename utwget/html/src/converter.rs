@@ -109,18 +109,14 @@ pub struct ConvertStats {
 ///
 /// let stats = converter.convert_links("index.html", &url_map, &ConvertOptions::default())?;
 /// println!("Converted {} links", stats.converted);
-/// ```
 pub struct LinkConverter;
 
 /// CSS selector for all elements with URL attributes.
 ///
-/// This selector matches all elements that have URL-containing attributes
-/// and should be processed during link conversion.
-/// CSS selector covering EVERY (tag, attribute) pair of the shared
-/// `URL_ATTR_MAP`（审查 §3.4-A1：旧手写选择器是缩水副本，与提取侧
-/// 漂移）。`meta[content]` 参与选择仅为命中后跳过（内容是条件 URL，
-/// 不参与改写）；`base[href]` 参与选择用于 --convert-links-only 的
-/// base 移除路径。
+/// This selector matches all elements that have URL-containing attributes and should be processed
+/// during link conversion. CSS selector covering EVERY (tag, attribute) pair of the shared
+/// `URL_ATTR_MAP`。`meta[content]` 参与选择仅为命中后跳过（内容是条件 URL， 不参与改写）；`base[href]` 参与选择用于
+/// --convert-links-only 的 base 移除路径。
 fn build_convert_selector() -> String {
     let mut pairs: Vec<String> = Vec::new();
     for (tag, attr) in crate::types::URL_ATTR_MAP {
@@ -132,10 +128,6 @@ fn build_convert_selector() -> String {
     pairs.join(", ")
 }
 
-/// 审查 §5.1-中2：单个 URL 的转换（relative 路径 / --convert-file-only
-/// 的 basename 嫁接）；未命中映射返回 None。供属性循环与 srcset/
-/// meta refresh/style 改写共用（此前 per-URL 逻辑内联在属性循环里，
-/// srcset/meta/style 的转换无从复用）。
 #[allow(clippy::too_many_arguments)]
 fn convert_url_value(
     original_url: &str,
@@ -173,7 +165,6 @@ fn convert_url_value(
 
     let target = std::path::Path::new(local_path);
     let mut rel = if convert_file_only {
-        // --convert-file-only 的 basename 嫁接（架构 C1，对齐 wget
         // convert_basename convert.c:489-527）。
         let local_base = std::path::Path::new(local_path)
             .file_name()
@@ -197,10 +188,6 @@ fn convert_url_value(
     Some(rel)
 }
 
-/// 审查 P2-3.10：多模式逐位置替换（单次扫描 + **最长匹配优先**）——
-/// URL 互为子串时（`a.png` vs `a.png.bak`）此前 `out.replace` 串行
-/// 替换会误伤后者（先替换短的把长 URL 内部改写）。`pairs` 由调用方
-/// 按 URL 长度降序排列。
 #[doc(hidden)]
 pub fn replace_all_urls(text: &str, pairs: &[(String, String)]) -> String {
     let mut result = String::with_capacity(text.len());
@@ -225,7 +212,6 @@ pub fn replace_all_urls(text: &str, pairs: &[(String, String)]) -> String {
     result
 }
 
-/// 审查 §5.1-中2：srcset 属性值的逐 URL 转换与重组。
 #[doc(hidden)]
 pub fn convert_srcset_value(
     srcset: &str,
@@ -253,9 +239,6 @@ pub fn convert_srcset_value(
     Some(replace_all_urls(srcset, &pairs))
 }
 
-/// 审查 §5.1-中2：CSS 文本（style 属性值 / <style> 块）中 url() 引用
-/// 的转换。cssparser token 级解析（与提取侧 css_extractor 同源语义）：
-/// 裸/引号 url() 逐个转换。
 fn convert_css_text(
     css: &str,
     base: Option<&ut_core::url::ParsedUrl>,
@@ -285,7 +268,6 @@ fn convert_css_text(
     Some(replace_all_urls(css, &pairs))
 }
 
-/// 审查 §5.1-中2：meta refresh content（"5; URL=..."）中 URL 的转换。
 fn convert_meta_refresh_content(
     content: &str,
     base: Option<&ut_core::url::ParsedUrl>,
@@ -379,7 +361,6 @@ impl LinkConverter {
     /// };
     ///
     /// let stats = converter.convert_links("index.html", &url_map, &opts)?;
-    /// ```
     /// Converts URLs in an HTML file to local paths.
     ///
     /// This method reads an HTML file, finds all URL-containing attributes,
@@ -428,23 +409,11 @@ impl LinkConverter {
             });
         }
 
-        // 审查 §4.4：read_to_string 对非 UTF-8 页面（latin-1/gbk）
-        // 直接报错——-k 转换失败；wget 对任意字节流工作。
         //
-        // 审查 §5.1-高1（字节保真）：原始字节直接喂给字节级
-        // HtmlRewriter——此前的 String::from_utf8_lossy 与其上方注释
-        // （"字节读入、字节写回，非 UTF-8 序列原样保留"）自相矛盾，
-        // 非法字节被替换为 U+FFFD 后写出，latin-1/GBK 页面经转换后
-        // 内容静默损坏。非 UTF-8 页面再经 meta charset 检测设置
-        // Settings.encoding——lol_html 2.0 以该编码解码输入并重编码
-        // 输出（ASCII 兼容编码无损往返）。
         let content_bytes = std::fs::read(path)?;
         let detected = detect_charset_from_meta(&content_bytes);
 
         if opts.backup_converted {
-            // 架构 C4：wget 的备份是整名追加（a.tar.gz → a.tar.gz.orig，
-            // convert.c write_backup_file）；with_extension 会把最后一段
-            // 扩展名替换掉，产出 a.tar.orig。
             let backup_path = std::path::PathBuf::from(format!("{}.orig", path.display()));
             std::fs::copy(path, &backup_path).map_err(|e| {
                 ConvertError::BackupFailed(format!(
@@ -484,7 +453,6 @@ impl LinkConverter {
 
         let mut rewriter = HtmlRewriter::new(
             Settings {
-                // 审查 §5.1-高1：meta charset 检测的编码（默认 utf-8）。
                 encoding: match detected
                     .as_deref()
                     .map(|label| encoding_rs::Encoding::for_label(label.as_bytes()))
@@ -503,13 +471,9 @@ impl LinkConverter {
                             return Ok(());
                         }
 
-                        // 审查 §3.4-A1：base 由 nullify 路径专门处理。
                         if tag_str == "base" {
                             return Ok(());
                         }
-                        // 审查 §5.1-中2：meta refresh 目标转换——此前
-                        // meta[content] 直接 return，-k 后跳转页离线仍指远程
-                        // （GNU replace_attr_refresh_hack）。
                         if tag_str == "meta" {
                             if let (Some(equiv), Some(content_attr)) =
                                 (el.get_attribute("http-equiv"), el.get_attribute("content"))
@@ -529,9 +493,6 @@ impl LinkConverter {
                             return Ok(());
                         }
 
-                        // 审查 §5.1-中2：srcset 多 URL 转换——img/source 的
-                        // srcset 中的资源被下载却不被转换（URL_ATTR_MAP 无
-                        // srcset 项），-k 后断链。
                         if matches!(tag_str, "img" | "source") {
                             if let Some(srcset) = el.get_attribute("srcset") {
                                 if let Some(converted) = convert_srcset_value(
@@ -546,9 +507,6 @@ impl LinkConverter {
                             }
                         }
 
-                        // 审查 §5.1-中2：style 属性中的 CSS url 转换——
-                        // 提取侧下载了 inline style 里的 url() 资源，
-                        // 转换侧不改写则 -k 后断链。
                         if let Some(style_attr) = el.get_attribute("style") {
                             if let Some(converted) = convert_css_text(
                                 &style_attr,
@@ -578,10 +536,6 @@ impl LinkConverter {
                                     || original_url.starts_with("mailto:")
                                     || original_url.starts_with("tel:")
                                 {
-                                    // 审查 P2-3.11：skip 分支此前用
-                                    // `return Ok(())` 退出整个元素处理器
-                                    // ——同 tag 其余 URL 属性（如
-                                    // <video src="javascript:.."
                                     // poster="..."> 的 poster）不再转换。
                                     // §3.4-A1 的修复只覆盖了另一分支；
                                     // 此处应 continue 到下一属性。
@@ -590,7 +544,6 @@ impl LinkConverter {
 
                                 // Remember a fragment on the original URL so it
                                 // can be re-attached to the rewritten link
-                                // (report 8.4-4: fragments were lost, breaking
                                 // same-page anchors after -k).
                                 let fragment: Option<String> =
                                     original_url.split_once('#').map(|(_, f)| f.to_string());
@@ -625,14 +578,6 @@ impl LinkConverter {
                                         // regardless of mirror directory depth).
                                         let target = std::path::Path::new(local_path);
                                         let mut rel = if convert_file_only {
-                                            // 架构 C1：对齐 wget convert_basename
-                                            //（convert.c:489-527）——提取本地文件
-                                            // 的 basename，若与原链接 basename
-                                            // 不同，则把它**嫁接回原 URL**（保留
-                                            // 目录部分，仅替换最后一段）。此前
-                                            // 直接用本地 basename 作为整个链接
-                                            // 值，跨目录链接（/deep/dir/p.html）
-                                            // 被改坏成裸文件名。
                                             let local_base = std::path::Path::new(local_path)
                                                 .file_name()
                                                 .map(|f| f.to_string_lossy().to_string())
@@ -665,14 +610,11 @@ impl LinkConverter {
                                         let _ = el.set_attribute(attr_name, &rel);
                                         *count_a.lock().unwrap_or_else(|e| e.into_inner()) += 1;
                                         // continue to the NEXT attribute of this
-                                        // tag (审查 §3.4-A1：旧 .find()+早退只处
                                         // 理首个属性)。
                                         continue;
                                     }
                                 }
 
-                                // 架构 C5：真实统计 skipped（此前
-                                // skipped = map 大小 - converted，是凑数）。
                                 skip_a.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
                                 // URL was not downloaded: convert relative URLs to
@@ -695,9 +637,6 @@ impl LinkConverter {
 
                         Ok(())
                     }),
-                    // 审查 §5.1-中2：<style> 块的 CSS url 转换——提取侧
-                    // 下载了 <style> 块里的 url() 资源，转换侧不改写则
-                    // -k 后断链。
                     text!("style", move |t| {
                         if let Some(converted) = convert_css_text(
                             t.as_str(),
@@ -745,8 +684,6 @@ impl LinkConverter {
         // 字节写回：非 UTF-8 页面的 -k 转换不再因编码失败中断。
         std::fs::write(path, &rewritten)?;
 
-        // 架构 C5：skipped 用回调内实测计数；total_urls 是映射大小，
-        // 与页面实际出现的链接数无关，不能用来推算。
         Ok(ConvertStats {
             converted: count,
             skipped: skip_count.load(std::sync::atomic::Ordering::SeqCst),
@@ -755,9 +692,6 @@ impl LinkConverter {
     }
 }
 
-/// 审查 §5.1-高1：扫描文档头部（前 2KB）检测 `<meta charset=X>` 或
-/// `<meta http-equiv="content-type" content="...; charset=X">` 声明
-/// 的编码标签。未声明返回 None（utf-8 默认）。
 pub(crate) fn detect_charset_from_meta(bytes: &[u8]) -> Option<String> {
     let head = &bytes[..bytes.len().min(2048)];
     let text = String::from_utf8_lossy(head).to_ascii_lowercase();

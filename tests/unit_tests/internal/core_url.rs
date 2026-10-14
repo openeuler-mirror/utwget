@@ -1,4 +1,4 @@
-//! url 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! url 的 crate 内测试。
 
 use ut_core::url::is_absolute_uri;
 use ut_core::{encode_request_target, ParsedUrl};
@@ -61,7 +61,6 @@ mod absolute_uri_tests {
 
     #[test]
     fn is_absolute_uri_rfc3986_scheme() {
-        // H-9：合法 scheme
         for s in [
             "http://x/",
             "https://example.com/p",

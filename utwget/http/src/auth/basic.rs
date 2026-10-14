@@ -34,7 +34,6 @@ use base64::Engine;
 ///     password: "secret".into(),
 /// };
 /// let header = auth.authenticate(&challenge, &creds, "GET", "/", None).unwrap();
-/// ```
 pub struct BasicAuthenticator;
 
 impl Authenticator for BasicAuthenticator {

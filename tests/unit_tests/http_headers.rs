@@ -11,9 +11,7 @@ use ut_http::headers::{
     STRICT_TRANSPORT_SECURITY, TRANSFER_ENCODING, USER_AGENT, VARY, WWW_AUTHENTICATE,
 };
 
-// =============================================================================
 // Header Line Parsing Tests
-// =============================================================================
 
 #[test]
 fn test_parse_header_line_simple() {
@@ -91,9 +89,7 @@ fn test_parse_header_line_only_cr() {
     assert_eq!(value, "example.com");
 }
 
-// =============================================================================
 // Status Line Parsing Tests
-// =============================================================================
 
 #[test]
 fn test_parse_status_line_200_ok() {
@@ -175,9 +171,7 @@ fn test_parse_status_line_http2() {
     assert_eq!(reason, "OK");
 }
 
-// =============================================================================
 // Header Formatting Tests
-// =============================================================================
 
 #[test]
 fn test_format_header_line_simple() {
@@ -203,9 +197,7 @@ fn test_format_header_line_utf8() {
     assert_eq!(line, "X-Custom: 测试\r\n");
 }
 
-// =============================================================================
 // Header Constants Tests
-// =============================================================================
 
 #[test]
 fn test_header_constants() {
@@ -244,9 +236,7 @@ fn test_header_constants() {
     assert_eq!(KEEP_ALIVE, "Keep-Alive");
 }
 
-// =============================================================================
 // Integration Tests
-// =============================================================================
 
 #[test]
 fn test_parse_and_format_roundtrip() {

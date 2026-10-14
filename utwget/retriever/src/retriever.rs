@@ -24,11 +24,6 @@ use crate::utils::{is_url_proxied, rotate_backups};
 #[cfg(feature = "warc")]
 use ut_warc::WarcWriterImpl;
 
-/// 审查 P0-1：进程级 WARC writer 注册表——键为 base 路径（规范化父
-/// 目录加文件名），值为 `Weak<Mutex<WarcWriterImpl>>`。并行 worker
-/// 构造 Retriever 时复用既有 writer（否则各自 `File::create` 同一
-/// 路径互相截断）；持 `Weak` 而非 `Arc`，最后一个强引用释放时
-/// writer 的 `Drop → close()`（元数据/CDX 记录）仍会执行。
 #[cfg(feature = "warc")]
 static WARC_WRITERS: std::sync::OnceLock<
     std::sync::Mutex<
@@ -112,7 +107,6 @@ fn shared_warc_writer(
 ///
 /// # Example
 ///
-/// ```
 /// use std::sync::Arc;
 /// use ut_retriever::Retriever;
 /// use ut_core::Config;
@@ -121,7 +115,6 @@ fn shared_warc_writer(
 /// let progress = Box::new(ut_retriever::progress_port::NoopProgress);
 /// let mut retriever = Retriever::new(config, progress);
 /// let result = retriever.retrieve("https://example.com/file.txt");
-/// ```
 pub struct Retriever {
     /// Shared application configuration, containing all options.
     pub(crate) config: Arc<Config>,
@@ -129,10 +122,10 @@ pub struct Retriever {
     pub(crate) progress: Box<dyn ProgressDisplay>,
     /// Shared session state (cookie jar / .netrc / HSTS). Behind
     /// `Arc<Mutex<>>` so multiple Retrievers can adopt the SAME session
-    /// state (review bug#4): previously every parallel/batch worker loaded
+    /// state : previously every parallel/batch worker loaded
     /// its own jar, cookies received by one worker were invisible to the
     /// others, and worker cookies were never persisted.
-    /// See `retriever/session.rs::SessionContext` (arch review §3.1).
+    /// See `retriever/session.rs::SessionContext` .
     session: SessionContext,
     /// Composite filter for URL inclusion/exclusion rules.
     url_filter: CompositeFilter,
@@ -147,7 +140,7 @@ pub struct Retriever {
     auth_dispatcher: AuthDispatcher,
     /// Total bytes downloaded across all requests in this session.
     pub(crate) total_downloaded: u64,
-    /// Optional cross-worker bytes counter (review bug#2): parallel
+    /// Optional cross-worker bytes counter : parallel
     /// recursive workers share one `Arc<AtomicU64>` so quota enforcement
     /// sees the SESSION total instead of each worker's private count
     /// (previously N workers could collectively download N×--quota).
@@ -156,50 +149,30 @@ pub struct Retriever {
     shared_downloaded: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     /// Optional WARC writer for archiving downloaded content.
     ///
-    /// 审查 P0-1：并行 worker（递归并行 / `-j` 并发）各自以同一 config
-    /// 构造 Retriever，若每个实例独占 writer，会对同一路径各自
-    /// `File::create`（截断语义）——记录互相覆盖/交错，产物损坏。
     /// 因此 writer 放入进程级共享注册表（`shared_warc_writer`），同一
     /// base 路径全进程仅一个实例，`Arc<Mutex<>>` 跨 worker 共享、
     /// 序列化写入；注册表持 `Weak` 以保留 `Drop → close()` 的
     /// close-once 语义（元数据/CDX 记录仍只在最后一个引用释放时写）。
     #[cfg(feature = "warc")]
     warc: Option<Arc<std::sync::Mutex<WarcWriterImpl>>>,
-    /// 审查 §4.7-M2：最近一次 WARC Request 记录的 UUID——response
-    /// 记录写 WARC-Concurrent-To 关联请求/响应对。
     #[cfg(feature = "warc")]
     last_request_id: Option<String>,
     /// Connection pool for reusing TCP and TLS connections.
     connection_pool: TlsConnectionPool,
-    /// 审查 §3.1：响应头已读、正文未消费的 wire 状态（leftover+body
-    /// 源、连接归还信息、keep-alive、请求方法）。send 侧整体构造、消费
-    /// 侧整体 take()——替代此前 4 个独立 pending_* 字段的隐式状态通道
-    /// （early-return 漏消费会让上一次响应的 leftover 污染下一次请求）。
     /// 见 `retriever/body.rs::InFlightResponse`。
     inflight: Option<InFlightResponse>,
-    /// 架构 #12：当前传输的续传起点，finish 时并入 bar 计数。生命周期
-    /// 与单次传输绑定（传输开始时设置、finalize 时取走），不属于
-    /// InFlightResponse 的 wire 状态。
     transfer_resume_for_bar: Option<u64>,
-    /// 审查 §4.3-M1：重试续传——无 -c 时重试从上次收到的字节继续
-    /// （GNU http.c:4395-4408 "continue where the previous try left
-    /// off"）。数据流式落盘，文件大小即已接收字节；gzip 解压路径的
-    /// 落盘字节是解压后尺寸、Range 语义不适用（该场景维持从头重下）。
     retry_resume_from: Option<u64>,
     /// 最近一次传输是否经 gzip 解压（retry_resume_from 的门控）。
     transfer_was_decompressed: bool,
-    /// IP of the server the most recent connection reached (for
-    /// WARC-IP-Address, report 8.1-2). Captured in create_tcp_stream
-    /// (&self method → Cell).
+    /// IP of the server the most recent connection reached . Captured in create_tcp_stream (&self
+    /// method → Cell).
     last_server_ip: std::cell::Cell<Option<String>>,
     /// Recursion guard for FTP directory downloads: retrieve_ftp descends
     /// into subdirectories through nested retrieve calls, and without a cap
     /// a pathological server (deep tree) could overflow the stack. The
     /// registry's visited-check breaks *cycles*; this caps absolute depth.
     pub(crate) ftp_dir_depth: std::cell::Cell<u32>,
-    /// 审查 P2-3.5：FTP 控制连接会话缓存（GNU ccon 复用语义）——
-    /// 递归 FTP 每条目不再新建控制连接。取走/存回由 ftp.rs 的
-    /// `take_ftp_session`/`store_ftp_session` 管理。
     pub(crate) ftp_session: Option<crate::ftp::FtpSession>,
     /// Redirect hops followed within the CURRENT redirect chain (session
     /// state). Arch 6.6-8: the `state.redirect_count` check in
@@ -208,8 +181,6 @@ pub struct Retriever {
     /// --max-redirect guard real at the retriever layer too (the CLI layer
     /// counts separately and remains authoritative for exit codes).
     chain_redirect_count: u32,
-    /// 架构 #3（功能实测）：重定向链首个 URL 派生的输出路径——
-    /// 后续跳沿用，保证最终文件名与原版 wget 一致。
     chain_output_path: Option<std::path::PathBuf>,
     /// Hosts (host:port) that completed a successful Basic 401 exchange.
     /// Later requests to these hosts send Basic credentials preemptively,
@@ -253,10 +224,6 @@ impl Retriever {
     /// 实现 Clone，clone 仅增加引用计数。
     /// Load cookies from `--load-cookies` file (if configured).
     ///
-    /// 架构 SS-9：与 HSTS 加载端同型的同 fd 权限检查——world-writable
-    /// 的 cookie 文件可被本机任意用户注入/替换会话 cookie（保存端
-    /// 此前已有 0600 at-open-time，读端一直无校验）。检查到危险权限
-    /// 时拒绝加载并告警（非致命：仅丢失会话 cookie，不中断下载）。
     fn load_cookie_jar(config: &Config) -> CookieJar {
         let mut jar = CookieJar::new();
         if let Some(ref cookie_file) = config.cookie.input_file {
@@ -307,8 +274,6 @@ impl Retriever {
             if let Some(home) = std::env::var_os("HOME") {
                 let netrc_path = PathBuf::from(home).join(".netrc");
                 if netrc_path.exists() {
-                    // 审查 §4.6-L19：凭据源失效时静默吞错——401 无从
-                    // 排查。load_from_file 内部仅 debug 级；此处 warn。
                     if let Err(e) = netrc.load_from_file(&netrc_path) {
                         log::warn!("failed to load {}: {}", netrc_path.display(), e);
                     }
@@ -404,8 +369,6 @@ impl Retriever {
             redirect_get_method_urls: std::collections::HashSet::new(),
             redirect_method_suspended: false,
             chain_redirect_count: 0,
-            // 架构 #3（功能实测）：重定向链首个 URL 派生的输出路径——
-            // 后续跳沿用，保证最终文件名与原版 wget 一致。
             chain_output_path: None,
             last_server_ip: std::cell::Cell::new(None),
             ftp_dir_depth: std::cell::Cell::new(0),
@@ -422,8 +385,6 @@ impl Retriever {
                     .clone()
                     .map(PathBuf::from)
                     .unwrap_or_else(|| PathBuf::from("wget-warc"));
-                // 审查 P0-1：writer 走进程级注册表——并行 worker 复用同一
-                // writer 而非各自 `File::create` 同一路径（互相截断）。
                 match shared_warc_writer(
                     &warc_path,
                     retriever.config.warc.compression,
@@ -440,7 +401,7 @@ impl Retriever {
                             // worker）跳过——此前已由创建方设置。
                             let mut w = shared.lock().unwrap_or_else(|e| e.into_inner());
                             // --warc-keep-log: write MANIFEST/arguments metadata
-                            // records on close (report 9.1-5; wget warc_write_metadata).
+                            // records on close .
                             if retriever.config.warc.keep_log {
                                 w.set_keep_log(true);
                             }
@@ -568,13 +529,6 @@ impl Retriever {
     ) -> Result<RetrieveOutcome, RetrieveError> {
         self.check_quota()?;
 
-        // 审查 §4.6-M5：--wait 是「检索之间」的等待（retr.c
-        // sleep_between_retrievals），首次检索不 sleep。此前这里在每次
-        // retrieve_inner 首试前 sleep + 递归循环每条目后再 sleep = 双倍
-        // wait。递归循环侧的等待（run_worker_loop）已按 wget 语义实现
-        // （--random-wait 抖动 URL 之间、重试退避走 calculate_backoff），
-        // 此处的 per-URL 前置 sleep 删除。
-
         info!("--{}", url.display_safe());
 
         let mut effective_url = match self.resolve_effective_url(url) {
@@ -624,9 +578,6 @@ impl Retriever {
             url
         };
 
-        // 架构 #3（功能实测）：GNU wget 对重定向链沿用**原始 URL** 的
-        // 输出文件名——此前每次跳转都按重定向目标重命名。链首记录
-        // 一次路径，后续所有跳转/重试沿用。
         let output_path = match self.chain_output_path.clone() {
             Some(p) => p,
             None => {
@@ -644,12 +595,6 @@ impl Retriever {
             return Ok(RetrieveOutcome::SpiderOnly);
         }
 
-        // 审查 §4.6-M12：resume 计算必须先于 --backups rotate——rotate
-        // 把 file 移到 file.1 后 compute_resume_position 发现文件不存在
-        // → resume=0 → -c 全量重下。wget 的 restval 在 rotate/open 之前
-        // 确定（http.c:2541-2556）。rotate 仅在无续传时执行。
-        // 审查 §4.3-M1：重试续传优先（重试循环按上次已接收字节设置），
-        // 无覆盖时按 -c 的常规计算。
         let resume_pos = match self.retry_resume_from.take() {
             Some(pos) => pos,
             None => self.compute_resume_position(&output_path)?,
@@ -666,8 +611,6 @@ impl Retriever {
             }
         }
 
-        // 审查 P0-5：--post-file/--body-file 读取失败 fatal（GNU
-        // http.c:1999-2008 FILEBADFILE）——不再静默降级为空 body。
         let mut opts = self.build_request_options(&effective_url, referer, Some(resume_pos))?;
 
         match effective_url.scheme {
@@ -787,7 +730,7 @@ impl Retriever {
     /// Share a bytes counter across workers (parallel recursion): after this
     /// call every `add_downloaded` also accumulates into `counter`, and all
     /// quota checks (`session_downloaded`, `check_quota`) account for the
-    /// session-wide total (review bug#2). Bytes downloaded before the sharing
+    /// session-wide total . Bytes downloaded before the sharing
     /// was set up are carried into the counter so the session total stays
     /// monotonic. Local `total_downloaded` still tracks per-retriever bytes
     /// for reporting only.
@@ -810,8 +753,6 @@ impl Retriever {
         }
     }
 
-    /// 审查 P2-3.4：会话字节计数器的 Arc 句柄——传输中的配额检查闭包
-    /// 需要实时读共享计数（其他 worker 的下载随时累加），快照会漏计。
     pub(crate) fn session_counter(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
         self.shared_downloaded.clone().unwrap_or_else(|| {
             // 无共享时用本地计数的近似句柄——单 worker 场景
@@ -832,9 +773,6 @@ impl Retriever {
         }
     }
 
-    /// 审查 P2-3.9：URL 派生的本地文件名（pub 访问器）——metalink-
-    /// over-http 的 HEAD-first 元数据路径需要（GNU metalink_from_http
-    /// mfile->name = hs->local_file 或 url_file_name）。
     ///
     /// # Errors
     ///
@@ -852,7 +790,7 @@ impl Retriever {
 
     /// Get a handle to the session cookie jar. The jar lives behind
     /// `Arc<Mutex<>>` so parallel/batch workers can adopt the same session
-    /// state via [`SessionContext`] (review bug#4).
+    /// state via [`SessionContext`] .
     pub fn cookie_jar(&self) -> std::sync::Arc<std::sync::Mutex<CookieJar>> {
         self.session.cookie_jar.clone()
     }
@@ -877,9 +815,6 @@ impl Retriever {
         &self.config
     }
 
-    /// 审查 §4.3-M6：SpiderOnly（-nc 命中已存在文件）时供递归层取
-    /// 最近链首的输出路径下钻（GNU recur.c 对 noclobber 命中的本地
-    /// 文件照常解析入队）。
     pub(crate) fn chain_output_path(&self) -> Option<std::path::PathBuf> {
         self.chain_output_path.clone()
     }
@@ -897,9 +832,8 @@ impl Retriever {
     /// let saved = retriever.set_output_document(Some(tmp));
     /// let result = retriever.retrieve(url);
     /// retriever.set_output_document(saved);
-    /// ```
     ///
-    /// This replaces the former `config_mut()` accessor (架构 M9): a full
+    /// This replaces the former `config_mut()` accessor : a full
     /// `&mut Config` invited unscoped mutations of the entire tree; the
     /// only legitimate use was this output-document override, so the API
     /// now encodes exactly that.
@@ -932,7 +866,7 @@ impl Retriever {
     /// save failure never masks the download result.
     pub fn save_state(&self) {
         // Save cookies: the session jar is shared with any parallel/batch
-        // workers (review bug#4), so this single save persists every
+        // workers , so this single save persists every
         // worker's session updates.
         if let Some(ref cookie_file) = self.config.cookie.output_file {
             // 0600 must be applied AT OPEN TIME (mode(0o600)): the previous
@@ -1063,7 +997,7 @@ mod warc_writer_sharing_tests {
         r.warc.as_ref().map(Arc::as_ptr)
     }
 
-    /// 回归（审查 P0-1）：并行 worker 各自构造 Retriever 时必须复用
+    /// 回归：并行 worker 各自构造 Retriever 时必须复用
     /// 同一 WARC writer——此前每个实例对同一路径各自 `File::create`
     /// （截断语义），记录互相覆盖/交错。同一 base 路径 → 同一实例；
     /// 不同路径 → 不同实例。

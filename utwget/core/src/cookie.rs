@@ -149,10 +149,8 @@ impl Cookie {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_core::cookie::Cookie;
     /// // A cookie without expiration is not expired
-    /// ```
     pub fn is_expired(&self) -> bool {
         match self.expires {
             Some(exp) => Utc::now() > exp,
@@ -227,12 +225,10 @@ impl CookieJar {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_core::cookie::CookieJar;
     ///
     /// let jar = CookieJar::new();
     /// assert!(jar.is_empty());
-    /// ```
     pub fn new() -> Self {
         CookieJar {
             cookies: HashMap::new(),
@@ -256,13 +252,11 @@ impl CookieJar {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_core::cookie::CookieJar;
     ///
     /// let mut jar = CookieJar::new();
     /// // 第四个参数：响应是否经安全连接（HTTPS）返回
     /// jar.parse_set_cookie("session=abc123; Path=/", "example.com", "/", true);
-    /// ```
     pub fn parse_set_cookie(
         &mut self,
         header: &str,
@@ -302,7 +296,7 @@ impl CookieJar {
         // starts with '//', the default path is '/'.
         let mut path = default_cookie_path(request_path);
         // RFC 6265 §5.3 step 3：显式 Max-Age 优先于 Expires，与属性
-        // 出现顺序无关（审查 §4.1：此前按出现顺序互相覆盖，后写者赢）。
+        // 出现顺序无关。
         // 分别记录两个来源，属性循环结束后统一裁决。
         let mut expires_from_header: Option<DateTime<Utc>> = None;
         let mut expires_from_max_age: Option<DateTime<Utc>> = None;
@@ -447,7 +441,7 @@ impl CookieJar {
         // RFC 6265bis §5.5（Secure cookie 写保护）：经非安全连接收到的
         // cookie 不得覆写既有 Secure cookie（同 name/domain/path）——
         // 否则 http 子资源上的网络中间人可以驱逐/毒化 HTTPS 会话设置的
-        // Secure 会话 cookie（审查安全4）。
+        // Secure 会话 cookie。
         if !secure_connection {
             let key = (
                 cookie.domain.clone(),
@@ -546,14 +540,12 @@ impl CookieJar {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_core::cookie::CookieJar;
     /// use ut_core::types::Scheme;
     ///
     /// let mut jar = CookieJar::new();
     /// jar.parse_set_cookie("id=123", "example.com", "/", true);
     /// let header = jar.serialize_for_header("example.com", "/", Scheme::Https);
-    /// ```
     pub fn serialize_for_header(&self, host: &str, path: &str, scheme: Scheme) -> Option<String> {
         let cookies = self.match_request(host, path, scheme);
         if cookies.is_empty() {
@@ -575,7 +567,7 @@ impl CookieJar {
     ///
     /// * `cookie` - The cookie to store.
     pub fn store(&mut self, cookie: Cookie) {
-        // Entry cap (arch L4): a hostile server can send unbounded unique
+        // Entry cap : a hostile server can send unbounded unique
         // Set-Cookie headers and exhaust memory. 3000 mirrors common
         // browser limits; eviction is expired-entries first, then the
         // oldest-created cookie (same ordering the send path uses).
@@ -634,9 +626,8 @@ impl CookieJar {
     /// let file = File::open("cookies.txt")?;
     /// jar.load_from_reader(file)?;
     /// # Ok::<(), std::io::Error>(())
-    /// ```
     pub fn load_from_reader<R: Read>(&mut self, reader: R) -> std::io::Result<()> {
-        // Size cap (arch L3): bound how much of the reader is consumed so a
+        // Size cap : bound how much of the reader is consumed so a
         // multi-gigabyte cookie file cannot balloon memory.
         const MAX_COOKIE_FILE_BYTES: u64 = 64 * 1024 * 1024;
         let buf = BufReader::new(reader.take(MAX_COOKIE_FILE_BYTES));
@@ -729,7 +720,6 @@ impl CookieJar {
     /// let file = File::create("cookies.txt")?;
     /// jar.save_to_writer(file, false)?;
     /// # Ok::<(), std::io::Error>(())
-    /// ```
     pub fn save_to_writer<W: Write>(
         &self,
         mut writer: W,
@@ -883,7 +873,6 @@ fn parse_cookie_expires(s: &str) -> Result<DateTime<Utc>, ()> {
         "%d %b %Y %H:%M:%S",
         "%Y-%m-%d %H:%M:%S",
         // RFC 850/1123 两位年形式：老服务器仍会发送
-        // "Sun, 06 Nov 94 08:49:37 GMT"（审查 §4.1：此前解析失败降级
         // 为 session cookie，--save-cookies 丢失持久性）。
         "%a, %d %b %y %H:%M:%S",
         "%a, %d-%b-%y %H:%M:%S",

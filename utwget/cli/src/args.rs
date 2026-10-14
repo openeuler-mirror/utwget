@@ -38,7 +38,6 @@ use clap::Parser;
 ///
 /// ```bash
 /// utwget -r -l 3 -A "*.html" http://example.com
-/// ```
 #[derive(Parser, Debug)]
 #[command(name = "utwget", version, about = "The non-interactive network downloader", long_about = None, disable_version_flag = true, disable_help_flag = true)]
 #[command(arg_required_else_help = false)]
@@ -118,8 +117,6 @@ pub struct Args {
     pub recursive: bool,
 
     /// Maximum recursion depth (0 or 'inf' for infinite).
-    /// 审查 §4.2-H4：Option 化（默认 5 由 Config 提供，wgetrc 的
-    /// level 设置不再被 clap 默认值冲掉）。
     #[arg(short = 'l', long = "level", value_parser = parse_level_opt)]
     pub level: Option<u32>,
 
@@ -157,7 +154,7 @@ pub struct Args {
 
     /// Allow downloads that would overwrite existing files (default).
     /// GNU optional_argument（main.c:289）：`--clobber` = on，
-    /// `--clobber=off` = off（审查 P2-3.16——此前不接受 =off 形式）。
+    /// `--clobber=off` = off。
     #[arg(
         long = "clobber",
         num_args = 0..=1,
@@ -228,8 +225,6 @@ pub struct Args {
     pub random_wait: bool,
 
     /// Set number of retries to NUMBER (0 for unlimited).
-    /// 审查 §4.2-H4：Option 化——仅当 CLI 显式给值时覆盖 Config（此前
-    /// clap 默认 20 无条件冲掉 wgetrc 的 tries 设置）。
     #[arg(short = 't', long = "tries")]
     pub tries: Option<u32>,
 
@@ -241,8 +236,6 @@ pub struct Args {
     ///
     /// Example: --retry-on-http-error=404,500
     ///
-    /// 审查 §4.3-M8：缺 value_delimiter 时逗号串整体 parse 失败
-    /// exit 2——与 preferred-protocols（args.rs:746-747）一致补上。
     #[arg(long = "retry-on-http-error", value_delimiter = ',')]
     pub retry_on_http_error: Vec<u16>,
 
@@ -399,7 +392,6 @@ pub struct Args {
     pub body_file: Option<PathBuf>,
 
     /// Maximum number of redirections allowed per page.
-    /// 审查 §4.2-H4：Option 化（默认 20 由 Config 提供）。
     #[arg(long = "max-redirect")]
     pub max_redirect: Option<u32>,
 
@@ -465,7 +457,7 @@ pub struct Args {
 
     /// Ascend to the parent directory when recursing (default).
     /// GNU optional_argument（main.c:383）：`--parent` = on，
-    /// `--parent=off` = off（审查 P2-3.16）。
+    /// `--parent=off` = off。
     #[arg(
         long = "parent",
         num_args = 0..=1,
@@ -696,12 +688,9 @@ pub struct Args {
     #[arg(long = "no-proxy")]
     pub no_proxy: bool,
 
-    /// 审查 §5.8：`-Y on/off`（GNU main.c:401 proxy__compat 的 deprecated
-    /// 短选项）——与 --proxy/--no-proxy 同义。
     #[arg(short = 'Y', hide = true)]
     pub proxy_compat: Option<String>,
 
-    // ── 审查 §5.8：GNU 已知但 utwget 未实现/过时的选项——接受并
     //    告警忽略（不按未知选项 fatal），与 wgetrc 的 KEY_ACCEPT_IGNORE
     //    同型。──
     /// --keep-badhash（GNU --adjust-extension 配套；utwget 的
@@ -729,8 +718,6 @@ pub struct Args {
     pub proxy: bool,
 
     /// Save request/response data to WARC file (.warc.gz).
-    /// 审查 §5.2-a：--metalink-index（GNU cmd_number_inf init.c:1129-1137
-    /// ——inf = 0 = 全部）。
     #[arg(long = "metalink-index", value_parser = parse_metalink_index)]
     pub metalink_index: Option<i32>,
 
@@ -813,8 +800,6 @@ pub struct Args {
     pub metalink: bool,
 
     /// Progress indicator style: bar, dot, none.
-    /// 审查 §4.2-H4：Option 化——未给出时不覆盖 wgetrc 的 progress
-    /// 样式（此前默认 "bar" 无条件冲掉 wgetrc 的 progress = dot）。
     #[arg(long = "progress")]
     pub progress: Option<String>,
 
@@ -1025,9 +1010,7 @@ fn parse_level_opt(input: &str) -> Result<u32, String> {
         .map_err(|_| format!("invalid level '{}' (expected a number or 'inf')", input))
 }
 
-// ============================================================================
-// Option metadata introspection (arch 6.3-11)
-// ============================================================================
+// Option metadata introspection
 
 /// Long option names that take a separate value, derived from clap's own
 /// definition of [`Args`].
@@ -1108,7 +1091,7 @@ pub fn boolean_option_names() -> Vec<String> {
 /// All declared long option names (including `--no-*` forms), derived
 /// from clap. Used by `rearrange_args` to distinguish a declared
 /// `--no-FOO` (accepted by clap) from one that needs the hidden-flag
-/// rewrite (arch 6.3-11).
+/// rewrite .
 pub fn declared_long_options() -> Vec<String> {
     use clap::CommandFactory as _;
     let cmd = Args::command();
@@ -1117,8 +1100,6 @@ pub fn declared_long_options() -> Vec<String> {
         .collect()
 }
 
-/// 审查 P2-3.16：--metalink-index 支持 `inf`（GNU cmd_number_inf
-/// init.c:1129-1137——inf = 0 = 处理全部/选第一个好的）。
 fn parse_metalink_index(s: &str) -> Result<i32, String> {
     if s.eq_ignore_ascii_case("inf") {
         return Ok(0);
