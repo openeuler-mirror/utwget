@@ -381,11 +381,10 @@ fn test_pool_all_inflight_falls_back_to_lru() {
             inflight: false,
         },
     );
-    assert_eq!(pool.len(), 2);
-    assert!(
-        pool.take("a.com", 443).is_none(),
-        "LRU fallback evicts oldest"
-    );
+    // 审查 P2-3.15：全部在途时不再驱逐（此前退回 LRU 驱逐在途连接，
+    // drop 切断其正在消费的 body 流）——容量临时超出为 3。
+    assert_eq!(pool.len(), 3, "in-flight entries must NOT be evicted");
+    assert!(pool.take("a.com", 443).is_some());
     assert!(pool.take("b.com", 443).is_some());
     assert!(pool.take("c.com", 443).is_some());
 }

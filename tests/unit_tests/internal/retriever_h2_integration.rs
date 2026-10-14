@@ -2,14 +2,14 @@
 
 #[cfg(test)]
 mod pool_eviction_tests {
-    use ut_retriever::h2_integration::ConnectionPool;
+    use ut_retriever::h2_integration::{ConnectionPool, H2PoolEntry};
 
     #[derive(PartialEq, Debug)]
     struct MockConn {
         inflight: bool,
     }
 
-    impl super::H2PoolEntry for MockConn {
+    impl H2PoolEntry for MockConn {
         fn has_inflight_work(&self) -> bool {
             self.inflight
         }
