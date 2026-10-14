@@ -1,6 +1,5 @@
 // 输出格式兼容性测试
 //
-// 测试 utwget 与原 wget 的输出格式一致性
 
 use super::common::TestContext;
 
@@ -167,7 +166,6 @@ mod tests {
         println!("utwget output:\n{}", utwget_result.stderr);
 
         // 检查进度条格式
-        // 原 wget: 100%[====================================>] 10,240  ...
         // utwget 应该有类似的格式
     }
 
@@ -202,7 +200,6 @@ mod tests {
         println!("utwget redirect output:\n{}", utwget_result.stderr);
 
         // 检查重定向信息格式
-        // 原 wget: HTTP request sent, awaiting response... 302 Found
         // Location: http://httpbin.org/get [following]
     }
 
@@ -247,7 +244,6 @@ mod tests {
         println!("utwget save output:\n{}", utwget_result.stderr);
 
         // 检查保存信息格式
-        // 原 wget: Saving to: 'test.json'
         // 100%[====================================>] ...
     }
 

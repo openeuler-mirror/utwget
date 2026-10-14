@@ -167,7 +167,6 @@ fn test_parsed_url_to_filename_no_host() {
 fn test_parsed_url_to_filename_with_host() {
     use ut_core::ParsedUrl;
     let url = ParsedUrl::parse("http://example.com/dir/file.html").unwrap();
-    // Default wget behavior: just use the filename, not the full path
     let path = url.to_filename(false);
     assert_eq!(path.to_string_lossy(), "file.html");
 }
@@ -303,7 +302,6 @@ fn test_cookie_jar_save_to_writer() {
     let mut output = Vec::new();
     jar.save_to_writer(&mut output, false).unwrap();
     let text = String::from_utf8(output).unwrap();
-    // Header must match GNU wget's (cookies.c:1385-1387), which writes
     // "# HTTP Cookie File" — NOT the curl-style "# Netscape HTTP Cookie File".
     assert!(text.contains("# HTTP Cookie File"));
     assert!(text.contains("name"));
@@ -1287,7 +1285,6 @@ fn test_warc_cdx_entries() {
     {
         let mut writer = WarcWriterImpl::new(path.clone(), false, false, None, true).unwrap();
         let now = chrono::Utc::now();
-        // GNU wget only indexes response records in the CDX (warc.c:1563).
         writer
             .write_response(
                 "http://example.com/index.html",
@@ -1313,7 +1310,6 @@ fn test_warc_cdx_entries() {
         .find(|l| l.starts_with("http://"))
         .expect("should have response entry");
     let fields: Vec<&str> = resource_line.split(' ').collect();
-    // wget CDX line: url ts url mime response_code checksum redirect - offset filename uuid
     assert_eq!(fields.len(), 11);
     assert_eq!(fields[0], "http://example.com/index.html");
     assert_eq!(fields[4], "200");

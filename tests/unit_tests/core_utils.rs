@@ -333,7 +333,6 @@ fn content_disposition_rfc5987_normal_name_unchanged() {
 #[test]
 fn stale_connection_error_is_retryable() {
     // A pooled keep-alive connection closed by the peer before any response
-    // bytes must be retried on a fresh connection (GNU wget retr.c behavior),
     // not fail the whole download.
     let e = ut_core::WgetError::StaleConnection;
     assert!(e.is_retryable(), "StaleConnection must be retryable");
@@ -384,7 +383,6 @@ fn safe_filename_esc_still_governed_by_ctrl_flag() {
 
 #[test]
 fn too_many_redirects_is_terminal_not_retryable() {
-    // wget retr.c：重定向超限映射为 WRONGCODE（exit 8），不重试。
     // 若标记为可重试，任何经 Protocol 包装的路径都会整链从第一跳
     // 重走 × --tries（默认 20）并带退避睡眠。
     let e = ut_core::WgetError::TooManyRedirects { max: 20 };

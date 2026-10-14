@@ -132,7 +132,6 @@ impl<'a, T: Read> ChunkedReader<'a, T> {
 
     /// Reads a single line from the transport, terminated by CRLF or bare LF.
     ///
-    /// The canonical terminator is CRLF, but — matching GNU wget's
     /// `fd_read_line` tolerance of LF-only servers — a bare LF also ends the
     /// line and any preceding CR is stripped. The terminator bytes themselves
     /// are not part of the returned line.
@@ -149,7 +148,6 @@ impl<'a, T: Read> ChunkedReader<'a, T> {
             if let Some(pos) = self.buffer.iter().position(|&b| b == b'\n') {
                 // Strip the LF; also strip one immediately-preceding CR
                 // (CRLF), keeping the CR only when it is part of the data
-                // of a bare-LF framed line — wget does the same.
                 let mut end = pos;
                 if end > 0 && self.buffer[end - 1] == b'\r' {
                     end -= 1;
@@ -276,7 +274,6 @@ impl<'a, T: Read> ChunkedReader<'a, T> {
                     if self.buffer.len() > remaining {
                         // Validate the terminator after chunk data. Canonical
                         // form is CRLF; a bare LF is tolerated (the same
-                        // wget fd_read_line compatibility as the size line).
                         if self.buffer[remaining] == b'\n' {
                             // Bare-LF terminator: one byte to consume.
                             let data: Vec<u8> = self.buffer[..remaining].to_vec();

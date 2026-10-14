@@ -18,7 +18,6 @@ mod body_file_tests {
     }
 
     /// 回归：--post-file/--body-file 读取失败必须 fatal
-    /// （GNU http.c:1999-2008 "BODY data file missing" → FILEBADFILE
     /// 终态）——此前仅 warn 后以无 body 发请求，POST 变 0 长度提交、
     /// 静默丢数据且退出码可能为 0。
     #[test]

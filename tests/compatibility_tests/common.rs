@@ -1,14 +1,11 @@
 #![allow(dead_code)] // 对比测试辅助工具：供 --ignored 运行的兼容性测试使用，部分当前无调用方
-                     // 兼容性测试框架 - 与原 GNU wget 1.21.4 行为对比
                      //
-                     // 本模块提供测试框架，用于验证 utwget 与原 wget 的行为一致性。
 
 use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-/// 原 wget 二进制路径
 pub const WGET_ORIGINAL: &str = "/usr/local/bin/wget";
 
 /// 获取 utwget 二进制路径
@@ -51,7 +48,6 @@ fn get_utwget_binary() -> PathBuf {
 pub struct TestContext {
     /// 临时目录路径
     pub temp_dir: PathBuf,
-    /// 原 wget 工作目录
     pub wget_dir: PathBuf,
     /// utwget 工作目录
     pub utwget_dir: PathBuf,
@@ -81,7 +77,6 @@ impl TestContext {
         })
     }
 
-    /// 运行原 wget
     pub fn run_wget(&self, args: &[&str]) -> io::Result<CommandResult> {
         let output = Command::new(WGET_ORIGINAL)
             .args(args)
@@ -176,15 +171,12 @@ impl CommandResult {
 pub struct FileComparison {
     /// 文件名
     pub filename: String,
-    /// 原 wget 是否存在该文件
     pub wget_exists: bool,
     /// utwget 是否存在该文件
     pub utwget_exists: bool,
-    /// 原 wget 文件内容
     pub wget_content: Option<Vec<u8>>,
     /// utwget 文件内容
     pub utwget_content: Option<Vec<u8>>,
-    /// 原 wget 文件大小
     pub wget_size: Option<u64>,
     /// utwget 文件大小
     pub utwget_size: Option<u64>,
@@ -236,7 +228,6 @@ impl FileComparison {
 
 /// 对比两个命令的结果
 pub struct CommandComparison {
-    /// 原 wget 结果
     pub wget: CommandResult,
     /// utwget 结果
     pub utwget: CommandResult,

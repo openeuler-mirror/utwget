@@ -99,7 +99,6 @@ impl Retriever {
     /// is fully consumed. Only bodies with a known Content-Length within
     /// `max` are drained (the typical small HTML challenge page); chunked,
     /// EOF-delimited, or oversized bodies drop the connection (previous
-    /// behavior). Mirrors GNU wget's skip_short_body (http.c).
     pub(crate) fn discard_pending_body(&mut self, response: &HttpResponse, max: u64) {
         let Some(mut inflight) = self.inflight.take() else {
             return;

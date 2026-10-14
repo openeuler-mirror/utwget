@@ -474,9 +474,7 @@ mod digest_tests {
 
     #[test]
     fn digest_qop_prefers_auth_over_auth_int() {
-        // GNU wget only implements qop="auth"; a server offering "auth,auth-int"
         // must get "auth" (the previous code preferred "auth-int", whose
-        // body-hash never matched what wget sends, causing persistent 401s).
         let challenge = make_digest_challenge("r", "n1", Some("auth-int,auth"), "MD5");
         let mut dispatcher = AuthDispatcher::new();
         let creds = make_credentials("u", "p");

@@ -12,7 +12,6 @@
 //! 本模块是 workspace 中**唯一**的 tokio/async 消费者（`http2` feature
 //! 门控）。其余全部代码路径——HTTP/1.1、FTP/FTPS、DNS、TLS、文件 IO
 //! ——均为同步阻塞模型，不接触任何 runtime。原因：h2 crate 只提供
-//! async API，而 wget 的并发度天然有限（`-j` worker 数），不值得为
 //! H2 之外的路径引入 async 传染。
 //!
 //! 同步世界经 `shared_h2_runtime()`（本模块底部的 `OnceLock<Runtime>`

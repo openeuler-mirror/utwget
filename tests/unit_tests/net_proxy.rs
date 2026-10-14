@@ -132,7 +132,6 @@ fn parse_connect_status_extracts_code_precisely() {
 #[test]
 fn test_connect_request_with_user_but_no_password_sends_basic() {
     // 此前缺密码即静默不发 Proxy-Authorization，代理认证失效；
-    // wget 场景会发送凭据（提示输入密码后按空密码发送）。
     let req = ut_net::proxy::build_connect_request("example.com", 443, Some("alice"), None);
     assert!(req.contains("Proxy-Authorization: Basic "), "got: {}", req);
     // base64("alice:") == "YWxpY2U6"

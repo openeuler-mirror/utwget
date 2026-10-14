@@ -322,9 +322,7 @@ impl Authenticator for DigestAuthenticator {
         let realm = challenge.realm.as_deref().unwrap_or("");
         let ha1 = self.compute_ha1(algorithm, credentials, realm, nonce, &cnonce)?;
 
-        // GNU wget always selects qop="auth" (http.c digest_authentication
         // only understands "auth"). Preferring "auth-int" here computed an
-        // integrity hash over a body wget never includes, producing 401s
         // against servers offering both qops. Pick "auth" first, and only
         // fall back to "auth-int" if "auth" is genuinely absent.
         let qop_value = challenge.qop.as_ref().and_then(|qops| {

@@ -1,15 +1,12 @@
 //! Extended attributes (xattr) support for downloaded files.
 //!
 //! This module provides functionality to store metadata in file extended attributes,
-//! compatible with GNU wget's `--xattr` option. On Linux, this uses the `user`
 //! namespace for xattr keys.
 //!
 //! # Stored Attributes
 //!
 //! - `user.xdg.origin.url`: The original download URL
 //! - `user.xdg.content.type`: The Content-Type from the server
-//! - `user.wget.last_modified`: The Last-Modified timestamp
-//! - `user.wget.etag`: The ETag from the server
 //!
 //! # Example
 //!
@@ -109,8 +106,6 @@ pub fn apply_permissions(path: &Path, permissions: &RemotePermissions) -> io::Re
 /// On Linux, this uses the `user` namespace for xattr keys:
 /// - `user.xdg.origin.url`: The download URL
 /// - `user.xdg.content.type`: The Content-Type
-/// - `user.wget.last_modified`: The Last-Modified timestamp
-/// - `user.wget.etag`: The ETag
 ///
 /// On unsupported platforms, this is a no-op that returns `Ok(())`.
 ///
@@ -209,7 +204,6 @@ fn set_xattr_linux(path: &Path, metadata: &FileMetadata) -> io::Result<()> {
         }
     }
 
-    // Set user.wget.last_modified if available
     if let Some(ref lm) = metadata.last_modified {
         let lm_key = CString::new("user.wget.last_modified").unwrap();
         let lm_value = CString::new(lm.as_bytes())
@@ -230,7 +224,6 @@ fn set_xattr_linux(path: &Path, metadata: &FileMetadata) -> io::Result<()> {
         }
     }
 
-    // Set user.wget.etag if available
     if let Some(ref etag) = metadata.etag {
         let etag_key = CString::new("user.wget.etag").unwrap();
         let etag_value = CString::new(etag.as_bytes())

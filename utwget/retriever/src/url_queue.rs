@@ -4,11 +4,9 @@
 //! during recursive retrieval. It tracks visited URLs to prevent duplicates
 //! and enforces maximum depth limits.
 //!
-//! There is deliberately NO queue-size cap (GNU wget parity — the previous
 //! 10,000-entry hard cap silently dropped everything past the limit on
 //! large sites). Memory note: each queued entry costs ~200-400 bytes and
 //! the `blacklist` set grows unbounded regardless, so a hostile page with
-//! millions of unique links can consume memory in both utwget and wget
 //! alike; users who need a bound should use `--quota` (byte limit) or
 //! `--level` (depth limit).
 
@@ -33,14 +31,10 @@ pub struct QueueEntry {
     /// never terminate . Defaults to 0 for seed entries.
     pub redirect_count: u32,
     /// Whether this entry is an inline page requisite (`-p`): images,
-    /// stylesheets, scripts. GNU wget fetches requisites of leaf pages
-    /// even beyond the depth limit (recur.c dash_p_leaf_HTML), so the
     /// queue allows these entries to overstep `max_depth` by exactly one
     /// level. Defaults to false.
     pub inline_requisite: bool,
     /// Whether this entry is a REDIRECT TARGET re-queued after a 3xx
-    /// . GNU wget follows redirects INSIDE retrieve_url
-    /// (retr.c) and never re-applies the robots/acc-rej filters to the
     /// target; our queue-based model re-pop the target, so this flag
     /// exempts it from the pop-time robots/acc-rej checks (only
     /// is_visited and max-redirect still apply). Defaults to false.
@@ -114,8 +108,6 @@ impl UrlQueue {
     ///
     /// The URL is not added if:
     /// - It exceeds the maximum depth limit — except inline page
-    ///   requisites (`-p`) exactly one level beyond, mirroring wget's
-    ///   leaf-page requisite overstep (recur.c dash_p_leaf_HTML).
     /// - It has already been queued or processed (checked by normalized URL).
     ///
     /// # Arguments
@@ -227,7 +219,6 @@ impl UrlQueue {
 pub fn normalize(url: &str) -> String {
     let url = url.trim();
     // Strip fragment, then an EMPTY query ("a?#/x" → "a?" → "a") —
-    // wget canonicalizes empty queries away (url.c), so `a` and `a?`
     // dedup to one download. A trailing slash is kept distinct: `a` and
     // `a/` are different resources under HTTP semantics.
     let no_frag = ut_core::url::strip_fragment(url);

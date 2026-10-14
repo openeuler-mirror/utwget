@@ -147,7 +147,6 @@ fn weak_only_mismatch_still_fails() {
 
 #[test]
 fn no_checksums_means_accepted() {
-    // A metalink without hashes/pieces: wget accepts the download with a
     // warning; the old Ok(false) rejected valid downloads.
     let file = MetalinkFile {
         name: "f".into(),

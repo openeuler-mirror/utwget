@@ -9,7 +9,6 @@ use ut_core::Config;
 use super::has_html_suffix_p;
 
 /// Check if `child_dir` is within the subtree of `start_dir`, matching GNU
-/// wget's `subdir_p()` (src/utils.c). GNU wget stores directory paths *without*
 /// a trailing slash, but Rust's `ParsedUrl::dir` keeps one, so trailing slashes
 /// are trimmed before the byte-wise prefix comparison.
 ///
@@ -40,7 +39,6 @@ pub fn is_subdir(start_dir: &str, child_dir: &str, ignore_case: bool) -> bool {
     i == b1.len() && (i == b2.len() || b2[i] == b'/')
 }
 
-/// Apply the -A/-R acc/rej rules the way GNU wget does (recur.c:695-720
 /// download_child rule 6 + utils.c acceptable):
 ///
 /// - glob patterns match the URL's **file (basename)** part, not the whole

@@ -182,7 +182,6 @@ impl RustlsConnector {
         // - IANA 名称: TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
         // - OpenSSL 短名: AES256-GCM-SHA384
         // - 通配符: ALL, HIGH
-        // 套件，用户以为已受限实际没有。对齐 wget：GnuTLS 优先级解析
         // 失败即失败）。
         let custom_cipher_suites: Option<Vec<rustls::SupportedCipherSuite>> =
             match config.ciphers.as_ref() {
@@ -225,7 +224,6 @@ impl RustlsConnector {
             }
 
             // Load system root certificates when no custom CA is specified.
-            // Try the OS native trust store first (matches GNU wget's
             // GnuTLS behavior of using the system CA bundle).
             //
             if root_store.is_empty() {
@@ -586,7 +584,6 @@ impl TlsConnector for RustlsConnector {
         let client_config = Self::cached_config(config)?;
 
         // IDN: rustls' ServerName rejects non-ASCII hostnames; convert to
-        // punycode first (M19), matching wget+GnuTLS idna behavior. ASCII
         // hosts and IPs pass through unchanged.
         let ascii_host = ut_core::url::to_punycode(host);
         let server_name = ServerName::try_from(ascii_host.as_str())
@@ -1087,9 +1084,7 @@ fn load_private_key_from_file(
     path: &std::path::Path,
     key_type: KeyFileType,
 ) -> Result<PrivateKeyDer<'static>, TlsError> {
-    // Loose-permission check: GNU wget accepts private keys regardless of
     // file mode (it never checks); the previous SSH-style hard reject made
-    // utwget refuse keys wget accepts (M21). Keep a warning — mTLS with a
     // 0644 key is a real risk worth surfacing — but do not fail the
     // connection.
     #[cfg(unix)]

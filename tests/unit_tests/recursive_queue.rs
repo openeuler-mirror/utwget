@@ -264,8 +264,6 @@ fn test_recursive_mirror_sets_flags() {
     use utwget_cli::args::Args;
     let args = Args::try_parse_from(["utwget", "-m", "http://example.com/"]).unwrap();
     let config = build_config(&args);
-    // GNU wget's cmd_spec_mirror sets: -N -r -l inf --no-remove-listing
-    // (see init.c). It does NOT set -k, -p, -c, or change use_robots.
     assert!(config.recursive.enabled);
     assert!(config.timestamping);
     assert_eq!(config.recursive.max_level, None); // -l inf → None (unlimited)

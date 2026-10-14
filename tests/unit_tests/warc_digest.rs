@@ -1,8 +1,6 @@
 // WARC digest 模块单元测试
 // 测试 SHA1 计算、digest update/finalize、已知向量验证
 //
-// 注意: GNU wget 使用 base32 编码 WARC 摘要 (warc.c:587-600)，不是 hex。
-// 测试验证 base32 格式，与 wget 兼容。
 
 use ut_warc::*;
 

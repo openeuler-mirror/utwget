@@ -25,8 +25,6 @@ pub enum DataConnectionMode {
 /// In active mode, the transport is a [`LazyActiveTransport`] that defers
 /// `accept()` until the first `read()` call, so the data transfer command
 /// (LIST/RETR) can be sent on the control connection before the server
-/// initiates the data connection — matching RFC 959 and GNU wget's
-/// `ftp.c:1383-1389` behavior.
 pub struct DataConnection {
     /// The underlying transport for data transfer.
     pub stream: Box<dyn Transport>,
@@ -224,8 +222,6 @@ pub fn enter_pasv(
         // FTP bounce attack mitigation: a malicious server can instruct the
         // client to connect to an arbitrary third-party IP:port via PASV,
         // enabling port scanning or abuse of trust relationships. We compare
-        // PASV bounce-attack AWARENESS: GNU wget does NOT validate the
-        // PASV IP at all (ftp.c just calls connect_to_ip on the advertised
         // address). The previous hard reject broke legitimate NAT setups
         // where the data server's advertised IP differs from the control
         // peer (M12). Stay compatible: WARN on mismatch and connect anyway.
@@ -302,7 +298,6 @@ pub fn enter_epsv(
                 // Bounce-attack awareness for the explicit-address EPSV form
                 // : a malicious server can redirect the data
                 // connection to an arbitrary IP:port. Match the PASV path's
-                // stance (wget parity): WARN on control-peer mismatch and
                 // connect anyway — legitimate NAT setups advertise a
                 // different address.
                 if let Ok(peer) = ctrl.peer_addr() {
@@ -464,8 +459,6 @@ pub fn enter_eprt(ctrl: &mut dyn Transport) -> Result<(), FtpCommandError> {
 
 /// Bind an active-mode listener and resolve the IP to advertise.
 ///
-/// GNU wget advertises the CONTROL connection's local IP (getsockname,
-/// ftp-basic.c). Binding to 0.0.0.0 and reading the listener's
 /// `local_addr()` would advertise `0,0,0,0` in the PORT command, which
 /// compliant servers reject (H-7). The advertised address family also
 /// selects the listener family: a control connection over IPv6 gets an
@@ -541,8 +534,6 @@ pub fn parse_pasv_response(text: &str) -> Result<SocketAddr, FtpCommandError> {
     let text = text.trim();
     // RFC 959 recommends the (h1,h2,h3,h4,p1,p2) form in parentheses, but
     // plenty of old/embedded servers omit them: "227 Entering Passive
-    // Mode 10,0,0,1,20,30". GNU wget's parse_pasv_host_and_port jumps to
-    // the first digit (ftp-basic.c:652-654), accepting both forms — do the
     // same: prefer the parenthesized section, fall back to the first
     // 6-comma-number run anywhere in the line.
     let inner = if let (Some(start), Some(end)) = (text.find('('), text.find(')')) {
@@ -586,7 +577,6 @@ pub fn parse_pasv_response(text: &str) -> Result<SocketAddr, FtpCommandError> {
 }
 
 /// Find the first run of 6 comma-separated 0-255 numbers in `text`
-/// (paren-less PASV fallback, matching GNU wget's digit-scan behavior).
 fn find_pasv_number_run(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut i = 0;

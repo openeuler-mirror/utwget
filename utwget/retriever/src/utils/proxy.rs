@@ -177,7 +177,6 @@ pub fn resolve_proxy(url: &ParsedUrl, config: &Config) -> Result<ProxyInfo, Wget
     })
 }
 
-/// GNU wget `sufmatch` semantics (host.c:1018-1043) for --no-proxy / no_proxy
 /// entries, case-insensitive:
 ///
 /// - exact match: `host == domain`
@@ -226,7 +225,6 @@ pub(crate) fn is_url_proxied(url: &ParsedUrl, config: &Config) -> bool {
         return false;
     }
 
-    // Check --no-proxy domains (GNU wget sufmatch semantics, see
     // [`no_proxy_matches`])
     !no_proxy_matches(&url.host, &config.proxy.no_proxy)
 }

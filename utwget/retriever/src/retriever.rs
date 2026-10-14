@@ -184,13 +184,11 @@ pub struct Retriever {
     chain_output_path: Option<std::path::PathBuf>,
     /// Hosts (host:port) that completed a successful Basic 401 exchange.
     /// Later requests to these hosts send Basic credentials preemptively,
-    /// mirroring wget's basic_authed_hosts (http.c:421-460, 2500).
     basic_authed_hosts: std::collections::HashSet<String>,
     /// URLs that were redirected from a POST/非GET request with 301/302/303,
     /// and therefore must be fetched with GET (and without body), per RFC 9110.
     redirect_get_method_urls: std::collections::HashSet<String>,
     /// Session-level "method suspended" flag for the current redirect chain
-    /// (GNU wget retr.c:838-858 SUSPEND_METHOD clears opt.method/body for
     /// the whole chain). Unlike the URL-keyed set above, this survives an
     /// HSTS http→https rewrite between hops: the set is keyed by the
     /// redirect target string recorded BEFORE the rewrite, while
@@ -281,7 +279,6 @@ impl Retriever {
             }
         }
 
-        // Load HSTS store from the configured file, or ~/.wget-hsts by default.
         #[cfg(feature = "hsts")]
         let hsts_store = {
             let mut store = HstsStore::new();
@@ -406,7 +403,6 @@ impl Retriever {
                                 w.set_keep_log(true);
                             }
                             // --warc-dedup=FILE: load the CDX dedup table
-                            // (GNU wget warc_load_cdx_dedup_file).
                             if let Some(ref dedup_file) = retriever.config.warc.cdx_dedup_filename {
                                 match w.load_cdx_dedup_file(Path::new(dedup_file)) {
                                     Ok(n) => debug!("WARC dedup: {} CDX entries loaded", n),
@@ -564,14 +560,11 @@ impl Retriever {
 
         // Choose the URL used to derive the local file path.
         //
-        // GNU wget 默认 (--trust-server-names 关闭) 用**原始** URL 路径作为
         // 本地文件名基础；重定向后的 host/path 不影响本地文件名。仅当
         // 用户显式传 `--trust-server-names` 时才使用 effective_url（重定向
         // 最终 URL）。Content-Disposition 头的文件名提取由 --content-disposition
         // 单独控制，与 trust_server_names 正交。
         //
-        // 参考: GNU wget src/http.c: establish_location() 与
-        // src/retr.c: retrieve_url() 中对 opt.trust_server_names 的判断。
         let path_source_url: &ParsedUrl = if self.config.trust_server_names {
             &effective_url
         } else {
@@ -618,11 +611,8 @@ impl Retriever {
                 self.retrieve_http(&effective_url, &mut opts, state, &output_path)
             }
             Scheme::Ftp | Scheme::Ftps => {
-                // FTP through an HTTP proxy (GNU wget ftp_retr_http_loop,
-                // ftp.c): the proxy receives `GET ftp://[user[:pass]@]host/
                 // port/path` and performs the FTP transfer itself. Only
                 // plain FTP is proxied — FTPS cannot be tunneled through an
-                // HTTP proxy (wget has no support either), so it goes direct.
                 if effective_url.scheme == Scheme::Ftp
                     && self.config.proxy.use_proxy
                     && is_url_proxied(&effective_url, &self.config)
@@ -861,7 +851,6 @@ impl Retriever {
     /// Persist session state to disk.
     ///
     /// Saves cookies to `--save-cookies` file (if configured) and the HSTS
-    /// cache to `--hsts-file` (or `~/.wget-hsts` by default) when HSTS is
     /// enabled. Errors are logged as warnings rather than propagated, so a
     /// save failure never masks the download result.
     pub fn save_state(&self) {

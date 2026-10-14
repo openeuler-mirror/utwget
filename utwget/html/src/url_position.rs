@@ -41,7 +41,6 @@ pub struct UrlPosition {
     pub expect_css: bool,
     /// Whether a meta robots nofollow directive disallows following this link.
     pub meta_disallow_follow: bool,
-    /// wget html-url.c tag_handle_form 对 form[action] 置
     /// ignore_when_downloading=1——只参与链接转换，不作为下载目标。
     pub convert_only: bool,
 }
@@ -50,7 +49,6 @@ pub struct UrlPosition {
 ///
 /// Includes all standard HTML elements that can contain URLs.
 fn default_follow_tags() -> Vec<String> {
-    // Mirrors wget's known_tags table (html-url.c:96-124) — every tag with
     // a URL attribute in URL_ATTR_MAP must appear here or it is filtered
     // out before harvesting.
     vec![
@@ -103,8 +101,6 @@ pub struct ExtractOptions {
     /// Only URLs in these elements will be extracted.
     /// If empty, all tags with URL attributes are processed.
     pub follow_tags: Vec<String>,
-    /// Strict HTML comment parsing (`--strict-comments`, GNU wget
-    /// MHT_STRICT_COMMENTS / html-parse.c:885-905). When false (wget's
     /// default), a `<!--` comment is terminated at the first `-->`.
     /// When true, SGML comment rules apply: a comment may embed
     /// `-- pair` delimiters and only `--!>` closes it. lol_html always

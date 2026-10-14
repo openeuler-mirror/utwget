@@ -436,7 +436,6 @@ fn test_merge_ipv6_non_default_port_is_preserved() {
 
 #[test]
 fn test_merge_absolute_path_inherits_userinfo() {
-    // RFC 3986 §5.2.2 / wget uri_merge（url.c case 3）：
     // 相对引用继承 base 的 authority，含 userinfo
     let base = ParsedUrl::parse("http://alice:secret@example.com/dir/page").unwrap();
     let merged = base.merge("/x").unwrap();
@@ -528,7 +527,6 @@ fn test_ipv4_with_port_still_parses() {
 
 #[test]
 fn test_userinfo_percent_decoding() {
-    // wget 会反转义 userinfo（url_unescape）；此前发送字面 "%61lice"。
     let url = ParsedUrl::parse("http://%61lice:p%40ss@host/").unwrap();
     assert_eq!(url.user.as_deref(), Some("alice"));
     assert_eq!(url.password.as_deref().map(String::as_str), Some("p@ss"));
@@ -563,7 +561,6 @@ fn test_http_semicolon_stays_in_path_and_filename() {
 
 #[test]
 fn test_ftp_still_splits_params() {
-    // wget 对 ftp/ftps 保留 ;params 语义（如 ";type=i"）。
     let url = ParsedUrl::parse("ftp://example.com/pub/file.txt;type=i").unwrap();
     assert_eq!(url.path, "/pub/file.txt");
     assert_eq!(url.params.as_deref(), Some("type=i"));

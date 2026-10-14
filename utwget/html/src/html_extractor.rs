@@ -21,7 +21,6 @@ use crate::url_position::{ExtractOptions, LinkType, UrlPosition};
 /// linking to separate documents.
 const INLINE_TAGS: &[&str] = &[
     "img", "script", "link", "embed", "object", "source", "video",
-    // wget ATTR_INLINE tags (html-url.c:141-169): applet code, bgsound src,
     // body background, fig/layer/overlay src, input src, table/td/th
     // background, audio/video src+poster, frames.
     "applet", "bgsound", "body", "fig", "frame", "iframe", "input", "layer", "overlay", "table",
@@ -133,7 +132,6 @@ fn is_inline_tag(tag: &str) -> bool {
 
 /// Returns every URL-containing attribute for the given tag.
 ///
-/// wget's tag_url_attributes table (html-url.c:141-169) lists multiple
 /// attributes per tag (img: src/lowsrc/href; video/audio: src/poster;
 /// embed: href/src). All of them are harvested.
 fn url_attrs_for_tag(tag: &str) -> Vec<&'static str> {
@@ -165,7 +163,6 @@ pub fn classify_link_public(url: &str) -> LinkType {
     classify_link(url)
 }
 
-/// GNU html-url.c 的 MHT_TRIM_VALUES 等价：URL 属性
 /// 值首尾空白裁剪 + **内嵌换行压掉**（`<img src="foo.\nhtml">` 的
 /// 生成器缺陷换行；IE/Mozilla 同样忽略）——此前只做首尾 trim，
 /// 含内嵌换行的"URL"解析失败被静默丢弃。
@@ -178,7 +175,6 @@ pub(crate) fn trim_attr_value(v: &str) -> String {
 }
 
 fn classify_link(url: &str) -> LinkType {
-    // 对齐 wget html-url.c url_has_scheme：前缀匹配 RFC 3986 §3.1
     // scheme 语法。
     if url_has_scheme(url) || url.starts_with("//") {
         LinkType::Absolute
@@ -187,7 +183,6 @@ fn classify_link(url: &str) -> LinkType {
     }
 }
 
-/// wget html-url.c url_has_scheme：URL 以 `scheme:` 开头即绝对
 ///（scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )）。
 pub fn url_has_scheme(url: &str) -> bool {
     match url.split_once(':') {
@@ -343,7 +338,6 @@ impl ContentExtractor for HtmlExtractor {
                         }
 
                         // Extract URLs from inline style attribute for ALL elements,
-                        // regardless of follow_tags filter (matches GNU wget behavior
                         // where check_style_attr is called for every tag).
                         if let Some(style) = el.get_attribute("style") {
                             for url in extract_css_urls_from_str(&style) {
@@ -437,8 +431,6 @@ impl ContentExtractor for HtmlExtractor {
                             return Ok(());
                         }
 
-                        // Harvest EVERY URL attribute of the tag (wget
-                        // tag_url_attributes, html-url.c:141-169): img has
                         // src/lowsrc/href, video/audio have src/poster,
                         // embed has href/src, form has action, table/td/th
                         // have background, etc. The previous single-attr map
@@ -456,7 +448,6 @@ impl ContentExtractor for HtmlExtractor {
                                     // Continue to check srcset/style below
                                 } else {
                                     let link_type = classify_link(&url);
-                                    // wget html-url.c tag_handle_link 对
                                     // <link>：stylesheet →
                                     // link_expect_css=1，否则 link_expect_html=1
                                     //（rel=next/RSS 等 <link> 指向的 HTML 页
@@ -509,7 +500,6 @@ impl ContentExtractor for HtmlExtractor {
                                         && !link_is_inline_resource
                                         && !link_is_feed);
                                     let inline = is_inline_tag(tag_str) || link_is_inline_resource;
-                                    // wget html-url.c tag_handle_form 对
                                     // form[action] 置 ignore_when_downloading=1——
                                     // 只转换不下载。
                                     let convert_only = tag_str == "form" && attr_name == "action";

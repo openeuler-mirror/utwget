@@ -91,7 +91,6 @@ impl ParsedUrl {
         // the literal %C3%BC form and IDN resolution failed wholesale.
         // The authority is therefore split off FIRST; the host goes to
         // encode_idn_host in its raw (non-ASCII) form, matching GNU
-        // wget's idn_encode() (url.c:957-966).
         let (scheme_str, rest) = input
             .split_once("://")
             .ok_or_else(|| WgetError::UrlParse(format!("missing scheme in URL: {}", input)))?;
@@ -111,7 +110,6 @@ impl ParsedUrl {
 
         // IDN/Punycode: convert international domain names to ASCII form
         // (e.g. "münchen.de" → "xn--mnchen-3ya.de") so DNS resolution works.
-        // GNU wget calls idn_encode() at url.c:957-966. We skip the
         // conversion for IP addresses (which aren't domain names).
         let host = encode_idn_host(&host);
 
@@ -132,7 +130,6 @@ impl ParsedUrl {
             path_only
         };
         // Normalize "." and ".." segments per RFC 3986 §5.2.4.
-        // GNU wget calls path_simplify() during url_parse(); failing to do so
         // here would leave literal ".." in the path, enabling path traversal
         // when the path is mapped to a local filesystem path.
         let path_only = normalize_dot_segments(&path_only);
@@ -237,7 +234,6 @@ impl ParsedUrl {
     /// Rebuild the authority component (userinfo + host + port) of this URL.
     ///
     /// Used by `merge()` to re-resolve relative references against this URL:
-    /// per RFC 3986 §5.2.2 (and GNU wget's `uri_merge`, url.c case 3) the
     /// merged reference inherits the base authority, including userinfo.
     ///
     /// IPv6 hosts are re-bracketed (`[...]`) — `parse_host_port` splits a
@@ -349,9 +345,7 @@ impl ParsedUrl {
     ///
     /// A `PathBuf` suitable for saving the downloaded file.
     pub fn to_filename(&self, _no_host_directories: bool) -> PathBuf {
-        // Default wget behavior: download directly to current directory with just the filename
         // Only create directory structure when -x (no_host_directories=false) is NOT the default
-        // Actually, wget default is to just use the filename, not create directories
         // The directory structure is created only with -x or -r options
         let name = if self.file.is_empty() {
             "index.html"
@@ -538,7 +532,6 @@ pub fn encode_iri(url: &str) -> String {
 
 /// Convert an internationalized domain name (IDN) to Punycode (ASCII) form.
 ///
-/// Mirrors GNU wget's `idn_encode()` (url.c:957-966). If the host contains
 /// non-ASCII characters, the `idna` crate converts each label to its
 /// `xn--` Punycode representation. IP addresses and pure-ASCII hosts are
 /// returned unchanged.
@@ -549,7 +542,6 @@ pub fn encode_iri(url: &str) -> String {
 ///
 /// Public helper so TLS layers (SNI / rustls `ServerName`) can accept
 /// Unicode hostnames: rustls' `ServerName::try_from` rejects non-ASCII,
-/// while wget+GnuTLS converts via idna before the handshake (M19).
 /// IP addresses and already-ASCII names pass through unchanged;
 /// conversion failure falls back to the input.
 #[cfg(feature = "idn")]
@@ -870,7 +862,6 @@ fn normalize_dot_segments(path: &str) -> String {
 /// Percent-encode a userinfo component (RFC 3986 §3.2.1).
 ///
 /// 允许 unreserved / sub-delims / ':' 原样出现；'@'（userinfo 与 host
-/// 的定界符）、'/'、'?'、'#'、非 ASCII 与控制字符一律转义。与 wget
 /// url_string 对 URL 内嵌凭据的转义一致——`ftp_child_authority` 等重
 /// 建带凭据 URL 的路径必须使用它，否则解码后的密码若含 '@' 会把
 /// URL 劈成错误的 userinfo/host 边界。

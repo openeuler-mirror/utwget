@@ -13,8 +13,6 @@ mod pasv_parse_tests {
 
     #[test]
     fn parses_parenless_form() {
-        // Old/embedded servers omit the parentheses; wget's parser accepts
-        // both (ftp-basic.c digit scan).
         let addr = parse_pasv_response("227 Entering Passive Mode 10,0,0,1,4,1").unwrap();
         assert_eq!(addr.to_string(), "10.0.0.1:1025");
     }

@@ -133,14 +133,11 @@ impl Retriever {
         }
 
         // Build the local path from the URL's directory and filename.
-        // GNU wget creates the directory structure when recursive (-r) or
         // --force-directories (-x) is active; otherwise it saves flat with
         // just the filename. --no-host-directories (-nH) suppresses the
         // leading host directory.
         //
         // --no-directories (-nd) forces a flat layout (just the filename)
-        // and takes precedence over both -r and -x, matching GNU wget's
-        // `opt.ftp_dirstruct` / dirstruct handling (init.c, utils.c).
         let create_dirs = (self.config.recursive.enabled || self.config.force_directories)
             && !self.config.no_directories;
 

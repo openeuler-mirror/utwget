@@ -28,7 +28,6 @@ pub(crate) const IO_BUFFER_SIZE: usize = 64 * 1024;
 ///
 /// A read timeout surfaces as `WouldBlock` (EAGAIN from SO_RCVTIMEO on
 /// Linux) or `TimedOut`; these must NOT be reported as a raw "os error 11"
-/// protocol error — GNU wget treats them as TIMEOUT (retr.c), which is
 /// retryable per `-t` and exits NETWORK_FAIL (4). Everything else remains
 /// a `ProtocolIo` carrying the context.
 pub(crate) fn classify_read_error(e: &std::io::Error, context: &str) -> WgetError {
@@ -79,8 +78,6 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
 
     // 204 No Content, 205 Reset Content and 304 Not Modified have no body
     // by definition (RFC 9110 §9.3.3/§15.4: "A 304 response cannot contain
-    // content"; RFC 7230 §3.3.3 / RFC 2616 §4.3; wget skips the body for
-    // 204 at http.c:3831-3835 and treats 304 as header-only). Without this
     // special case the code below falls through to read_until_eof on a
     // keep-alive connection — the server sends nothing, so the download
     // stalls until --read-timeout (default 900s) fires (P0-4).
@@ -126,7 +123,6 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
                     // Truncated body: the server closed the connection before
                     // delivering all promised bytes. Return an error so the caller
                     // discards the connection (never returns it to the pool) and
-                    // may retry with a Range request, matching wget's behavior.
                     return Err(RetrieveError::Protocol(WgetError::BodyTruncated {
                         received,
                         expected: len,
@@ -204,7 +200,6 @@ const MAX_INTERIM_RESPONSES: usize = 10;
 /// leftover body bytes that were read together with the headers.
 ///
 /// Informational (1xx) interim responses such as `100 Continue` are skipped,
-/// matching wget's behavior, so the caller only ever sees a final response.
 pub fn read_response_head<R: Read>(
     reader: &mut R,
 ) -> Result<(HttpResponse, Vec<u8>), RetrieveError> {
@@ -237,7 +232,6 @@ pub fn read_response_head<R: Read>(
         };
 
         if response.is_informational() {
-            // wget 按错误处理。
             if response.status_code == 101 {
                 return Err(RetrieveError::Protocol(WgetError::MalformedResponse(
                     "unexpected 101 Switching Protocols (client did not request an upgrade)".into(),
@@ -301,7 +295,6 @@ fn read_one_response_head_with_prefix<R: Read>(
         if n == 0 {
             // Pooled keep-alive connection was closed by the peer before any
             // response bytes arrived. Mapped to StaleConnection (retryable):
-            // the retry loop opens a fresh connection, matching GNU wget's
             // silent retry on stale persistent connections.
             return Err(RetrieveError::Protocol(WgetError::StaleConnection));
         }

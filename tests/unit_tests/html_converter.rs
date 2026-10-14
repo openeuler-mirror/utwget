@@ -1,7 +1,6 @@
 //! Unit tests for HTML link converter — relative path construction.
 //!
 //! Tests `relative_path()` which computes a relative path from the
-//! source file's directory to the target file, mirroring GNU wget's
 //! `construct_relative()` (convert.c:411-447). This is essential for
 //! `--convert-links` to produce working offline-browsable links.
 

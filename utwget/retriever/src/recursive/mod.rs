@@ -392,8 +392,6 @@ impl RecursiveRetriever {
     }
 }
 
-/// Whether two URL schemes are "similar" per GNU wget's
-/// `schemes_are_similar_p` (src/url.c): equal, or an http/https pair. Used by
 /// `--no-parent` to decide whether a link is on the same logical site.
 fn schemes_are_similar(a: Scheme, b: Scheme) -> bool {
     if a == b {
@@ -405,7 +403,6 @@ fn schemes_are_similar(a: Scheme, b: Scheme) -> bool {
     )
 }
 
-/// Whether a filename has an HTML suffix (GNU wget utils.c has_html_suffix_p):
 /// ".html", ".htm" (case-insensitive).
 fn has_html_suffix_p(file: &str) -> bool {
     let lower = file.to_ascii_lowercase();
@@ -413,9 +410,7 @@ fn has_html_suffix_p(file: &str) -> bool {
 }
 
 ///
-/// GNU wget (recur.c:390-408) allows -p to exceed the maximum depth by up
 /// to 2 pseudo-levels for inline links (dash_p_leaf_HTML); at the leaf
-/// level only inline links are followed (recur.c:470).
 ///
 /// The caller holds the queue lock (parallel) or owns the queue (serial);
 /// `queue` is the locked/unwrapped view.
@@ -441,7 +436,6 @@ fn descend_and_enqueue_into(
     if !descend {
         return;
     }
-    // 链接来源：磁盘文件（常规下载）或内存体（spider 模式，wget
     // --spider 取回文档解析后丢弃）。
     let links = match (local_path, body_mem) {
         (Some(lpath), _) => {
@@ -456,7 +450,6 @@ fn descend_and_enqueue_into(
         return;
     };
     // <base href> overrides the merge base for relative links on this page
-    // (first one wins, like browsers and wget).
     let doc_base = effective_base_url(&links, url_str);
     for link in &links {
         if link.meta_disallow_follow {
@@ -496,7 +489,6 @@ pub(super) fn log_rejected_url_static(config: &Config, url: &str, reason: &str) 
 }
 
 /// Enqueue a child URL for recursive download — the SINGLE implementation used by both the
-/// sequential and the parallel recursive paths . Applies wget's download_child gates: span-hosts
 /// (rule 7), --relative, --no-parent,
 /// --https-only, --follow-ftp, convert_only.
 fn enqueue_child(
@@ -516,7 +508,6 @@ fn enqueue_child(
     let absolute_url = match link.link_type {
         LinkType::BaseHref => {
             // Document metadata, not a downloadable resource (see
-            // enqueue_child — GNU wget html-url.c tag_handle_base).
             return;
         }
         LinkType::Relative | LinkType::CssImport | LinkType::RefreshRedirect => {
@@ -546,7 +537,6 @@ fn enqueue_child(
         Err(_) => return,
     };
 
-    // wget recur.c:724-732 rule 7）
     if schemes_are_similar(child_parsed.scheme, parent_parsed.scheme)
         && !config.recursive.span_hosts
         && child_parsed.host.to_ascii_lowercase() != parent_parsed.host.to_ascii_lowercase()
@@ -563,7 +553,6 @@ fn enqueue_child(
     }
 
     // No-parent check — with the same guards as the sequential path
-    // (enqueue_child, mirroring wget recur.c:663-678): the check only
     // applies when the child is on the same logical site as the start
     // URL (schemes similar, host matches, port matches when schemes are
     // identical), and page requisites (inline resources) are exempt in
@@ -572,7 +561,6 @@ fn enqueue_child(
     if config.recursive.no_parent {
         let schemes_similar = schemes_are_similar(child_parsed.scheme, start_url.scheme);
         let host_match = child_parsed.host.eq_ignore_ascii_case(&start_url.host);
-        // GNU wget skips the port test when the schemes differ (e.g.
         // http vs https), because their default ports legitimately differ.
         let port_ok =
             child_parsed.scheme != start_url.scheme || child_parsed.port == start_url.port;
@@ -593,7 +581,6 @@ fn enqueue_child(
     }
 
     // FTP following check
-    // wget rule 1 (recur.c:627-636): FTPS is gated by --follow-ftp
     // exactly like FTP.
     if (child_parsed.scheme == Scheme::Ftp || child_parsed.scheme == Scheme::Ftps)
         && !config.ftp.follow_ftp
@@ -613,7 +600,6 @@ fn enqueue_child(
         expect_css: link.expect_css,
         redirect_count: 0,
         // Inline requisites may overstep the depth limit by one level
-        // when -p is on (GNU wget dash_p_leaf_HTML, recur.c).
         inline_requisite: config.page_requisites && link.inline,
         redirect_follow: false,
     });

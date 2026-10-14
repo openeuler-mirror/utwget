@@ -67,8 +67,6 @@ impl Retriever {
                 .unwrap_or(ut_core::types::HttpMethod::Get),
             ..Default::default()
         };
-        // --spider: GNU wget issues HEAD instead of GET to check existence
-        // without downloading the body (http.c:1861). Only override when
         // the user hasn't explicitly set --method.
         if self.config.recursive.spider && self.config.http.method.is_none() {
             opts.method = ut_core::types::HttpMethod::Head;
@@ -101,8 +99,6 @@ impl Retriever {
             }
         }
 
-        // GNU wget sends If-Modified-Since only when BOTH timestamping (-N)
-        // AND if_modified_since are true (http.c:4319-4323). Without -N,
         // timestamping is false so no conditional GET is sent — the default
         // "always re-download" behavior is preserved.
         if self.config.timestamping && self.config.if_modified_since {
@@ -158,8 +154,6 @@ impl Retriever {
     }
 
     /// 准备初始请求：清理过期 Cookie、解析凭据、构建抢先式认证头
-    /// （--auth-no-challenge 或本会话已 401 过的 host，wget
-    /// maybe_send_basic_creds，http.c:421-460）并构建 HTTP 请求。
     pub(crate) fn prepare_request(
         &mut self,
         url: &ParsedUrl,
@@ -193,8 +187,6 @@ impl Retriever {
             .contains(&basic_auth_host_key(&url.host, url.port))
         {
             // Preemptive Basic for a host that already completed a 401
-            // exchange in this session (wget maybe_send_basic_creds,
-            // http.c:421-460) — saves the repeated challenge round-trip.
             creds.as_ref().map(|c| {
                 format!(
                     "Basic {}",

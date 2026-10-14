@@ -123,13 +123,9 @@ pub(crate) fn base64_encode(input: &str) -> String {
 /// Decide whether a gzip `Content-Encoding` response body should be
 /// decompressed on write-out 。
 ///
-/// Three gates, mirroring GNU wget:
 /// 1. `--no-compression` (mode `None`) → never decompress, save as-is;
-/// 2. only gzip/x-gzip is ever decompressed — wget never advertises or
-///    unpacks deflate (http.c:1933-1937);
 /// 3. a URL file ending in `.gz`/`.tgz` skips decompression so the user
 ///    does not end up with decompressed content under a `.gz` name
-///    (wget http.c:3815-3821 workaround).
 #[doc(hidden)]
 pub fn should_decompress_gzip(
     encoding: Option<&str>,

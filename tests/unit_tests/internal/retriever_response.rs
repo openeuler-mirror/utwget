@@ -6,7 +6,6 @@ mod quota_mid_transfer_tests {
     use ut_retriever::response::read_until_eof;
     use ut_retriever::types::RetrieveError;
 
-    /// 回归：配额闭包在读循环中中止（GNU wget 语义）
     /// ——此前配额只在传输完成后检查，单个超大下载可整体超出
     /// --quota（文件已落盘）。
     #[test]

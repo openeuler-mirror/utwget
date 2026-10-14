@@ -300,7 +300,6 @@ fn query_containing_scheme_is_relative() {
     use ut_html::LinkType;
 
     // 回归：查询串含 "://" 的相对 URL 此前被误判 Absolute → base 合并
-    // 跳过 → parse 失败 → 链接静默丢弃（wget url_has_scheme 语义）。
     assert_eq!(
         classify_link_public("/redirect?u=http://x"),
         LinkType::Relative

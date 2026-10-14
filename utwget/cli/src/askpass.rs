@@ -138,7 +138,6 @@ pub(crate) fn prompt_password(prompt: &str) -> Option<String> {
 /// Run external askpass program to get password.
 ///
 /// Executes the askpass program and captures its stdout as the password.
-/// The prompt string is passed as the first argument, matching GNU wget's
 /// behavior (`argv[1] = question`).
 ///
 /// # Arguments
@@ -163,7 +162,6 @@ pub(crate) fn run_askpass(program: &str, prompt: &str) -> Option<String> {
 
 /// Resolve the askpass program and prompt string.
 ///
-/// Implements GNU wget's `--use-askpass` resolution order:
 /// 1. If `--use-askpass=COMMAND` was given an explicit value, use it.
 /// 2. Otherwise, fall back to the `WGET_ASKPASS` environment variable.
 /// 3. Then fall back to the `SSH_ASKPASS` environment variable.

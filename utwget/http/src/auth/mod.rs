@@ -206,8 +206,6 @@ impl AuthChallenge {
             // `=` would be misparsed as a key=value separator by
             // parse_auth_params, so capture it verbatim before parameter
             // parsing and before `scheme` is moved into the challenge.
-            // GNU wget treats the remainder as the Type 2 message
-            // (http.c check_auth / ntlm.c).
             let ntlm_type2 = if scheme == AuthScheme::Ntlm {
                 let blob = rest.split(',').next().unwrap_or("").trim();
                 if blob.is_empty() {

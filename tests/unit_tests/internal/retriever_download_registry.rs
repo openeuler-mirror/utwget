@@ -8,7 +8,6 @@ mod redirect_backfill_tests {
     /// 回归：register_redirection 在重定向跟随时刻调用，
     /// 此时目标必然尚未下载，其回填分支永不命中；目标随后下载时必须
     /// 反向补全 url_to_local，否则 --convert-links 无法改写指向重定向
-    /// 源的链接（wget 在 retr.c:1131-1136 于目标下载完成后才注册重定向，
     /// 依赖注册时序；此处在下载注册时补齐）。
     #[test]
     fn download_after_redirect_maps_source_to_local() {

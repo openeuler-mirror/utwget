@@ -2,7 +2,6 @@
 //!
 //! Tests `sanitize_metalink_filename()` which prevents arbitrary file
 //! writes via crafted `<file name="...">` attributes in Metalink
-//! documents (CVE-equivalent to GNU wget's `metalink_check_safe_path`).
 
 use ut_metalink::downloader::sanitize_metalink_filename;
 
@@ -261,7 +260,6 @@ fn resource(
     }
 }
 
-/// GNU metalink_res_cmp（metalink.c:1247-1267）：preference 降序 →
 /// location 仅在同级 tiebreak 前置——此前任一本地镜像存在即完全
 /// 丢弃其他镜像。
 #[test]

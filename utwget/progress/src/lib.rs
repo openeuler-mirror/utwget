@@ -38,7 +38,6 @@ pub fn format_speed(bytes_per_sec: f64) -> String {
     format!("{:4.*}{}", precision, speed, UNITS[unit_idx])
 }
 
-/// Formats download speed with a 2-space prefix, matching GNU wget's
 /// `"  %4.*f%s"` format used in the progress bar.
 ///
 /// The result is always 10 characters wide for KB/s and above:
@@ -70,7 +69,6 @@ pub fn format_speed_with_prefix(bytes_per_sec: f64) -> String {
 }
 
 /// Formats an ETA (estimated time of arrival) in a short human-readable form,
-/// matching GNU wget's `eta_to_human_short()` function.
 ///
 /// Format rules:
 /// - `< 100s`: `"36s"`
@@ -136,7 +134,6 @@ pub fn create_progress_display_with_bps(
     }
 }
 
-/// Format a speed in BITS per second (--report-speed=bits, GNU wget):
 /// the byte rate is multiplied by 8 and rendered with bit units
 /// ("b/s", "Kib/s", "Mib/s", ...).
 pub fn format_speed_bits(bytes_per_sec: f64) -> String {

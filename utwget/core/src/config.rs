@@ -23,7 +23,6 @@ use std::time::Duration;
 ///
 /// let config = Config::default();
 /// assert_eq!(config.tries, 20);
-/// Default `User-Agent` value (GNU wget identity). Single source of truth:
 /// the config default and every `.unwrap_or(...)` fallback derive from this
 /// const so the version string cannot drift between call sites
 pub const DEFAULT_USER_AGENT: &str = "Wget/1.21.4";
@@ -103,7 +102,6 @@ pub struct Config {
     /// Report bandwidth in bits/s (--report-speed=bits)
     pub report_bps: bool,
     /// Block redirects to private/loopback IP addresses (--block-private-redirects)
-    /// utwget 扩展选项（GNU wget 不支持）。默认 false 保持 wget 兼容性。
     /// 启用时重定向到 127.0.0.0/8 / 10/8 / 172.16/12 / 192.168/16 / 169.254/16
     /// 等私有地址段会被阻断而非仅警告。
     pub block_private_redirects: bool,
@@ -251,11 +249,9 @@ impl Default for Config {
             filename_restrictions: FilenameRestrictions::default(),
             iri: IriConfig::default(),
             #[cfg(feature = "compression")]
-            // Match GNU wget default (init.c:460): compression none. wget
             // only advertises `Accept-Encoding: gzip` when the user explicitly
             // passes --compression auto/gzip. Defaulting to Auto here caused
             // utwget to advertise gzip by default, diverging from original
-            // wget which sends `Accept-Encoding: identity` by default.
             compression: CompressionMode::None,
             base_url: None,
 
@@ -388,7 +384,6 @@ pub struct FtpConfig {
     pub glob: bool,
     /// Retrieve symbolic links as files (--retr-symlinks).
     ///
-    /// GNU wget 1.21.4 默认 **true**（init.c:435-449，2014-09-07 起）：
     /// 本地符号链接会受恶意 FTP 服务器的 .listing 符号链接攻击
     /// （攻击者可在目标系统创建任意文件/目录/符号链接甚至设置权限），
     /// 故默认检索指向的文件、不在本地创建符号链接。关闭（wgetrc
@@ -503,7 +498,6 @@ pub struct RecursiveConfig {
     pub follow_tags: Vec<String>,
     /// HTML tags whose links to ignore (--ignore-tags)
     pub ignore_tags: Vec<String>,
-    /// Strict HTML comment parsing (--strict-comments). GNU wget default:
     /// false (browser-lenient comment termination).
     pub strict_comments: bool,
     /// Filename patterns to accept (--accept)
@@ -650,7 +644,6 @@ pub struct MetalinkConfig {
     /// Allowed mirror protocols in priority order (--preferred-protocols)
     pub preferred_protocols: Vec<String>,
     pub index: Option<i32>,
-    /// Keep bad-hash files（--keep-badhash，GNU init.c "keepbadhash"）：
     /// 校验失败的下载保留为 `<name>.badhash`（唯一化），否则删除。
     pub keep_badhash: bool,
 }

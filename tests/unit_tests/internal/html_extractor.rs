@@ -3,7 +3,6 @@
 #[cfg(test)]
 mod extractor_tests {
     // html crate previously had zero inline tests) and for the multi-
-    // attribute harvest added with the wget tag_url_attributes alignment.
     use std::io::Cursor;
     use ut_html::types::ContentExtractor;
     use ut_html::url_position::{ExtractOptions, LinkType};
@@ -19,7 +18,6 @@ mod extractor_tests {
 
     #[test]
     fn harvests_every_url_attribute_of_a_tag() {
-        // img has src/lowsrc/href in wget's tag_url_attributes — all three
         // must be collected (previously only src).
         let links = extract(r#"<img src="a.png" lowsrc="b.png" href="c.png">"#);
         let urls: Vec<&str> = links.iter().map(|l| l.url.as_str()).collect();

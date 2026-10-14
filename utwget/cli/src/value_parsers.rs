@@ -6,7 +6,6 @@
 //! 映射 `PreferIpv4`（GNU 语义）。本模块是 canonical 解析器，两侧
 //! 统一调用；新增选项取值解析时先加在这里，不要在两侧复制。
 
-/// 解析 `--secure-protocol` 取值（GNU wget cmd_spec_secure_protocol）。
 ///
 /// 拒绝 TLS 1.0/1.1 与 SSLv2/v3 且不静默升级。
 ///
@@ -27,7 +26,6 @@ pub fn parse_secure_protocol(s: &str) -> Result<ut_core::SecureProtocol, String>
     }
 }
 
-/// 解析 `--prefer-family` 取值（GNU wget cmd_spec_prefer_family：
 /// `IPv4` 意为*优先* IPv4 而非仅 IPv4；`none` 关闭偏好）。
 ///
 /// # Errors
@@ -82,7 +80,6 @@ pub fn parse_duration_str(s: &str) -> Result<Option<std::time::Duration>, String
 }
 
 /// 解析 WARC max-size：支持 K/M/G/T 后缀（"100K"、"2.5G"）；
-/// `inf` 表示无限（wget 以 0 表示）。
 pub fn parse_warc_maxsize(s: &str) -> Option<u64> {
     if s.trim().eq_ignore_ascii_case("inf") {
         return Some(0);
@@ -90,7 +87,6 @@ pub fn parse_warc_maxsize(s: &str) -> Option<u64> {
     ut_core::utils::parse_size_string(s)
 }
 
-/// Parse `--progress` values including the colon-parameter forms GNU wget
 /// supports :
 ///
 /// - `bar[:[force|noscroll]]`
@@ -139,7 +135,6 @@ pub fn parse_progress_style(s: &str) -> Result<(ut_core::ProgressStyle, Option<b
                         spacing: 16,
                     };
                 } else if p.contains("mega") {
-                    // GNU progress.c:524-530——65536/8/48。
                     style = ut_core::ProgressStyle::Dot {
                         bytes_per_dot: 65536,
                         dots_per_line: 48,
@@ -163,7 +158,6 @@ pub fn parse_progress_style(s: &str) -> Result<(ut_core::ProgressStyle, Option<b
 }
 
 /// 解析 `--certificate-type`/`--private-key-type` 取值（pem/asn1/der；
-/// GNU init.c cmd_file_type）。
 /// wgetrc 两侧手写同一 match——分叉风险，收敛到本单源。
 ///
 /// # Errors
@@ -182,7 +176,6 @@ pub fn parse_key_file_type(s: &str) -> Result<ut_core::types::KeyFileType, Strin
 }
 
 /// 解析 `--compression`/wgetrc compression 取值（auto/gzip/none；
-/// GNU init.c:460 compression 默认 Auto）。
 ///
 /// # Errors
 ///

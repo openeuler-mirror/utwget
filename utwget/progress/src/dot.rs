@@ -106,14 +106,11 @@ impl DotProgress {
         // NOTE: do NOT zero `current_bytes` here — the caller subtracts
         // bytes_per_dot before calling. Zeroing it discarded the partial
         // remainder (bytes towards the next dot), making the dot count
-        // GNU wget
         // dot.c keeps the remainder across updates).
 
         let mut stderr = io::stderr();
 
-        // GNU progress.c dot_draw（420-422）：行首 header——本行起始的
         // KB 数（rows * ROW_BYTES / 1024），"%6sK" 右对齐。此前行首
-        // 显示的是累计下载量（"  {:>12} " + format_size），与 wget 的
         // 输出格式不兼容（解析 dot 输出的脚本全部失效）。
         if self.current_dots == 0 {
             let row_bytes = self.bytes_per_dot * self.dots_per_line;
@@ -139,7 +136,6 @@ impl DotProgress {
         let _ = stderr.flush();
     }
 
-    /// GNU print_row_stats（progress.c:310-357）：行末/收尾统计——
     /// 百分比 + 本行速率。
     fn print_row_stats(&self, stderr: &mut io::Stderr, elapsed: Duration, last: bool) {
         let row_bytes = self.bytes_per_dot * self.dots_per_line;
@@ -206,7 +202,6 @@ impl DotProgress {
         self.line_count * self.dots_per_line + self.current_dots
     }
 
-    /// Create a dot progress with default wget parameters (1KB per dot,
     /// 50 dots per line, 10 dots between spaces).
     pub fn with_defaults() -> Self {
         Self::new(1024, 50, 10)
@@ -274,10 +269,8 @@ impl ProgressDisplay for DotProgress {
 
         let mut stderr = io::stderr();
 
-        // GNU dot_finish（progress.c:460-490）：行首 header（dots==0 时）、
         // 剩余点补空格对齐（spacing-aware）、行末统计（last=true：
         // 百分比 + 收尾速率）、"\n\n"。此前只打印换行，输出格式与
-        // wget 不兼容（解析 dot 输出的脚本全部失效）。
         if self.current_dots == 0 {
             let row_bytes = self.bytes_per_dot * self.dots_per_line;
             let kb = self.line_count * row_bytes / 1024;

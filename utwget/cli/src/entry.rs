@@ -8,7 +8,6 @@ use clap::Parser;
 
 /// Rearrange command-line arguments to put options before URLs.
 ///
-/// GNU wget allows options to appear anywhere on the command line, including after URLs.
 /// This function reorders arguments so that all options come before all URLs, which
 /// simplifies parsing with clap.
 ///
@@ -40,7 +39,6 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
     // Expand compound short options to long forms
     // e.g., -nc -> --no-clobber, -nd -> --no-directories, -nv -> --no-verbose, etc.
     //
-    // GNU wget's -n<char> combinator (main.c:1524-1555) iterates each
     // character after -n and applies "no-" semantics:
     //   v → --no-verbose,  H → --no-host-directories,
     //   d → --no-directories,  c → --no-clobber,  p → --no-parent
@@ -71,7 +69,6 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
                 args.push(format!("--{}", long_opt));
                 continue;
             }
-            // GNU wget -n<char> combinator: expand -nv, -nH, -nd, -nc, -np,
             // and multi-char forms like -nHcp into individual --no-XXX flags.
             if short.starts_with('n') && short.len() > 1 {
                 let mut expanded = Vec::new();
@@ -164,7 +161,6 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
     result.extend(options);
     result.extend(urls);
 
-    // GNU wget auto-generates --no-FOO for every boolean option (main.c:540-548).
     // clap only accepts the --no-FOO forms we explicitly declared in args.rs.
     // For all other boolean options, preprocess --no-FOO → a hidden
     // --_no-foo flag that apply_args recognizes and converts to config.foo=false.
@@ -218,7 +214,6 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
 /// Rust's `safe_eprintln!` panics on write error (e.g. EPIPE when stderr is a
 /// closed pipe), producing exit code 101 instead of the intended exit code.
 /// This helper silently discards write errors, matching the behavior of
-/// GNU wget which uses `fprintf(stderr, ...)` and doesn't crash on SIGPIPE.
 macro_rules! safe_eprintln {
     ($($arg:tt)*) => {{
         use std::io::Write;
@@ -278,7 +273,6 @@ impl log::Log for WarcTeeLogger {
 /// This function orchestrates the entire download process:
 ///
 /// 1. Creates debug files for troubleshooting
-/// 2. Rearranges command-line arguments to handle wget-style option placement
 /// 3. Initializes the logger
 /// 4. Parses command-line arguments
 /// 5. Handles `--version` and `--help` flags
@@ -421,7 +415,6 @@ pub fn cli_main() -> ExitCode {
         crate::signal::install_signal_handlers();
     }
 
-    // Rearrange args to handle wget-style command line
     let rearranged = match rearrange_args() {
         Ok(a) => a,
         Err(e) => {
@@ -433,7 +426,6 @@ pub fn cli_main() -> ExitCode {
     // Initialize logger
     // Logger with WARC log capture : diagnostics are ALWAYS
     // teed into the WARC capture buffer at Info+ (archived by
-    // --warc-keep-log on close, mirroring GNU wget where the archived log
     // is independent of console verbosity), while display keeps
     // env_logger's env-driven default filter unchanged.
     let display = env_logger::Builder::from_env(env_logger::Env::default()).build();
@@ -542,7 +534,6 @@ pub fn cli_main() -> ExitCode {
                     for (ln, e) in
                         crate::wgetrc::WgetrcParser::apply_numbered(&commands, &mut config)
                     {
-                        // GNU run_wgetrc 报文格式（init.c:712-713）。
                         safe_eprintln!("utwget: Error in {} at line {}.", path.display(), ln);
                         safe_eprintln!("utwget:   {}", e);
                         wgetrc_errors.push(e.to_string());
@@ -556,7 +547,6 @@ pub fn cli_main() -> ExitCode {
         }
     }
     if !wgetrc_errors.is_empty() {
-        // GNU init.c:806-808: WGET_EXIT_PARSE_ERROR。
         return ExitCode::from(2);
     }
 
@@ -572,7 +562,6 @@ pub fn cli_main() -> ExitCode {
 
     // Redirect diagnostic output to -o/-a log file as early as possible so
     // every subsequent message (including those from apply_args/askpass) goes
-    // to the log. CLI flags override wgetrc values, matching GNU wget.
     let log_target = args
         .output_file
         .clone()
@@ -600,7 +589,6 @@ pub fn cli_main() -> ExitCode {
 
     // Daemonize if --background is set
     if config.background {
-        // GNU wget validates URLs before backgrounding so that errors like
         // "no URLs specified" are visible on the terminal, not swallowed by
         // the daemon's /dev/null.
         if args.urls.is_empty()
@@ -614,11 +602,9 @@ pub fn cli_main() -> ExitCode {
         }
 
         // If -o/-a redirected stderr to a log file, keep that redirection in
-        // the daemon.  Otherwise, create a default "wget-log" file (GNU wget
         // behavior) and redirect output there.
         let keep_log = config.output_file.is_some() || config.append_output.is_some();
         if !keep_log {
-            // GNU wget defaults to "wget-log" in the current directory.
             let default_log = std::path::PathBuf::from("wget-log");
             if let Err(e) = redirect_log_output(&default_log, false) {
                 safe_eprintln!("utwget: {}", e);
@@ -691,8 +677,6 @@ pub fn cli_main() -> ExitCode {
 /// 2. `$WGETRC` or `~/.wgetrc` - user-specific configuration
 /// 3. Custom config file specified via `--config` argument
 ///
-/// `$WGETRC` overrides `~/.wgetrc` (GNU wget init.c:575-590). If `$WGETRC`
-/// points to a non-existent file, GNU wget prints an error and exits.
 ///
 /// # Arguments
 ///
@@ -705,7 +689,6 @@ pub fn cli_main() -> ExitCode {
 fn load_wgetrc_paths(args: &Args) -> Vec<std::path::PathBuf> {
     let mut paths = Vec::new();
 
-    // --no-config: skip all configuration files (matches GNU wget behavior)
     if args.no_config {
         return paths;
     }
@@ -715,14 +698,12 @@ fn load_wgetrc_paths(args: &Args) -> Vec<std::path::PathBuf> {
     }
 
     // System wgetrc: $SYSTEM_WGETRC env var overrides the default
-    // /etc/wgetrc (GNU wget init.c:754)。
     // 名用 SYSTEMRC（与原版不符）。
     let system_rc = std::env::var_os("SYSTEM_WGETRC")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from("/etc/wgetrc"));
     paths.push(system_rc);
 
-    // User wgetrc: $WGETRC overrides ~/.wgetrc (GNU wget init.c:575-590)
     if let Some(wgetrc) = std::env::var_os("WGETRC") {
         let path = std::path::PathBuf::from(wgetrc);
         if !path.exists() {
@@ -737,11 +718,8 @@ fn load_wgetrc_paths(args: &Args) -> Vec<std::path::PathBuf> {
     paths
 }
 
-/// Print help message in wget-compatible format.
 ///
 /// Outputs a comprehensive help message that matches the format and content of
-/// GNU wget 1.21.4's `--help` output. This ensures script compatibility and
-/// familiar user experience for users migrating from GNU wget.
 ///
 /// The help text is organized into the following sections:
 ///
@@ -1570,7 +1548,6 @@ fn print_wget_help() {
 
 /// Redirect process logging to a file specified by `-o`/`-a`.
 ///
-/// GNU wget routes all diagnostic output through a single log file pointer.
 /// We achieve the same effect by redirecting the process's stderr file
 /// descriptor to the target file with `dup2`, so that every `safe_eprintln!`
 /// and `log` message flows into it automatically — no call-site changes
@@ -1578,7 +1555,6 @@ fn print_wget_help() {
 ///
 /// * `-o FILE`  — truncate FILE and write logs there.
 /// * `-a FILE`  — append logs to FILE.
-/// * `-o -`     — write logs to stdout (matching GNU wget).
 ///
 /// When neither is set, stderr is left untouched. This must run before
 /// `daemonize()` so the daemon inherits the redirected descriptor.
@@ -1588,7 +1564,6 @@ static LOG_FILE_PATH: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::
 
 /// Reopen the log file after SIGHUP/SIGUSR1 (logrotate compatibility).
 ///
-/// GNU wget reopens its log on SIGHUP so `logrotate` can rotate `-o` logs
 /// without stopping downloads. The signal handler only sets a flag (async-
 /// signal-safe); the actual reopen runs here from normal context, between
 /// URL iterations. O_APPEND is used on reopen: after rotation the new file
@@ -1682,7 +1657,6 @@ fn redirect_log_output(
 /// 4. Redirect stdin/stdout/stderr to /dev/null
 ///
 /// `redirect_stderr_to_null` controls whether stderr is sent to /dev/null.
-/// When `-o`/`-a` or the default `wget-log` has already redirected stderr
 /// to a log file, pass `false` to preserve that redirection.
 fn daemonize(redirect_stderr_to_null: bool) -> Result<i32, Box<dyn std::error::Error>> {
     // First fork

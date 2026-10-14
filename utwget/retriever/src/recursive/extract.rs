@@ -100,7 +100,6 @@ pub(super) fn extract_links_from_file(
     Some(results)
 }
 
-/// Extract links from an in-memory document（spider 模式：wget
 /// --spider 取回文档到内存解析，不入盘）。与
 /// [`extract_links_from_file`] 共享解析逻辑。
 pub(super) fn extract_links_from_bytes(
@@ -139,7 +138,6 @@ pub(super) fn extract_links_from_bytes(
 ///
 /// When the page declares `<base href="...">`, relative links (including
 /// relative meta-refresh targets) must resolve against it instead of the
-/// document URL (GNU wget html-url.c `tag_handle_base`). The first `<base>`
 /// wins, matching browser behavior. Returns `None` when the page has no
 /// usable base or the base cannot be merged into an absolute URL.
 pub(super) fn effective_base_url(links: &[UrlPosition], document_url: &str) -> Option<String> {

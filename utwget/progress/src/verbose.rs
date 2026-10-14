@@ -3,7 +3,6 @@
 //! This module provides a detailed progress display that outputs comprehensive
 //! information about the download process, including timestamps, URLs, file sizes,
 //! content types, and transfer statistics. This is similar to the output format
-//! of the original GNU wget in verbose mode.
 //!
 //! # Output Format
 //!
@@ -26,7 +25,6 @@ use std::time::{Duration, Instant};
 ///
 /// This display outputs comprehensive information about the download process,
 /// including timestamps, URLs, content types, file sizes, and transfer
-/// statistics. It is designed to match the output format of GNU wget's
 /// verbose mode.
 ///
 /// # Fields

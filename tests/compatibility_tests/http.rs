@@ -1,6 +1,5 @@
 // HTTP 协议行为兼容性测试
 //
-// 测试 utwget 与原 wget 在 HTTP 协议处理上的一致性
 
 use super::common::{CommandComparison, TestContext};
 
@@ -142,7 +141,6 @@ mod tests {
         let comparison = compare_http_download(&ctx, &url, &["--max-redirect", "5"]);
 
         // 两者都应该因为超过最大重定向次数而失败
-        // 原 wget 超限重定向 exit 8；打印仅报告（断言过严会脆）
         println!(
             "wget exit: {}, utwget exit: {}",
             comparison.wget.exit_code, comparison.utwget.exit_code

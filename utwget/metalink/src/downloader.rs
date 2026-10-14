@@ -66,7 +66,6 @@ pub struct MetalinkDownloader {
     /// List of allowed protocols for downloads.
     allowed_protocols: Vec<String>,
     /// Keep bad-hash files：校验失败的
-    /// 下载保留为 `<name>.badhash`（GNU badhash_suffix，metalink.c
     /// :1104-1129），否则删除。
     keep_badhash: bool,
 }
@@ -131,7 +130,6 @@ impl MetalinkDownloader {
     ///
     /// When enabled, a download that fails checksum/size verification is
     /// kept as `<name>.badhash` (uniquely numbered) instead of being
-    /// deleted (GNU badhash_suffix, metalink.c:1104-1129).
     pub fn with_keep_badhash(mut self, keep: bool) -> Self {
         self.keep_badhash = keep;
         self
@@ -261,7 +259,6 @@ impl MetalinkDownloader {
                     warn!("mirror {} failed: {}; trying next", resource.url, e);
                     last_error = Some(e);
                     // Remove the bad temp file before trying the next mirror
-                    // (wget metalink.c deletes on checksum failure). The
                     // final path was never written.
                     if self.keep_badhash && tmp_path.exists() {
                         let badhash = unique_badhash_name(output_dir, &safe_name);
@@ -379,7 +376,6 @@ impl MetalinkDownloader {
     /// Returns an error if an I/O error occurs during verification.
     pub fn verify_file(&self, file: &MetalinkFile, path: &Path) -> Result<bool, MetalinkError> {
         // Verify all available full-file hashes.
-        // GNU wget verifies every hash and reports mismatches for each.
         //
         // Security hardening (report §7.2 M3): MD5 and SHA-1 are
         // collision-broken. A malicious mirror can craft a payload matching
@@ -447,8 +443,6 @@ impl MetalinkDownloader {
             return self.verify_pieces(&file.pieces, path);
         }
 
-        // No hashes and no pieces: GNU wget treats this as success with a
-        // warning (metalink.c: "no checksum" → accept the file); the old
         // Ok(false) here rejected valid downloads of metalinks without any
         // hashes .
         warn!(
@@ -545,7 +539,6 @@ impl MetalinkDownloader {
 
 /// Sanitize a filename from a Metalink document to prevent path traversal.
 ///
-/// Mirrors GNU wget's `metalink_check_safe_path()` (metalink.c:150-183):
 /// - Rejects absolute paths (leading `/` or drive letters).
 /// - Rejects any `..` path component (directory traversal).
 /// - Replaces backslashes with forward slashes, then strips leading slashes.
@@ -593,7 +586,6 @@ fn unique_badhash_name(output_dir: &Path, safe_name: &str) -> std::path::PathBuf
     output_dir.join(base)
 }
 
-/// mediatype 非 application/pgp-signature 报错（GNU metalink.c 同语义）。
 fn verify_pgp_signature(
     sig: &crate::parser::MetalinkSignature,
     file_path: &std::path::Path,

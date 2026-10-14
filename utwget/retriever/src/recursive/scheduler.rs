@@ -198,10 +198,7 @@ pub(super) fn run_worker_loop(
         // path previously skipped the CompositeFilter
         // entirely, so workers downloaded URLs the user
         // explicitly excluded. The sequential path applies
-        // the same check; both mirror wget's
-        // download_child filtering (recur.c:695-720).
         // The start URL (depth 0) and redirect targets
-        // (§3.2-M7) are exempt, like wget.
         if entry.depth > 0
             && !entry.redirect_follow
             && !passes_acc_rej_rules(
@@ -223,7 +220,6 @@ pub(super) fn run_worker_loop(
         // Download
         // 完全合一：此 match 是串行/并行唯一的 outcome 处理（spider
         // 模式不下钻 = 原串行语义；304 计入 any_downloaded = 两路
-        // 统一后的 wget 语义）。
         let report = |cb: &mut Option<&mut SpiderOutcomeCallback>, snap: OutcomeSnapshot| {
             if let Some(cb) = cb.as_deref_mut() {
                 cb(&snap.url, &snap);
@@ -262,7 +258,6 @@ pub(super) fn run_worker_loop(
                 }
             }
             Ok(RetrieveOutcome::NotModified) => {
-                // §3.2-L27/R5：304 计入 any_downloaded（wget
                 // `-N --mirror` 全 304 → exit 0），并从本地副本下钻。
                 shared.any_downloaded.store(true, Ordering::Relaxed);
                 report(

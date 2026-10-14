@@ -95,7 +95,6 @@ mod compression_decision_tests {
 
     #[test]
     fn deflate_never_decompressed() {
-        // H-5②：wget 从不解压 deflate，原样保存
         assert!(!should_decompress_gzip(
             Some("deflate"),
             CompressionMode::Auto,
@@ -105,7 +104,6 @@ mod compression_decision_tests {
 
     #[test]
     fn gz_urls_skip_decompression() {
-        // H-5③：wget http.c:3815-3821 workaround
         for f in ["data.gz", "archive.tgz", "pkg.tar.gz"] {
             assert!(
                 !should_decompress_gzip(Some("gzip"), CompressionMode::Auto, f),

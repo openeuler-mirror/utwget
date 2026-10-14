@@ -1,6 +1,5 @@
 //! 可复用的测试 HTTP mock 服务器。
 //!
-//! 等价于 GNU wget testenv/server.py 的设施：此前每场景各写一次性
 //! TcpListener（每处 30-60 行重复、行为各异）——P0（spider HEAD）与
 //! H1（阻塞 probe）这类"真实 socket 行为"缺陷正是漏网在场景自造
 //! 服务器的行为偏差上（如 spider 测试服务器对 HEAD 回 body，掩盖了
@@ -96,7 +95,6 @@ impl Route {
     }
 
     /// Basic 认证路由：凭据正确 → 200；否则 401 +
-    /// WWW-Authenticate（GNU wget 收到 401 后重发 Basic）。
     pub fn basic_auth(path: &str, user: &str, password: &str, body: &[u8]) -> Route {
         Route {
             path: path.to_string(),
@@ -215,7 +213,6 @@ impl MockServer {
                         None => (404, "text/plain".to_string(), b"not found".to_vec(), None, None, ConnectionMode::Close, None, None),
                     };
                     // Basic 认证检查：凭据不匹配 → 401 +
-                    // WWW-Authenticate（wget 重发凭据；错误密码 → 401
                     // 循环至 --tries 耗尽）。
                     let (status, body) = match require_basic {
                         Some((user, password)) => {

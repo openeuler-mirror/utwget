@@ -132,7 +132,6 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
         config.verbose = 0;
     }
 
-    // GNU wget main.c:1630-1631: if verbose is still the sentinel -1
     // (neither --verbose nor --quiet nor --no-verbose was given on the
     // CLI, and wgetrc didn't set it), resolve to !quiet (default verbose).
     if config.verbose == -1 {
@@ -153,7 +152,6 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
         config.background = true;
     }
     // Only override wgetrc values when the CLI explicitly provides a value;
-    // otherwise preserve the value loaded from wgetrc (GNU wget init.c
     // semantics: command-line overrides wgetrc, but absent CLI flags leave
     // wgetrc intact). For Option<T> fields, args.* is None when the flag
     // was not given, so we use .or() to keep the existing config value.
@@ -202,7 +200,6 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     }
     if args.start_pos.is_some() {
         config.start_position = args.start_pos;
-        // GNU wget main.c:1773-1780: 同时指定 --start-pos 与 --continue
         // 时打印警告并禁用 --continue（start-pos 优先）。
         if args.continue_download {
             eprintln!(
@@ -298,7 +295,6 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
 
     // Handle --use-askpass: use an external program to obtain credentials.
     // The askpass facility is only engaged when the user passes --use-askpass
-    // (optionally with an explicit command). GNU wget does NOT consult the
     // WGET_ASKPASS/SSH_ASKPASS environment variables unless --use-askpass is
     // given, so we gate the whole path on the flag's presence.
     //
@@ -329,10 +325,8 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     // Only override wgetrc-loaded headers when the CLI explicitly passes
     // --header; otherwise keep the headers configured via wgetrc.
     if !args.header.is_empty() {
-        // wget init.c cmd_spec_header / check_user_specified_header：
         // 空值重置头部列表；合法头部必须含 ':' 且冒号前有非空白字符、
         // 不含空白续行。非法头部报错并 exit 2（WGET_EXIT_PARSE_ERROR，
-        // 实测 wget --header=InvalidNoColon exit 2）。
         let mut headers: Vec<String> = Vec::new();
         for h in &args.header {
             if h.is_empty() {
@@ -422,7 +416,6 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Resu
     }
 
     // --post-data / --post-file and --body-data / --body-file validation
-    // and auto-method-setting, mirroring GNU wget main.c:1833-1893.
     //
     // post_data/post_file are mutually exclusive with each other and with
     // --method. They auto-set method=POST and feed the body.
@@ -438,7 +431,6 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Resu
         if config.http.method.is_some() {
             return Err(crate::i18n::translate("utwget.error_post_and_method"));
         }
-        // Auto-set method=POST (main.c:1879)
         config.http.method = Some(ut_core::types::HttpMethod::Post);
     }
 
@@ -514,7 +506,6 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
     if args.ftps_fallback_to_ftp {
         config.ftp.ftps_fallback = true;
     }
-    // --htmlify（GNU main.c:342）：显式 on/off 前的形式——置 false
     // 即关闭（htmlify 默认 true）。
     if args.htmlify {
         config.ftp.htmlify = true;
@@ -563,9 +554,7 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
         if let Ok(p) = crate::value_parsers::parse_secure_protocol(sp) {
             config.tls.secure_protocol = p;
         } else {
-            // wget accepts the legacy values at the CLI and fails at
             // handshake with "The given SSL/TLS method is not supported"
-            // (gnutls.c). Surface the same message instead of a bare
             // "invalid value" so users understand the method is gone,
             // not mistyped. TLS 1.0/1.1 在 rustls 中不受支持，此前被
             // 静默映射为 TLS 1.2——对显式请求的静默改写，
@@ -581,8 +570,6 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
     if args.recursive {
         config.recursive.enabled = true;
     }
-    // -l 0 means unlimited depth (like original wget), so set to None.
-    // clap's default_value is "5" (wget's own default), so args.level is
     // always populated and needs no default-detection guard — the previous
     // `if args.level != 1` guard silently discarded an explicit `-l 1`.
     if let Some(l) = args.level {
@@ -596,7 +583,6 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
 }
 /// 递归下载：-r/-l/-p/-np/-H/-I/-X/accept-reject 等。
 fn apply_recursive_options(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
-    // GNU wget (main.c:1620-1626): when -p is given without -r, set
     // reclevel=0 (only download the starting page and its inline
     // requisites).  The recursive flag itself is NOT set (to avoid
     // confusing the FTP code), but retrieve_tree is still called.
@@ -706,9 +692,6 @@ fn apply_recursive_options(config: &mut ut_core::Config, args: &Args) -> Result<
     }
 
     if args.mirror {
-        // --mirror is equivalent to -N -r -l inf --no-remove-listing in GNU wget
-        // (see init.c: cmd_spec_mirror). Do NOT add -k, -p, -c, or change
-        // use_robots here — those are independent options in GNU wget.
         config.recursive.enabled = true;
         config.timestamping = true;
         config.recursive.max_level = None; // Infinite recursion (-l inf)
@@ -724,9 +707,7 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
 
     if let Some(s) = args.timeout {
         if let Some(t) = safe_duration_f64(s) {
-            // GNU wget cmd_spec_timeout (init.c:1771-1780): --timeout sets
             // ALL three timeouts at once. Without this, the default
-            // read_timeout=900 (init.c:423) would swallow -T entirely —
             // the .or() fallbacks never fire because read_timeout is
             // always Some. The individual --connect-timeout/
             // --read-timeout/--dns-timeout options applied just below
@@ -782,7 +763,6 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
     if args.use_proxy == Some(false) || args.no_proxy {
         config.proxy.use_proxy = false;
     }
-    // Precedence (GNU wget semantics): CLI flag > wgetrc value > environment
     // variable. The wgetrc loader may have set proxy_* from the `http_proxy`
     // / `https_proxy` / `ftp_proxy` wgetrc commands; we preserve that value
     // when neither a CLI flag nor an environment variable is present.
@@ -812,7 +792,6 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
     }
 
     // Read the no_proxy environment variable (comma-separated list of hosts
-    // to bypass proxy), matching GNU wget init.c:416-418.
     if config.proxy.no_proxy.is_empty() {
         if let Ok(np) = std::env::var("no_proxy") {
             if !np.is_empty() && np != "*" {
@@ -868,8 +847,6 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
         config.prefer_family = crate::value_parsers::parse_address_family(family)?;
     }
 
-    // --base: base URL for relative links in -i/-F input files (GNU wget
-    // init.c: base is applied to input-file URL resolution). Report 9.1-1:
     // previously defined but never consumed.
     if let Some(ref base) = args.base {
         config.base_url = Some(base.clone());
@@ -957,7 +934,6 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
 
     // Apply --report-speed
     if let Some(ref rs) = args.report_speed {
-        // GNU cmd_spec_report_speed（init.c）：只接受 bits，其余报错
         // （此前任意非 bits 值静默按 bytes）。
         if !rs.eq_ignore_ascii_case("bits") {
             return Err(format!(
@@ -1007,10 +983,8 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
     Ok(())
 }
 /// --no-FOO 取反旗标（由 rearrange_args 预处理生成），必须在
-/// 所有正向旗标之后应用以保持 wget 语义。
 fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
     // ---- Handle --no-FOO negation flags (preprocessed from --no-foo) ----
-    // GNU wget auto-generates --no-FOO for every boolean option. These hidden
     // flags are produced by rearrange_args and set the corresponding config
     // field to false, overriding both the default and any wgetrc value.
     // Field paths must match the struct hierarchy in core/src/config.rs.
@@ -1223,7 +1197,6 @@ pub fn apply_execute_commands(
     for cmd in commands {
         let parts: Vec<&str> = cmd.splitn(2, '=').collect();
         if parts.len() != 2 {
-            // GNU wget: invalid --execute command (no '=') → exit 2
             return Err(format!(
                 "invalid --execute command \"{}\" (expected key=value)",
                 cmd
@@ -1231,7 +1204,6 @@ pub fn apply_execute_commands(
         }
         let key = parts[0].trim();
         let value = parts[1].trim();
-        // GNU wget accepts on/yes/1 → true, off/no/0 → false
         let v = value.trim();
         let is_true = v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("yes") || v == "1";
         let is_false = v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("no") || v == "0";
@@ -1241,7 +1213,6 @@ pub fn apply_execute_commands(
             crate::wgetrc::WgetrcParser::apply_set(key, value, config)
         };
         if let Err(e) = result {
-            // GNU wget exits with WGET_EXIT_PARSE_ERROR (2) on unknown
             // --execute commands. Propagate the error instead of silently
             // discarding it.
             return Err(format!("--execute \"{}\": {}", cmd, e));
@@ -1252,7 +1223,6 @@ pub fn apply_execute_commands(
 
 ///
 /// 在全部选项（wgetrc + CLI + -e）应用后运行；致命冲突返回 `Err`
-/// （GNU exit WGET_EXIT_GENERIC_ERROR，即 main.c 各 check 的
 /// print_usage + exit 1），可调和的组合打警告并按 GNU 语义禁用其一。
 ///
 /// 此前 utwget 全部缺失（唯一 clap 冲突是 -q/-v）。
@@ -1282,7 +1252,6 @@ pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), St
         }
     }
 
-    // main.c:1603-1612: -nc 与 -k/--convert-file-only → 警告并禁用 -nc。
     if config.noclobber && (config.convert_links || config.convert_file_only) {
         let which = if config.convert_links {
             "--convert-links"
@@ -1296,12 +1265,10 @@ pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), St
         config.noclobber = false;
     }
 
-    // main.c:1617-1618: --spider/--delete-after → 强制 no-dirstruct。
     if config.recursive.spider || args.delete_after {
         config.no_directories = true;
     }
 
-    // main.c:1620-1628: -p 无 -r → reclevel=0 + dirstruct=1。
     if args.page_requisites && !args.recursive {
         config.recursive.max_level = Some(0);
         if !config.no_directories {
@@ -1309,17 +1276,14 @@ pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), St
         }
     }
 
-    // main.c:1646-1652: -N + -nc → exit。
     if config.timestamping && config.noclobber {
         return Err("Can't timestamp and not clobber old files at the same time.".to_string());
     }
 
-    // main.c:1653-1661: -4 + -6 → exit。
     if args.inet4_only && args.inet6_only {
         return Err("Cannot specify both --inet4-only and --inet6-only.".to_string());
     }
 
-    // main.c:1662-1694 + 2007-2018: -O 组合族。
     if let Some(ref doc) = config.output_document {
         if (config.convert_links || config.convert_file_only)
             && (args.urls.len() > 1 || args.page_requisites || args.recursive)
@@ -1359,7 +1323,6 @@ pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), St
         }
     }
 
-    // main.c:1697-1737: WARC 组合族。
     if config.warc.enabled {
         if config.noclobber {
             eprintln!("utwget: WARC output does not work with --no-clobber, --no-clobber will be disabled.");
@@ -1384,7 +1347,6 @@ pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), St
         }
     }
 
-    // main.c:1739-1757: compression 与 -c/--start-pos。
     #[cfg(feature = "compression")]
     if config.continue_download || config.start_position.is_some() {
         match config.compression {
@@ -1401,11 +1363,9 @@ pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), St
         }
     }
 
-    // main.c:1759-1765: --ask-password 与 --password → exit。
     if args.ask_password && (args.password.is_some() || config.http.password.is_some()) {
         return Err("Cannot specify both --ask-password and --password.".to_string());
     }
-    // main.c:1767-1771: --ask-password 无用户名 → warning。
     if args.ask_password
         && args.http_user.is_none()
         && args.ftp_user.is_none()
@@ -1416,12 +1376,10 @@ pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), St
         );
     }
 
-    // main.c:1866-1868: --method=HEAD → spider 模式。
     if config.http.method == Some(ut_core::types::HttpMethod::Head) {
         config.recursive.spider = true;
     }
 
-    // main.c:1821-1826: 非法 accept/reject regex → exit（GNU regcomp
     // 失败即退出；utwget 此前在 Retriever 构造时静默忽略编译失败）。
     if let Some(ref re) = config.recursive.accept_regex {
         if ut_core::regex_filter::RegexAcceptFilter::new(re).is_err() {

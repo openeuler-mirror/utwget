@@ -75,8 +75,6 @@ pub fn redirected_line(new_url: &str) -> String {
     )
 }
 
-// ---- dot-mode lines (plain ASCII, GNU wget dot progress style) ----
-
 /// The "saved [..]" summary line after a successful download (dot mode).
 pub fn dot_success_line(downloaded: u64, total_downloaded: u64) -> String {
     format!(

@@ -14,7 +14,6 @@ mod default_page_tests {
         Retriever::new(std::sync::Arc::new(config), progress)
     }
 
-    /// 回归：--default-page 接线（GNU url.c:1738-1749
     /// index_filename 默认 "index.html"，opt.default_page 覆盖）——
     /// 此前硬编码，config 值无消费者。
     #[test]
