@@ -16,7 +16,7 @@ use super::has_html_suffix_p;
 /// Returns `true` when `child_dir` equals `start_dir` or begins with
 /// `start_dir` immediately followed by `/`. An empty `start_dir` (the site
 /// root) matches every directory.
-pub(super) fn is_subdir(start_dir: &str, child_dir: &str, ignore_case: bool) -> bool {
+pub fn is_subdir(start_dir: &str, child_dir: &str, ignore_case: bool) -> bool {
     let d1 = start_dir.trim_end_matches('/');
     let d2 = child_dir.trim_end_matches('/');
     if d1.is_empty() {

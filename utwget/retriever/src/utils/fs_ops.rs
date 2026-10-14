@@ -75,7 +75,8 @@ fn desired_extension_for(content_type: Option<&str>) -> Option<&'static str> {
 /// Compute the target path after adjusting the extension, without touching the
 /// filesystem. Returns `None` when no adjustment is needed (the extension is
 /// already correct or the content type is not HTML/CSS).
-fn compute_adjusted_path(path: &Path, desired_ext: &str) -> Option<PathBuf> {
+#[doc(hidden)]
+pub fn compute_adjusted_path(path: &Path, desired_ext: &str) -> Option<PathBuf> {
     let file_stem = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let last_dot = file_stem.rfind('.');
     let already_has = match last_dot {
@@ -96,7 +97,8 @@ fn compute_adjusted_path(path: &Path, desired_ext: &str) -> Option<PathBuf> {
     Some(PathBuf::from(new_path))
 }
 
-pub(crate) fn adjust_file_extension(path: &Path, content_type: Option<&str>) -> PathBuf {
+#[doc(hidden)]
+pub fn adjust_file_extension(path: &Path, content_type: Option<&str>) -> PathBuf {
     let desired_ext = match desired_extension_for(content_type) {
         Some(ext) => ext,
         None => return path.to_path_buf(),
@@ -115,60 +117,6 @@ pub(crate) fn adjust_file_extension(path: &Path, content_type: Option<&str>) -> 
     }
 
     new_path
-}
-
-#[cfg(test)]
-mod adjust_ext_tests {
-    use super::*;
-
-    #[test]
-    fn append_html_to_extensionless() {
-        assert_eq!(
-            compute_adjusted_path(std::path::Path::new("index"), ".html"),
-            Some(std::path::PathBuf::from("index.html"))
-        );
-    }
-
-    #[test]
-    fn append_html_to_existing_ext() {
-        // file.txt -> file.txt.html (append, NOT replace/merge)
-        assert_eq!(
-            compute_adjusted_path(std::path::Path::new("file.txt"), ".html"),
-            Some(std::path::PathBuf::from("file.txt.html"))
-        );
-    }
-
-    #[test]
-    fn already_html_no_change() {
-        assert_eq!(
-            compute_adjusted_path(std::path::Path::new("page.html"), ".html"),
-            None
-        );
-    }
-
-    #[test]
-    fn htm_treated_as_html() {
-        assert_eq!(
-            compute_adjusted_path(std::path::Path::new("page.htm"), ".html"),
-            None
-        );
-    }
-
-    #[test]
-    fn case_insensitive_html() {
-        assert_eq!(
-            compute_adjusted_path(std::path::Path::new("PAGE.HTML"), ".html"),
-            None
-        );
-    }
-
-    #[test]
-    fn css_extension() {
-        assert_eq!(
-            compute_adjusted_path(std::path::Path::new("style"), ".css"),
-            Some(std::path::PathBuf::from("style.css"))
-        );
-    }
 }
 
 /// Apply file timestamp from server response.
@@ -262,7 +210,8 @@ fn parse_rfc5987_value(value: &str) -> Option<String> {
 /// 丢弃前导点的旧规则随之移除，安全性不回退：路径穿越依赖分隔符，
 /// 而 `safe_filename` 将分隔符替换为 `_` 且 "."/".." 整串换占位符
 /// （GNU wget 也不 trim CD 前导点，unix 隐藏文件名合法）。
-pub(crate) fn sanitize_filename(filename: &str) -> String {
+#[doc(hidden)]
+pub fn sanitize_filename(filename: &str) -> String {
     let sanitized = ut_core::utils::safe_filename(filename);
     if sanitized.is_empty() {
         // CD 文件名可能整串为控制字符等非法内容——消毒后为空时回退。
@@ -293,7 +242,8 @@ pub(crate) fn url_decode(s: &str) -> String {
 /// a clear error rather than silently writing to a different name, which
 /// would break `-O` semantics.
 #[cfg(unix)]
-pub(crate) fn open_output_file(
+#[doc(hidden)]
+pub fn open_output_file(
     path: &Path,
     truncate: bool,
     append: bool,
@@ -310,7 +260,8 @@ pub(crate) fn open_output_file(
 
 /// Non-unix fallback: no O_NOFOLLOW available.
 #[cfg(not(unix))]
-pub(crate) fn open_output_file(
+#[doc(hidden)]
+pub fn open_output_file(
     path: &Path,
     truncate: bool,
     append: bool,
@@ -325,7 +276,8 @@ pub(crate) fn open_output_file(
 
 /// Enrich the raw io::Error from [`open_output_file`] with the security
 /// rationale when the path turned out to be a symlink (ELOOP / O_NOFOLLOW).
-pub(crate) fn map_nofollow_error(err: std::io::Error, path: &Path) -> std::io::Error {
+#[doc(hidden)]
+pub fn map_nofollow_error(err: std::io::Error, path: &Path) -> std::io::Error {
     #[cfg(unix)]
     if err.raw_os_error() == Some(libc::ELOOP) {
         return std::io::Error::new(
@@ -350,7 +302,8 @@ pub(crate) fn map_nofollow_error(err: std::io::Error, path: &Path) -> std::io::E
 /// not atomic (classic TOCTOU), but they close the pre-planted-link
 /// attack and match the report's recommendation short of full
 /// openat(O_DIRECTORY|O_NOFOLLOW) traversal.
-pub(crate) fn create_dir_all_nofollow(dir: &Path) -> io::Result<()> {
+#[doc(hidden)]
+pub fn create_dir_all_nofollow(dir: &Path) -> io::Result<()> {
     use std::path::Component;
 
     let mut current = std::path::PathBuf::new();
@@ -406,23 +359,4 @@ pub(crate) fn create_dir_all_nofollow(dir: &Path) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// 审查 §3.5：文件名消毒单源化回归——Content-Disposition 路径与
-/// URL 派生路径统一走 `ut_core::utils::safe_filename` 语义。
-#[cfg(test)]
-mod sanitize_filename_tests {
-    use super::sanitize_filename;
-
-    #[test]
-    fn delegates_to_core_replacement_semantics() {
-        // 分隔符替换（而非旧实现的丢弃）：同一文件名经 CD 与 URL
-        // 两条路径落盘结果一致。
-        assert_eq!(sanitize_filename("a/b.txt"), "a_b.txt");
-        assert_eq!(sanitize_filename("normal.txt"), "normal.txt");
-        // "."/".." 整串换占位符（防路径穿越纵深）。
-        assert_eq!(sanitize_filename(".."), "_");
-        // 空输入（CD 空文件名等）→ 回退 "download"。
-        assert_eq!(sanitize_filename(""), "download");
-    }
 }
