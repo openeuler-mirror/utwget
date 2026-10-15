@@ -321,9 +321,12 @@ impl MetalinkDownloader {
                 })
                 .copied()
                 .collect();
-            if !allowed.is_empty() {
-                indices = allowed;
+            // Never fall back to disallowed protocols: if nothing matches the
+            // allow-list, there is no usable mirror.
+            if allowed.is_empty() {
+                return Err(MetalinkError::NoResources);
             }
+            indices = allowed;
         }
 
         let preferred_loc = self.preferred_location.clone();

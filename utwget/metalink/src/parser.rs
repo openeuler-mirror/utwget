@@ -100,8 +100,6 @@ pub enum MetalinkError {
     Download(String),
     /// No download resources available for a file.
     #[error("no resources available for download")]
-    /// 无可用资源。
-    #[allow(dead_code)]
     NoResources,
 }
 
