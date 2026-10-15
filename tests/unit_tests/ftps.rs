@@ -75,6 +75,16 @@ fn parses_error_response() {
 }
 
 #[test]
+fn error_code_lives_in_code_field_not_text() {
+    // Regression guard for SIZE/MDTM: `text` is the message after the 3-digit
+    // code, so a "file missing" check must compare `code`, not `text`.
+    let (resp, _) = parse_complete_response(b"550 No such file\r\n").expect("should parse");
+    assert_eq!(resp.code, 550);
+    assert!(!resp.text.starts_with("550"));
+    assert_eq!(resp.text, "No such file");
+}
+
+#[test]
 fn handles_lf_only_line_endings() {
     // Some servers may use bare LF; we should still find the line via '\n'
     let data = b"331 User name okay, need password\n";
