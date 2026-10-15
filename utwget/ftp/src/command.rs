@@ -293,16 +293,22 @@ pub struct FtpResponse {
 }
 
 impl FtpResponse {
-    /// Classify a response code into its category flags.
-    ///
-    /// FTP response codes are classified by their first digit:
-    /// - 1xx: Positive preliminary
-    /// - 2xx: Positive completion
-    /// - 3xx: Positive intermediate
-    /// - 4xx: Transient negative
-    /// - 5xx: Permanent negative
-    fn classify(code: u16) -> (bool, bool, bool, bool, bool) {
-        classify_ftp_code(code)
+    /// Build a response from its code and message lines, deriving the category
+    /// flags. `text` is the lines joined with `\n`. Single source of truth for
+    /// constructing an `FtpResponse` so all readers classify consistently.
+    pub(crate) fn from_lines(code: u16, lines: Vec<String>) -> Self {
+        let text = lines.join("\n");
+        let (ppc, pco, pi, tn, pn) = classify_ftp_code(code);
+        FtpResponse {
+            code,
+            text,
+            lines,
+            is_positive_preliminary: ppc,
+            is_positive_completion: pco,
+            is_positive_intermediate: pi,
+            is_transient_negative: tn,
+            is_permanent_negative: pn,
+        }
     }
 
     /// Read a single line from the transport.
@@ -377,18 +383,7 @@ impl FtpResponse {
                 }
                 all_lines.push(t.to_string());
             }
-            let text = all_lines.join("\n");
-            let (ppc, pco, pi, tn, pn) = Self::classify(code);
-            return Ok(FtpResponse {
-                code,
-                text,
-                lines: all_lines,
-                is_positive_preliminary: ppc,
-                is_positive_completion: pco,
-                is_positive_intermediate: pi,
-                is_transient_negative: tn,
-                is_permanent_negative: pn,
-            });
+            return Ok(FtpResponse::from_lines(code, all_lines));
         }
 
         let text = if trimmed.len() > 4 {
@@ -396,18 +391,7 @@ impl FtpResponse {
         } else {
             String::new()
         };
-        let text_clone = text.clone();
-        let (ppc, pco, pi, tn, pn) = Self::classify(code);
-        Ok(FtpResponse {
-            code,
-            text,
-            lines: vec![text_clone],
-            is_positive_preliminary: ppc,
-            is_positive_completion: pco,
-            is_positive_intermediate: pi,
-            is_transient_negative: tn,
-            is_permanent_negative: pn,
-        })
+        Ok(FtpResponse::from_lines(code, vec![text]))
     }
 
     /// Read a response and verify it has the expected code.

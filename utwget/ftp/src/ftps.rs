@@ -112,67 +112,52 @@ impl Default for FtpsConfig {
 /// - Multi-line: `"NNN-text\r\n...NNN text\r\n"` where intermediate lines use
 ///   `NNN-` and the final line uses `NNN ` (code + space).
 pub fn parse_complete_response(data: &[u8]) -> Option<(FtpResponse, usize)> {
-    let s = std::str::from_utf8(data).ok()?;
-    let first_line_end = s.find('\n')?;
-    let first_line = s[..first_line_end].trim_end_matches('\r');
+    // Parse on bytes: FTP responses are not guaranteed to be valid UTF-8 (a
+    // banner may be Latin-1). Requiring whole-buffer UTF-8 made the FTPS
+    // client never finish parsing such a response and read until timeout.
+    fn trim_cr(line: &[u8]) -> &[u8] {
+        match line.last() {
+            Some(b'\r') => &line[..line.len() - 1],
+            _ => line,
+        }
+    }
+
+    let first_line_end = data.iter().position(|&b| b == b'\n')?;
+    let first_line = trim_cr(&data[..first_line_end]);
     if first_line.len() < 3 {
         return None;
     }
-    let code: u16 = first_line[..3].parse().ok()?;
+    let code: u16 = std::str::from_utf8(&first_line[..3]).ok()?.parse().ok()?;
 
     // Single-line response: "NNN ..." (no '-' after code, or line too short)
-    if first_line.len() < 4 || first_line.as_bytes()[3] != b'-' {
+    if first_line.len() < 4 || first_line[3] != b'-' {
         let text = if first_line.len() > 4 {
-            first_line[4..].trim().to_string()
+            String::from_utf8_lossy(&first_line[4..]).trim().to_string()
         } else {
             String::new()
         };
-        let text_clone = text.clone();
-        let (ppc, pco, pi, tn, pn) = crate::command::classify_ftp_code(code);
         return Some((
-            FtpResponse {
-                code,
-                text,
-                lines: vec![text_clone],
-                is_positive_preliminary: ppc,
-                is_positive_completion: pco,
-                is_positive_intermediate: pi,
-                is_transient_negative: tn,
-                is_permanent_negative: pn,
-            },
+            FtpResponse::from_lines(code, vec![text]),
             first_line_end + 1,
         ));
     }
 
     // Multi-line response: first line is "NNN-..."
-    let mut lines = vec![first_line[4..].to_string()];
+    let mut lines = vec![String::from_utf8_lossy(&first_line[4..]).to_string()];
     let mut pos = first_line_end + 1;
     loop {
-        let rest = &s[pos..];
-        let line_end = rest.find('\n')?;
-        let line = rest[..line_end].trim_end_matches('\r');
+        let rest = &data[pos..];
+        let line_end = rest.iter().position(|&b| b == b'\n')?;
+        let line = trim_cr(&rest[..line_end]);
         pos += line_end + 1;
-        if let Some(rest) = crate::command::is_multiline_terminal(line, code) {
+        let line_str = String::from_utf8_lossy(line);
+        if let Some(rest) = crate::command::is_multiline_terminal(&line_str, code) {
             lines.push(rest.to_string());
             break;
         }
-        lines.push(line.to_string());
+        lines.push(line_str.to_string());
     }
-    let text = lines.join("\n");
-    let (ppc, pco, pi, tn, pn) = crate::command::classify_ftp_code(code);
-    Some((
-        FtpResponse {
-            code,
-            text,
-            lines,
-            is_positive_preliminary: ppc,
-            is_positive_completion: pco,
-            is_positive_intermediate: pi,
-            is_transient_negative: tn,
-            is_permanent_negative: pn,
-        },
-        pos,
-    ))
+    Some((FtpResponse::from_lines(code, lines), pos))
 }
 
 /// FTP bounce attack validation for PASV responses.
@@ -589,18 +574,7 @@ impl FtpsClient {
                 }
                 lines.push(t.to_string());
             }
-            let text = lines.join("\n");
-            let (ppc, pco, pi, tn, pn) = crate::command::classify_ftp_code(code);
-            return Ok(FtpResponse {
-                code,
-                text,
-                lines,
-                is_positive_preliminary: ppc,
-                is_positive_completion: pco,
-                is_positive_intermediate: pi,
-                is_transient_negative: tn,
-                is_permanent_negative: pn,
-            });
+            return Ok(FtpResponse::from_lines(code, lines));
         }
 
         // Single-line response
@@ -609,18 +583,7 @@ impl FtpsClient {
         } else {
             String::new()
         };
-        let text_clone = text.clone();
-        let (ppc, pco, pi, tn, pn) = crate::command::classify_ftp_code(code);
-        Ok(FtpResponse {
-            code,
-            text,
-            lines: vec![text_clone],
-            is_positive_preliminary: ppc,
-            is_positive_completion: pco,
-            is_positive_intermediate: pi,
-            is_transient_negative: tn,
-            is_permanent_negative: pn,
-        })
+        Ok(FtpResponse::from_lines(code, vec![text]))
     }
 
     /// Send command to plain TCP stream
