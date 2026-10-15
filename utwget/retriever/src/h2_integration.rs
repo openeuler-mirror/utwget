@@ -682,18 +682,19 @@ fn map_h2_request_error(e: ut_http::h2::H2Error) -> WgetError {
 
 /// Build a rustls `ClientConfig` for HTTP/2 from the application's TLS settings.
 ///
-/// Reuses `RustlsConnector::build_config` so that `--no-check-certificate`,
-/// `--ca-certificate`/`--ca-directory`, `--certificate`/`--private-key` and
-/// `--secure-protocol` are all honored (the previous implementation hardcoded
-/// the webpki root store and always verified, making self-signed / private-CA
-/// HTTP/2 servers unreachable). The caller is expected to set ALPN `h2`.
+/// Reuses the process-wide `RustlsConnector::cached_config` so repeated HTTP/2
+/// connections do not re-load the system root store on every connect, then
+/// clones it to advertise ALPN `h2`.
 fn build_h2_tls_config(config: &Config) -> Result<rustls::ClientConfig, RetrieveError> {
     let tls_config = ut_net::tls::TlsConfig::from_core(&config.tls);
-    ut_net::RustlsConnector::build_config(&tls_config).map_err(|e| {
+    let cached = ut_net::RustlsConnector::cached_config(&tls_config).map_err(|e| {
         RetrieveError::Protocol(WgetError::Tls(ut_core::error::TlsError::HandshakeFailed(
             e.to_string(),
         )))
-    })
+    })?;
+    let mut client = (*cached).clone();
+    client.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    Ok(client)
 }
 
 /// Whether a (lowercased) header name must be dropped when forwarding a
