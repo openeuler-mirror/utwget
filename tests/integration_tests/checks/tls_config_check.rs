@@ -145,3 +145,22 @@ fn pinnedpubkey_file_without_public_key_fails_closed() {
     let result = RustlsConnector::build_config(&tls_with_pin(&path.display().to_string()));
     assert!(result.is_err(), "garbage pin file must fail closed");
 }
+
+#[test]
+fn empty_custom_ca_directory_fails_closed() {
+    // An explicitly supplied (but empty/broken) CA directory must not silently
+    // fall back to the system trust store.
+    let dir = std::env::temp_dir().join(format!("utwget-empty-ca-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let core = CoreTlsConfig {
+        ca_directory: Some(dir.clone()),
+        ..Default::default()
+    };
+    let err = RustlsConnector::build_config(&TlsConfig::from_core(&core))
+        .expect_err("empty custom CA directory must fail closed");
+    assert!(
+        matches!(err, ut_net::tls::TlsError::CertError(_)),
+        "expected CertError, got {err:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
