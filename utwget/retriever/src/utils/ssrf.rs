@@ -62,10 +62,14 @@ fn check_ssrf_addr(
     use crate::dns::is_private_ip;
     if is_private_ip(ip) {
         warn!("SSRF risk: {} resolves to private/loopback IP {}", host, ip);
-        eprintln!(
-            "utwget: WARNING: {} resolves to private/loopback IP {} (potential SSRF); blocked by --block-private-redirects",
-            host, ip
-        );
+        {
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
+                "utwget: WARNING: {} resolves to private/loopback IP {} (potential SSRF); blocked by --block-private-redirects",
+                host, ip
+            );
+        }
         return Err(RetrieveError::Protocol(WgetError::Other(format!(
             "connection to private/loopback address {} (host {}) blocked (--block-private-redirects)",
             ip, host

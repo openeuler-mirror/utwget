@@ -1,3 +1,5 @@
+#[path = "integration_tests/checks/broken_pipe_check.rs"]
+mod broken_pipe_check;
 #[path = "integration_tests/checks/cd_resume_check.rs"]
 mod cd_resume_check;
 #[path = "integration_tests/checks/force_html_expansion_check.rs"]

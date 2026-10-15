@@ -226,11 +226,15 @@ impl Retriever {
                         host,
                         addr.ip()
                     );
-                    eprintln!(
-                        "utwget: WARNING: {} resolves to private/loopback IP {} (potential SSRF); blocked by --block-private-redirects",
-                        host,
-                        addr.ip()
-                    );
+                    {
+                        use std::io::Write as _;
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "utwget: WARNING: {} resolves to private/loopback IP {} (potential SSRF); blocked by --block-private-redirects",
+                            host,
+                            addr.ip()
+                        );
+                    }
                     return Err(RetrieveError::Protocol(WgetError::Other(
                         format!(
                             "connection to private/loopback address {} (host {}) blocked (--block-private-redirects)",

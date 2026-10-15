@@ -310,6 +310,18 @@ impl BarProgress {
         let mut stdout = io::stdout();
         let _ = stdout.flush();
     }
+
+    /// Writes a status line to stderr, ignoring errors such as a broken pipe.
+    fn emit_line(line: &str) {
+        let mut stderr = io::stderr();
+        let _ = writeln!(stderr, "{}", line);
+    }
+
+    /// Writes a bare newline to stderr, ignoring errors such as a broken pipe.
+    fn emit_newline() {
+        let mut stderr = io::stderr();
+        let _ = writeln!(stderr);
+    }
 }
 
 impl ProgressDisplay for BarProgress {
@@ -425,7 +437,7 @@ impl ProgressDisplay for BarProgress {
 
         // The buffer is padded to full terminal width so the entire line
         // is overwritten on each update (no leftover characters).
-        eprint!("\r{}", line);
+        let _ = write!(io::stderr(), "\r{}", line);
         self.flush_line();
     }
 
@@ -454,43 +466,40 @@ impl ProgressDisplay for BarProgress {
                 self.downloaded = downloaded;
                 if self.total_size.is_some() {
                     let line = self.render_known_size_with_done(true);
-                    eprint!("\r{}", line);
+                    let _ = write!(io::stderr(), "\r{}", line);
                     self.flush_line();
                 }
 
                 // Move to next line after the progress bar
-                eprintln!();
+                Self::emit_newline();
 
-                eprintln!(
-                    "{}",
-                    crate::status::bar_success_line(
-                        &self.filename,
-                        downloaded,
-                        self.total_size,
-                        elapsed,
-                        speed,
-                        self.report_speed_bits,
-                    )
-                );
+                Self::emit_line(&crate::status::bar_success_line(
+                    &self.filename,
+                    downloaded,
+                    self.total_size,
+                    elapsed,
+                    speed,
+                    self.report_speed_bits,
+                ));
             }
             FinishStatus::Error(ref err) => {
-                eprintln!();
-                eprintln!("{}", crate::status::bar_error_line(err));
+                Self::emit_newline();
+                Self::emit_line(&crate::status::bar_error_line(err));
             }
             FinishStatus::AlreadyExists => {
-                eprintln!();
-                eprintln!("{}", crate::status::already_exists_line());
+                Self::emit_newline();
+                Self::emit_line(&crate::status::already_exists_line());
             }
             FinishStatus::NotModified(custom) => {
-                eprintln!();
+                Self::emit_newline();
                 match custom {
-                    Some(text) => eprintln!("{}", text),
-                    None => eprintln!("{}", crate::status::not_modified_line()),
+                    Some(text) => Self::emit_line(&text),
+                    None => Self::emit_line(&crate::status::not_modified_line()),
                 }
             }
             FinishStatus::Redirected(ref new_url) => {
-                eprintln!();
-                eprintln!("{}", crate::status::redirected_line(new_url));
+                Self::emit_newline();
+                Self::emit_line(&crate::status::redirected_line(new_url));
             }
         }
         self.flush_line();

@@ -191,10 +191,14 @@ impl MetalinkDownloader {
                  integrity cannot be verified",
                 file.name
             );
-            eprintln!(
-                "utwget: WARNING: metalink file \"{}\" has no checksums; the download cannot be verified",
-                file.name
-            );
+            {
+                use std::io::Write as _;
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "utwget: WARNING: metalink file \"{}\" has no checksums; the download cannot be verified",
+                    file.name
+                );
+            }
         }
 
         let resources = self.select_best_resources(&file.resources)?;
