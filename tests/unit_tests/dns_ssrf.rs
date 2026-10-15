@@ -161,3 +161,19 @@ fn dns_cache_evicts_when_over_capacity() {
         "most recent entry must survive eviction"
     );
 }
+
+#[test]
+fn reset_process_state_clears_dns_cache() {
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)), 21);
+    ut_retriever::dns::cache_insert("reset-state.invalid", 21, vec![addr]);
+    assert!(
+        ut_retriever::dns::cache_lookup("reset-state.invalid", 21).is_some(),
+        "entry must be cached before reset"
+    );
+    ut_retriever::reset_process_state();
+    assert!(
+        ut_retriever::dns::cache_lookup("reset-state.invalid", 21).is_none(),
+        "reset_process_state must clear the DNS cache"
+    );
+}

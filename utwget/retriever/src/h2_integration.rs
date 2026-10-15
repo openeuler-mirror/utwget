@@ -20,7 +20,6 @@
 //! the expensive TLS + HTTP/2 handshake on every request.
 
 use log::debug;
-use std::net::ToSocketAddrs;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::types::RetrieveError;

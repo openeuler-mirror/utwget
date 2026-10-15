@@ -24,6 +24,11 @@ pub fn stop_requested() -> bool {
     STOP_REQUESTED.load(Ordering::SeqCst)
 }
 
+/// 复位停机旗标（供嵌入/测试在两次独立运行之间隔离状态）。
+pub fn reset() {
+    STOP_REQUESTED.store(false, Ordering::SeqCst);
+}
+
 /// 可中断 sleep：以 100ms 块睡眠并轮询停机旗标。
 ///
 /// 返回 `true` = 停机已请求（sleep 被打断）；`false` = 睡满全程。

@@ -31,6 +31,17 @@ static WARC_WRITERS: std::sync::OnceLock<
     >,
 > = std::sync::OnceLock::new();
 
+/// Drop all process-wide shared WARC writers (their `Drop` closes them).
+/// Used by [`crate::reset_process_state`].
+#[cfg(feature = "warc")]
+pub(crate) fn clear_warc_writers() {
+    if let Some(reg) = WARC_WRITERS.get() {
+        if let Ok(mut map) = reg.lock() {
+            map.clear();
+        }
+    }
+}
+
 /// 取得（或首次创建）与 `base_path` 绑定的进程级共享 WARC writer。
 ///
 /// 返回 `(writer, created)`：`created == true` 表示本调用首次创建了
