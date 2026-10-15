@@ -373,7 +373,10 @@ impl Retriever {
                                     .or(self.config.timeout)
                                     .unwrap_or(std::time::Duration::from_secs(60)),
                             )
-                            .with_tcp_connector(build_ftps_connector(&self.config));
+                            .with_tcp_connector(build_ftps_connector(
+                                &self.config,
+                                self.dns.clone(),
+                            ));
                         if self.config.ftp.ftps_implicit {
                             // Implicit FTPS: connect with TLS from the start
                             if let Err(e) = c.connect_implicit(&url.host, port) {
@@ -623,7 +626,7 @@ impl Retriever {
                     let mut c = ut_ftp::FtpClient::new()
                         .with_passive(self.config.ftp.passive)
                         .with_timeout(ftp_timeout)
-                        .with_connector(build_ftps_connector(&self.config));
+                        .with_connector(build_ftps_connector(&self.config, self.dns.clone()));
                     c.connect(&pinned_host, url.port).map_err(|e| {
                         RetrieveError::Protocol(WgetError::FtpIo(format!(
                             "FTP connect error: {}",
@@ -925,7 +928,7 @@ impl Retriever {
                         .or(self.config.timeout)
                         .unwrap_or(std::time::Duration::from_secs(30)),
                 )
-                .with_tcp_connector(build_ftps_connector(&self.config));
+                .with_tcp_connector(build_ftps_connector(&self.config, self.dns.clone()));
             enforce_connect_ssrf(&self.config, &url.host, port)?;
             if self.config.ftp.ftps_implicit {
                 ftps.connect_implicit(&url.host, port).map_err(|e| {
@@ -959,7 +962,7 @@ impl Retriever {
             let mut ftp = ut_ftp::FtpClient::new()
                 .with_passive(self.config.ftp.passive)
                 .with_timeout(glob_ftp_timeout)
-                .with_connector(build_ftps_connector(&self.config));
+                .with_connector(build_ftps_connector(&self.config, self.dns.clone()));
             let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
             ftp.connect(&pinned_host, url.port).map_err(|e| {
                 RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e)))
@@ -1237,12 +1240,15 @@ pub fn write_ftp_index(
 /// 这里用 crate::dns 的共享解析器 + 缓存（单一 DNS 实现）重建与
 /// `create_tcp_stream` 相同的管线；连接池刻意不参与（FTPS 控制连接
 /// 从不入池，也不得复用 HTTP keep-alive 连接）。
-fn build_ftps_connector(config: &std::sync::Arc<ut_core::Config>) -> ut_ftp::TcpConnector {
+fn build_ftps_connector(
+    config: &std::sync::Arc<ut_core::Config>,
+    dns: crate::dns::DnsCache,
+) -> ut_ftp::TcpConnector {
     let config = config.clone();
     std::sync::Arc::new(move |host, port| {
         // Shared resolution pipeline: DNS cache + address-family filter +
         // prefer-family ordering + connect-time SSRF check.
-        let addrs = crate::dns::resolve_target_addrs(&config, host, port)
+        let addrs = crate::dns::resolve_target_addrs(&config, &dns, host, port)
             .map_err(|e| std::io::Error::other(e.to_string()))?;
 
         // Connect honoring --connect-timeout / --timeout.

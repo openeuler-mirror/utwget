@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use ut_core::WgetError;
@@ -34,11 +34,85 @@ pub const DNS_CACHE_MAX_ENTRIES: usize = 1024;
 /// SocketAddr values include the port — caching by host alone would cause a
 /// request to port 443 to reuse addresses resolved for port 80 (or vice versa).
 /// Disabled when `--no-dns-cache` is set (per-Retriever).
-static DNS_CACHE: OnceLock<Mutex<HashMap<DnsCacheKey, DnsCacheEntry>>> = OnceLock::new();
+static DNS_CACHE: OnceLock<Arc<Mutex<HashMap<DnsCacheKey, DnsCacheEntry>>>> = OnceLock::new();
+
+fn process_cache() -> &'static Arc<Mutex<HashMap<DnsCacheKey, DnsCacheEntry>>> {
+    DNS_CACHE.get_or_init(|| Arc::new(Mutex::new(HashMap::new())))
+}
+
+/// An injectable DNS cache handle.
+///
+/// [`DnsCache::process_global`] shares the process-wide cache (the CLI case);
+/// [`DnsCache::new`] creates an isolated cache so embedded callers can keep
+/// runs separate without touching the process-global state.
+#[derive(Clone)]
+pub struct DnsCache {
+    inner: Arc<Mutex<HashMap<DnsCacheKey, DnsCacheEntry>>>,
+}
+
+impl DnsCache {
+    /// A handle to the process-wide cache.
+    pub fn process_global() -> Self {
+        Self {
+            inner: process_cache().clone(),
+        }
+    }
+
+    /// An isolated, empty cache.
+    pub fn new() -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<DnsCacheKey, DnsCacheEntry>> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Look up a non-stale entry.
+    pub fn lookup(&self, host: &str, port: u16) -> Option<Vec<SocketAddr>> {
+        let cache = self.lock();
+        let (addrs, cached_at) = cache.get(&(host.to_string(), port))?;
+        if cached_at.elapsed() < DNS_CACHE_TTL {
+            Some(addrs.clone())
+        } else {
+            None
+        }
+    }
+
+    /// Store resolved addresses, evicting expired/oldest entries to bound
+    /// memory.
+    pub fn insert(&self, host: &str, port: u16, addrs: Vec<SocketAddr>) {
+        let mut cache = self.lock();
+        cache.retain(|_, (_, cached_at)| cached_at.elapsed() < DNS_CACHE_TTL);
+
+        if cache.len() >= DNS_CACHE_MAX_ENTRIES {
+            let mut by_expiry: Vec<_> = cache.iter().map(|(k, (_, t))| (*t, k.clone())).collect();
+            by_expiry.sort_by_key(|(t, _)| *t);
+            let excess = cache.len() + 1 - DNS_CACHE_MAX_ENTRIES;
+            for (_, key) in by_expiry.into_iter().take(excess) {
+                cache.remove(&key);
+            }
+        }
+
+        cache.insert((host.to_string(), port), (addrs, Instant::now()));
+    }
+
+    /// Remove all cached entries.
+    pub fn clear(&self) {
+        self.lock().clear();
+    }
+}
+
+impl Default for DnsCache {
+    fn default() -> Self {
+        Self::process_global()
+    }
+}
 
 /// Get the process-wide DNS cache (lazily initialized).
 pub fn dns_cache() -> &'static Mutex<HashMap<DnsCacheKey, DnsCacheEntry>> {
-    DNS_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+    process_cache()
 }
 
 /// Clear the process-wide DNS cache (for tests or embedding where several
@@ -53,13 +127,7 @@ pub fn clear_cache() {
 ///
 /// Returns `Some(addresses)` if a non-stale cache entry exists, `None` otherwise.
 pub fn cache_lookup(host: &str, port: u16) -> Option<Vec<SocketAddr>> {
-    let cache = dns_cache().lock().ok()?;
-    let (addrs, cached_at) = cache.get(&(host.to_string(), port))?;
-    if cached_at.elapsed() < DNS_CACHE_TTL {
-        Some(addrs.clone())
-    } else {
-        None
-    }
+    DnsCache::process_global().lookup(host, port)
 }
 
 /// Store resolved addresses in the DNS cache.
@@ -67,23 +135,7 @@ pub fn cache_lookup(host: &str, port: u16) -> Option<Vec<SocketAddr>> {
 /// Evicts expired entries first, then — if still above the capacity limit —
 /// drops the entries closest to expiry to bound memory (M23).
 pub fn cache_insert(host: &str, port: u16, addrs: Vec<SocketAddr>) {
-    if let Ok(mut cache) = dns_cache().lock() {
-        // Cheap opportunistic cleanup: drop expired entries on every insert.
-        cache.retain(|_, (_, cached_at)| cached_at.elapsed() < DNS_CACHE_TTL);
-
-        if cache.len() >= DNS_CACHE_MAX_ENTRIES {
-            // Evict the soonest-to-expire entries (approximate LRU: entries
-            // inserted earliest expire first since the TTL is uniform).
-            let mut by_expiry: Vec<_> = cache.iter().map(|(k, (_, t))| (*t, k.clone())).collect();
-            by_expiry.sort_by_key(|(t, _)| *t);
-            let excess = cache.len() + 1 - DNS_CACHE_MAX_ENTRIES;
-            for (_, key) in by_expiry.into_iter().take(excess) {
-                cache.remove(&key);
-            }
-        }
-
-        cache.insert((host.to_string(), port), (addrs, Instant::now()));
-    }
+    DnsCache::process_global().insert(host, port, addrs);
 }
 
 pub const MAX_ACTIVE_RESOLVERS: usize = 64;
@@ -267,6 +319,7 @@ fn is_cgnat_v4(v4: &std::net::Ipv4Addr) -> bool {
 /// caller iterates, so there is no re-resolution window).
 pub(crate) fn resolve_target_addrs(
     config: &ut_core::Config,
+    dns: &DnsCache,
     host: &str,
     port: u16,
 ) -> Result<Vec<SocketAddr>, WgetError> {
@@ -274,12 +327,12 @@ pub(crate) fn resolve_target_addrs(
     let addresses: Vec<SocketAddr> = if config.no_dns_cache {
         resolve_with_timeout(host, port, timeout)?
     } else {
-        match cache_lookup(host, port) {
+        match dns.lookup(host, port) {
             Some(a) => a,
             None => {
                 let a = resolve_with_timeout(host, port, timeout)?;
                 if !a.is_empty() {
-                    cache_insert(host, port, a.clone());
+                    dns.insert(host, port, a.clone());
                 }
                 a
             }

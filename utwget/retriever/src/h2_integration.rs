@@ -282,8 +282,13 @@ impl H2Retriever {
 
         let connect_timeout = config.connect_timeout.or(config.timeout);
         let read_timeout = config.read_timeout.or(config.timeout);
-        let resolved = crate::dns::resolve_target_addrs(config, host, port)
-            .map_err(RetrieveError::Protocol)?;
+        let resolved = crate::dns::resolve_target_addrs(
+            config,
+            &crate::dns::DnsCache::process_global(),
+            host,
+            port,
+        )
+        .map_err(RetrieveError::Protocol)?;
         let target = *resolved.first().ok_or_else(|| {
             RetrieveError::Protocol(WgetError::DnsResolution(format!(
                 "no addresses for {}",
