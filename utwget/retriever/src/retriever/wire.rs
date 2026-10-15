@@ -234,7 +234,11 @@ impl Retriever {
             // request went out would double-execute non-idempotent methods.
             if crate::h2_integration::should_use_http2(url, &self.config) {
                 debug!("attempting HTTP/2 for {}", url.display());
-                match crate::h2_integration::H2Retriever::connect(url, &self.config) {
+                match crate::h2_integration::H2Retriever::connect(
+                    url,
+                    &self.config,
+                    self.h2_pool.clone(),
+                ) {
                     Ok(mut h2_retriever) => match h2_retriever.send_request_streaming(req) {
                         Ok((r, reader)) => {
                             info!("HTTP/2 response {} for {}", r.status_code, url.display());

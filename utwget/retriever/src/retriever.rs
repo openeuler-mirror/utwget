@@ -172,6 +172,9 @@ pub struct Retriever {
     connection_pool: TlsConnectionPool,
     /// DNS cache handle (process-global by default; injectable for embedding).
     pub(crate) dns: crate::dns::DnsCache,
+    /// HTTP/2 connection pool handle (process-global by default).
+    #[cfg(feature = "http2")]
+    pub(crate) h2_pool: std::sync::Arc<crate::h2_integration::H2ConnectionPool>,
     /// 见 `retriever/body.rs::InFlightResponse`。
     inflight: Option<InFlightResponse>,
     transfer_resume_for_bar: Option<u64>,
@@ -375,6 +378,8 @@ impl Retriever {
             last_request_id: None,
             connection_pool: pool,
             dns: crate::dns::DnsCache::process_global(),
+            #[cfg(feature = "http2")]
+            h2_pool: crate::h2_integration::h2_pool_handle(),
             inflight: None,
             transfer_resume_for_bar: None,
             retry_resume_from: None,
