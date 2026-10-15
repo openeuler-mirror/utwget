@@ -7,9 +7,8 @@
 //! accessible without widening visibility.
 
 use super::Retriever;
-use crate::dns::is_private_ip;
 use crate::types::RetrieveError;
-use log::{debug, warn};
+use log::debug;
 use std::io::{self, Read};
 use ut_core::WgetError;
 
@@ -126,132 +125,10 @@ impl Retriever {
             return Err(RetrieveError::Interrupted);
         }
 
-        let _addr_str = format!("{}:{}", host, port);
-
-        // Resolve addresses with optional DNS timeout.
-        // A process-wide DNS cache (TTL 60s) avoids repeated lookups for the
-        // same host. Disabled when --no-dns-cache is set.
-        let addresses: Vec<std::net::SocketAddr> = {
-            let cached = if !self.config.no_dns_cache {
-                crate::dns::cache_lookup(host, port)
-            } else {
-                None
-            };
-            match cached {
-                Some(addrs) => {
-                    debug!("DNS cache hit for {}:{}", host, port);
-                    addrs
-                }
-                None => {
-                    let timeout = self.config.dns_timeout.or(self.config.timeout);
-                    let collected = crate::dns::resolve_with_timeout(host, port, timeout)
-                        .map_err(RetrieveError::Protocol)?;
-                    // Store in cache (unless disabled)
-                    if !self.config.no_dns_cache && !collected.is_empty() {
-                        crate::dns::cache_insert(host, port, collected.clone());
-                    }
-                    collected
-                }
-            }
-        };
-
-        if addresses.is_empty() {
-            return Err(RetrieveError::Protocol(WgetError::HostNotFound(
-                host.to_string(),
-            )));
-        }
-
-        // Filter addresses based on address family settings
-        log::debug!(
-            "IPv4 filter: {}, IPv6 filter: {}",
-            self.config.force_ipv4,
-            self.config.force_ipv6
-        );
-        log::debug!("Before filter: {:?}", addresses);
-        let filtered_addresses: Vec<std::net::SocketAddr> = addresses
-            .into_iter()
-            .filter(|addr| {
-                if self.config.force_ipv4 {
-                    matches!(addr, std::net::SocketAddr::V4(_))
-                } else if self.config.force_ipv6 {
-                    matches!(addr, std::net::SocketAddr::V6(_))
-                } else {
-                    true
-                }
-            })
-            .collect();
-        log::debug!("After filter: {:?}", filtered_addresses);
-
-        // Apply prefer_family ordering
-        let mut sorted_addresses = filtered_addresses;
-        match self.config.prefer_family {
-            ut_core::AddressFamily::Ipv4 | ut_core::AddressFamily::PreferIpv4 => {
-                sorted_addresses.sort_by(|a, b| {
-                    let a_is_v4 = matches!(a, std::net::SocketAddr::V4(_));
-                    let b_is_v4 = matches!(b, std::net::SocketAddr::V4(_));
-                    b_is_v4.cmp(&a_is_v4) // IPv4 first
-                });
-            }
-            ut_core::AddressFamily::Ipv6 | ut_core::AddressFamily::PreferIpv6 => {
-                sorted_addresses.sort_by(|a, b| {
-                    let a_is_v6 = matches!(a, std::net::SocketAddr::V6(_));
-                    let b_is_v6 = matches!(b, std::net::SocketAddr::V6(_));
-                    b_is_v6.cmp(&a_is_v6) // IPv6 first
-                });
-            }
-            ut_core::AddressFamily::Unspecified => {}
-        }
-
-        if sorted_addresses.is_empty() {
-            return Err(RetrieveError::Protocol(WgetError::Other(
-                if self.config.force_ipv4 {
-                    format!("no IPv4 addresses found for {}", host)
-                } else if self.config.force_ipv6 {
-                    format!("no IPv6 addresses found for {}", host)
-                } else {
-                    format!("no addresses found for {}", host)
-                },
-            )));
-        }
-
-        // Connect-time SSRF protection: when --block-private-redirects is
-        // set, also check the RESOLVED address of every connection target,
-        // not just literal IPs in the redirect Location. A redirect to
-        // `http://internal.corp/` (hostname resolving to 169.254.169.254)
-        // or a DNS-rebinding host never matches the literal-IP check in
-        // the redirect handler — here the hostname has become a concrete
-        // socket address, so this is the single choke point that catches
-        // all connection targets (initial URL, redirects, recursive).
-        // Pin 语义：下面的私网校验与本次连接遍历的是同一
-        // `sorted_addresses` 列表——"校验过的地址即连接的地址"，解析
-        // 结果不存在二次重解析窗口。
-        if self.config.block_private_redirects {
-            for addr in &sorted_addresses {
-                if is_private_ip(&addr.ip()) {
-                    warn!(
-                        "SSRF risk: {} resolves to private/loopback IP {}",
-                        host,
-                        addr.ip()
-                    );
-                    {
-                        use std::io::Write as _;
-                        let _ = writeln!(
-                            std::io::stderr(),
-                            "utwget: WARNING: {} resolves to private/loopback IP {} (potential SSRF); blocked by --block-private-redirects",
-                            host,
-                            addr.ip()
-                        );
-                    }
-                    return Err(RetrieveError::Protocol(WgetError::Other(
-                        format!(
-                            "connection to private/loopback address {} (host {}) blocked (--block-private-redirects)",
-                            addr.ip(),
-                            host
-                        ),
-                    )));
-                }
-            }
-        }
+        // Single shared resolution pipeline: DNS cache + address-family
+        // filter + prefer-family ordering + connect-time SSRF check.
+        let sorted_addresses = crate::dns::resolve_target_addrs(&self.config, host, port)
+            .map_err(RetrieveError::Protocol)?;
 
         // Try to connect to each address
         let connect_timeout = self.config.connect_timeout.or(self.config.timeout);

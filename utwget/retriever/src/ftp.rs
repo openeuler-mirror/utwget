@@ -1240,60 +1240,12 @@ pub fn write_ftp_index(
 fn build_ftps_connector(config: &std::sync::Arc<ut_core::Config>) -> ut_ftp::TcpConnector {
     let config = config.clone();
     std::sync::Arc::new(move |host, port| {
-        // 1. Shared DNS cache + resolver (single DNS implementation).
-        let mut addrs = match crate::dns::cache_lookup(host, port) {
-            Some(a) if !a.is_empty() => a,
-            _ => {
-                let resolved = crate::dns::resolve_with_timeout(
-                    host,
-                    port,
-                    config.dns_timeout.or(config.timeout),
-                )
-                .map_err(|e| std::io::Error::other(format!("DNS: {}", e)))?;
-                if !resolved.is_empty() {
-                    crate::dns::cache_insert(host, port, resolved.clone());
-                }
-                resolved
-            }
-        };
+        // Shared resolution pipeline: DNS cache + address-family filter +
+        // prefer-family ordering + connect-time SSRF check.
+        let addrs = crate::dns::resolve_target_addrs(&config, host, port)
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
 
-        // 2. Address-family filter + prefer-family ordering (same policy as
-        // create_tcp_stream).
-        addrs.retain(|a| {
-            if config.force_ipv4 {
-                a.is_ipv4()
-            } else if config.force_ipv6 {
-                a.is_ipv6()
-            } else {
-                true
-            }
-        });
-        match config.prefer_family {
-            ut_core::AddressFamily::Ipv4 | ut_core::AddressFamily::PreferIpv4 => {
-                addrs.sort_by_key(|a| !a.is_ipv4());
-            }
-            ut_core::AddressFamily::Ipv6 | ut_core::AddressFamily::PreferIpv6 => {
-                addrs.sort_by_key(|a| !a.is_ipv6());
-            }
-            ut_core::AddressFamily::Unspecified => {}
-        }
-
-        // 3. Connect-time SSRF (same semantics as create_tcp_stream).
-        if config.block_private_redirects {
-            use crate::dns::is_private_ip;
-            for a in &addrs {
-                if is_private_ip(&a.ip()) {
-                    return Err(std::io::Error::other(format!(
-                        "connection to private/loopback address {} (host {}) blocked (--block-private-redirects)",
-                        a.ip(),
-                        host
-                    )));
-                }
-            }
-        }
-
-        // 4. Connect honoring --connect-timeout / --timeout (FTPS direct
-        // branch previously ignored timeouts entirely).
+        // Connect honoring --connect-timeout / --timeout.
         let connect_timeout = config.connect_timeout.or(config.timeout);
         let mut last: Option<std::io::Error> = None;
         for addr in addrs {
