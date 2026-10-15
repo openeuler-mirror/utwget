@@ -102,14 +102,21 @@ workspace 中**唯一**的 tokio/async 消费者是 `ut-http/src/h2/mod.rs`
 
 | 位置 | 类型 | 说明 |
 |---|---|---|
-| `retriever/dns.rs` | `OnceLock<Mutex<HashMap>>` | 进程级 DNS 缓存（60s TTL、1024 条上限）；resolver 线程上限 64 |
-| `net/tls/rustls_impl.rs` | `OnceLock<Mutex<HashMap>>` | TLS ClientConfig 缓存（键含全部影响字段） |
+| `retriever/dns.rs` | `OnceLock<Mutex<HashMap>>` + `AtomicUsize` | 进程级 DNS 缓存（60s TTL、1024 条上限）；resolver 线程上限 64 |
+| `net/tls/rustls_impl.rs` | `OnceLock<Mutex<HashMap>>` + `AtomicU64` | TLS ClientConfig 缓存（LRU，键含全部影响字段） |
 | `http/h2/mod.rs` | `OnceLock<Runtime>` | H2 单例 runtime（无 split-brain） |
-| `core/i18n.rs` | `OnceLock` | locale + 内嵌 .mo 目录 |
+| `retriever/h2_integration.rs` | `OnceLock<H2ConnectionPool>` | 进程级 H2 连接池（按 origin 复用） |
+| `retriever/retriever.rs` | `OnceLock<Mutex<HashMap>>` + `AtomicU32` | WARC writer 注册表；会话序号 |
+| `retriever/stop.rs` | `AtomicBool` | 停机旗标（信号处理器 → 数据面） |
+| `warc/log_capture.rs` | `OnceLock<Mutex<Vec<u8>>>` | WARC 日志捕获缓冲 |
+| `progress/lib.rs` | `AtomicBool` | 终端尺寸变化请求 |
+| `core/i18n.rs` | 两个 `OnceLock` | locale + 内嵌 .mo 目录 |
 | `cli/signal.rs` | Atomic | 信号旗标（handler 只做原子操作） |
+| `cli/askpass.rs` | `AtomicPtr` + `AtomicBool` | askpass 期间保存/恢复的 termios |
+| `cli/entry.rs` | `Mutex<Option<PathBuf>>` | 日志重定向目标（SIGHUP 重开用） |
 | `core/cookie.rs` | AtomicU64 | cookie 创建序号（RFC 6265 §5.4 排序） |
 
-无 `static mut`。
+无 `static mut`、无 `lazy_static`、无 `thread_local!`。
 
 ## 安全防线（对照 GNU wget 的已知薄弱点）
 

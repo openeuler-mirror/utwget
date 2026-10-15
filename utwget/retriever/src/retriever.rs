@@ -446,15 +446,12 @@ impl Retriever {
     ///
     /// Returns `RetrieveError` if the URL cannot be parsed or the download fails.
     pub fn retrieve(&mut self, url: &str) -> Result<RetrieveOutcome, RetrieveError> {
-        // New independent download → redirect chain starts fresh.
+        // Independent download: the redirect chain (counter, output path and
+        // method-downgrade set) starts fresh. Redirect follow-ups go through
+        // `retrieve_with_retry`, which preserves this state across hops.
         self.chain_redirect_count = 0;
         self.chain_output_path = None;
-        // Do NOT clear redirect_get_method_urls here — it must persist
-        // across the redirect chain (retrieve → RetrieveOutcome::Redirected
-        // → retrieve again) so that build_request_options sees the URL
-        // marked for GET method downgrade. The set is cleared in the
-        // public entry points (run/run_all) before a new independent
-        // download starts.
+        self.clear_redirect_state();
         let parsed = ParsedUrl::parse(url).map_err(RetrieveError::Protocol)?;
         self.retrieve_parsed(&parsed, None)
     }
