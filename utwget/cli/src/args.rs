@@ -487,7 +487,7 @@ pub struct Args {
     pub directories: bool,
 
     /// Force creation of directory hierarchy.
-    #[arg(long = "force-directories")]
+    #[arg(short = 'x', long = "force-directories")]
     pub force_directories: bool,
 
     /// Don't validate the server's SSL/TLS certificate.
@@ -759,8 +759,8 @@ pub struct Args {
     pub warc_temp_dir: Option<PathBuf>,
 
     /// Number of concurrent downloads (utwget extension).
-    #[arg(long = "concurrency", short = 'j', default_value = "1")]
-    pub concurrency: usize,
+    #[arg(long = "concurrency", short = 'j')]
+    pub concurrency: Option<usize>,
 
     /// Insert STRING into the warcinfo record.
     ///
