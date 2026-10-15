@@ -84,6 +84,18 @@ fn handles_lf_only_line_endings() {
     assert_eq!(consumed, data.len());
 }
 
+#[test]
+fn rest_acknowledgement_is_positive_intermediate() {
+    // RFC 959 REST is acknowledged with 350, a positive *intermediate* reply.
+    // Resume handling must accept this class, not only 1xx/2xx.
+    let data = b"350 Restarting at 100. Send STORE or RETRIEVE.\r\n";
+    let (resp, _) = parse_complete_response(data).expect("350 should parse");
+    assert_eq!(resp.code, 350);
+    assert!(resp.is_positive_intermediate);
+    assert!(!resp.is_positive_preliminary);
+    assert!(!resp.is_positive_completion);
+}
+
 // PASV bounce-attack validation
 
 #[test]
