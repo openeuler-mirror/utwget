@@ -620,10 +620,9 @@ fn verify_pgp_signature(
             Err(format!("gpg rejected signature: {}", stderr.trim()))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            // gpg 未安装：GNU 编译期 HAVE_GPGME 可选——不阻断下载，
-            // 但必须显式告知用户签名未验证。
-            eprintln!("utwget: WARNING: gpg not found; signature not verified");
-            Ok(())
+            // A signature was declared, so the download must not be accepted
+            // unverified: missing gpg is a hard failure (fail closed).
+            Err("gpg not found: cannot verify the metalink PGP signature".to_string())
         }
         Err(e) => Err(format!("cannot run gpg: {}", e)),
     }
