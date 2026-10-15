@@ -316,43 +316,43 @@ impl H2Retriever {
 
         let connect_timeout = config.connect_timeout.or(config.timeout);
 
-        // 静默代理地址会挂死整个连接流程；受 --connect-timeout 约束。
-        let proxy_addr = format!("{}:{}", proxy.host, proxy.port);
-        let mut stream = match config.connect_timeout.or(config.timeout) {
-            Some(t) => {
-                let addrs: Vec<_> = proxy_addr
-                    .to_socket_addrs()
-                    .map_err(|e| {
-                        RetrieveError::Protocol(WgetError::Http2(format!(
-                            "failed to resolve proxy address: {}",
-                            e
-                        )))
-                    })?
-                    .collect();
-                let mut last: Option<std::io::Error> = None;
-                let mut connected = None;
-                for addr in addrs {
-                    match std::net::TcpStream::connect_timeout(&addr, t) {
-                        Ok(s) => {
-                            connected = Some(s);
-                            break;
-                        }
-                        Err(e) => last = Some(e),
-                    }
-                }
-                connected.ok_or_else(|| {
-                    RetrieveError::Protocol(WgetError::Http2(format!(
-                        "failed to connect to proxy: {}",
-                        last.map(|e| e.to_string()).unwrap_or_default()
-                    )))
-                })?
+        // Resolve the proxy through the shared DNS cache/resolver (the H2
+        // proxy path previously used to_socket_addrs, bypassing the cache).
+        let proxy_addrs = if let Some(cached) = crate::dns::cache_lookup(&proxy.host, proxy.port) {
+            cached
+        } else {
+            let timeout = config.dns_timeout.or(config.timeout);
+            let addrs = crate::dns::resolve_with_timeout(&proxy.host, proxy.port, timeout)
+                .map_err(RetrieveError::Protocol)?;
+            if !config.no_dns_cache && !addrs.is_empty() {
+                crate::dns::cache_insert(&proxy.host, proxy.port, addrs.clone());
             }
-            None => std::net::TcpStream::connect(&proxy_addr).map_err(|e| {
+            addrs
+        };
+
+        // 静默代理地址会挂死整个连接流程；受 --connect-timeout 约束。
+        let mut stream = {
+            let mut last: Option<std::io::Error> = None;
+            let mut connected = None;
+            for addr in &proxy_addrs {
+                let attempt = match connect_timeout {
+                    Some(t) => std::net::TcpStream::connect_timeout(addr, t),
+                    None => std::net::TcpStream::connect(addr),
+                };
+                match attempt {
+                    Ok(s) => {
+                        connected = Some(s);
+                        break;
+                    }
+                    Err(e) => last = Some(e),
+                }
+            }
+            connected.ok_or_else(|| {
                 RetrieveError::Protocol(WgetError::Http2(format!(
                     "failed to connect to proxy: {}",
-                    e
+                    last.map(|e| e.to_string()).unwrap_or_default()
                 )))
-            })?,
+            })?
         };
 
         // 只约束 CONNECT 响应读取——此前残留到 TLS/H2 阶段；隧道建立
