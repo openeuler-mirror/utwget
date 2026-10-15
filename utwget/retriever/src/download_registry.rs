@@ -281,8 +281,8 @@ impl DownloadRegistry {
 ///
 /// # Returns
 ///
-/// The URL with leading/trailing whitespace removed and the fragment identifier
-/// (everything from `#` onwards) stripped.
+/// The canonical key (see [`ut_core::url::canonicalize`]), matching the key
+/// space used by the URL queue.
 fn normalize_url(url: &str) -> String {
-    ut_core::url::strip_fragment(url.trim()).to_string()
+    ut_core::url::canonicalize(url)
 }

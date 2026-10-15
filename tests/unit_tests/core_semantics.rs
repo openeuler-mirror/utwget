@@ -159,7 +159,7 @@ fn test_parsed_url_merge_absolute_path() {
 fn test_parsed_url_to_filename_no_host() {
     use ut_core::ParsedUrl;
     let url = ParsedUrl::parse("http://example.com/dir/file.html").unwrap();
-    let path = url.to_filename(true);
+    let path = url.to_filename();
     assert_eq!(path.to_string_lossy(), "file.html");
 }
 
@@ -167,7 +167,7 @@ fn test_parsed_url_to_filename_no_host() {
 fn test_parsed_url_to_filename_with_host() {
     use ut_core::ParsedUrl;
     let url = ParsedUrl::parse("http://example.com/dir/file.html").unwrap();
-    let path = url.to_filename(false);
+    let path = url.to_filename();
     assert_eq!(path.to_string_lossy(), "file.html");
 }
 

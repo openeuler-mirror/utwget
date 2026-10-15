@@ -4,7 +4,6 @@
 //! for HTTP, HTTPS, FTP, and FTPS URLs. It supports IRI (Internationalized
 //! Resource Identifiers) for handling non-ASCII characters in URLs.
 
-use crate::config::FilenameRestrictions;
 use crate::error::{Result, WgetError};
 use crate::types::Scheme;
 use crate::utils::safe_filename;
@@ -264,16 +263,6 @@ impl ParsedUrl {
         authority
     }
 
-    /// Normalize `.` and `..` path segments per RFC 3986 section 5.2.4.
-    ///
-    /// Removes `.` segments and resolves `..` segments against the preceding
-    /// component. A trailing slash is preserved. This prevents `..` from
-    /// appearing literally in the path, which would break output-path
-    /// computation and the `--no-parent` filter.
-    pub fn normalize_dot_segments(path: &str) -> String {
-        normalize_dot_segments(path)
-    }
-
     /// Get the full path including params and query string.
     ///
     /// Returns the path component with optional params (semicolon syntax)
@@ -337,55 +326,16 @@ impl ParsedUrl {
     /// Uses the file component of the URL path, or "index.html" if empty.
     /// The filename is sanitized to remove unsafe characters.
     ///
-    /// # Arguments
-    ///
-    /// * `no_host_directories` - If true, don't include host in path.
-    ///
     /// # Returns
     ///
     /// A `PathBuf` suitable for saving the downloaded file.
-    pub fn to_filename(&self, _no_host_directories: bool) -> PathBuf {
-        // Only create directory structure when -x (no_host_directories=false) is NOT the default
-        // The directory structure is created only with -x or -r options
+    pub fn to_filename(&self) -> PathBuf {
         let name = if self.file.is_empty() {
             "index.html"
         } else {
             &self.file
         };
         PathBuf::from(safe_filename(name))
-    }
-
-    /// Convert URL to filename with OS-specific restrictions applied.
-    ///
-    /// Similar to `to_filename` but applies additional restrictions for
-    /// cross-platform compatibility (e.g., removing characters invalid on Windows).
-    ///
-    /// # Arguments
-    ///
-    /// * `no_host_directories` - If true, don't include host in path.
-    /// * `restrictions` - Filename restriction settings.
-    ///
-    /// # Returns
-    ///
-    /// A `PathBuf` with restrictions applied.
-    pub fn to_filename_with_restrictions(
-        &self,
-        _no_host_directories: bool,
-        restrictions: &FilenameRestrictions,
-    ) -> PathBuf {
-        let name = if self.file.is_empty() {
-            "index.html"
-        } else {
-            &self.file
-        };
-        let safe_name = crate::utils::safe_filename_with_restrictions(
-            name,
-            restrictions.restrict_os,
-            restrictions.restrict_ctrl_chars,
-            restrictions.restrict_nonascii,
-            restrictions.case_restriction,
-        );
-        PathBuf::from(safe_name)
     }
 
     /// Get a displayable string representation of the URL.
@@ -399,31 +349,33 @@ impl ParsedUrl {
 
     /// Get the full URL with credentials included (no masking).
     ///
-    /// This should only be used where the raw URL with credentials is
-    /// genuinely needed (e.g. HTTP request-target, proxy connections).
-    /// For all user-visible output (logs, stderr, progress), use
-    /// `display()` or `display_safe()` instead.
+    /// The userinfo is percent-encoded so a password containing `/`, `#`, `?`
+    /// or `@` cannot corrupt the URL. This is the form fed back into the
+    /// retriever for request construction.
     pub fn display_with_credentials(&self) -> String {
+        self.render(true)
+    }
+
+    /// Get a log-safe string representation with credentials masked.
+    ///
+    /// Credentials (user:password) are replaced with `***:***` to prevent
+    /// leaking sensitive information in debug/log output.
+    pub fn display_safe(&self) -> String {
+        self.render(false)
+    }
+
+    /// Single URL renderer shared by `Display`, `display_safe` and
+    /// `display_with_credentials`. `with_credentials` selects between the
+    /// credentialed form (userinfo percent-encoded) and the masked form.
+    fn render(&self, with_credentials: bool) -> String {
         let mut result = format!("{}://", self.scheme);
-        if let Some(ref user) = self.user {
-            result.push_str(user);
-            if let Some(ref pass) = self.password {
-                result.push(':');
-                result.push_str(pass);
-            }
-            result.push('@');
-        }
-        if self.host.contains(':') {
-            // IPv6 literal: keep the brackets so the output re-parses.
-            result.push('[');
-            result.push_str(&self.host);
-            result.push(']');
+        if with_credentials && self.user.is_some() {
+            result.push_str(&self.authority_string());
         } else {
-            result.push_str(&self.host);
-        }
-        let default_port = self.scheme.default_port();
-        if self.port != default_port {
-            result.push_str(&format!(":{}", self.port));
+            if !with_credentials && self.user.is_some() {
+                result.push_str("***:***@");
+            }
+            result.push_str(&self.host_port_string());
         }
         result.push_str(&self.path);
         if let Some(ref p) = self.params {
@@ -438,28 +390,21 @@ impl ParsedUrl {
         result
     }
 
-    /// Get a log-safe string representation with credentials masked.
-    ///
-    /// Credentials (user:password) are replaced with `***:***` to prevent
-    /// leaking sensitive information in debug/log output.
-    pub fn display_safe(&self) -> String {
-        let mut result = format!("{}://", self.scheme);
-        if self.user.is_some() {
-            result.push_str("***:***@");
+    /// Render host + port, bracketing IPv6 literals and omitting the default
+    /// port.
+    fn host_port_string(&self) -> String {
+        let mut out = String::new();
+        if self.host.contains(':') {
+            out.push('[');
+            out.push_str(&self.host);
+            out.push(']');
+        } else {
+            out.push_str(&self.host);
         }
-        result.push_str(&self.host);
-        let default_port = self.scheme.default_port();
-        if self.port != default_port {
-            result.push_str(&format!(":{}", self.port));
+        if self.port != self.scheme.default_port() {
+            out.push_str(&format!(":{}", self.port));
         }
-        result.push_str(&self.path);
-        if let Some(ref q) = self.query {
-            result.push_str(&format!("?{}", q));
-        }
-        if let Some(ref fr) = self.fragment {
-            result.push_str(&format!("#{}", fr));
-        }
-        result
+        out
     }
 }
 
@@ -467,31 +412,7 @@ impl fmt::Display for ParsedUrl {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Display masks credentials to prevent leaking in logs/stderr.
         // Use display_with_credentials() for internal HTTP request construction.
-        write!(f, "{}://", self.scheme)?;
-        if self.user.is_some() {
-            write!(f, "***:***@")?;
-        }
-        if self.host.contains(':') {
-            // IPv6 literal: keep the brackets so the output re-parses.
-            write!(f, "[{}]", self.host)?;
-        } else {
-            write!(f, "{}", self.host)?;
-        }
-        let default_port = self.scheme.default_port();
-        if self.port != default_port {
-            write!(f, ":{}", self.port)?;
-        }
-        write!(f, "{}", self.path)?;
-        if let Some(ref p) = self.params {
-            write!(f, ";{}", p)?;
-        }
-        if let Some(ref q) = self.query {
-            write!(f, "?{}", q)?;
-        }
-        if let Some(ref fr) = self.fragment {
-            write!(f, "#{}", fr)?;
-        }
-        Ok(())
+        f.write_str(&self.render(false))
     }
 }
 
@@ -719,6 +640,71 @@ pub fn strip_fragment(url: &str) -> &str {
     }
 }
 
+/// Canonicalize a URL into a stable key for dedup/visited tracking.
+///
+/// Lowercases the scheme and host, drops a default port, and removes the
+/// fragment and an empty trailing query. The path (and its case) is preserved,
+/// and a trailing slash stays significant. This is the single normalization
+/// shared by the URL queue and the download registry so both agree on what
+/// "the same URL" means.
+pub fn canonicalize(url: &str) -> String {
+    let url = url.trim();
+    let no_frag = strip_fragment(url);
+    let no_empty_query = match no_frag.strip_suffix('?') {
+        Some(stripped) => stripped,
+        None => no_frag,
+    };
+    if let Some(scheme_end) = no_empty_query.find("://") {
+        let host_start = scheme_end + 3;
+        let host_end = no_empty_query[host_start..]
+            .find('/')
+            .map(|i| host_start + i)
+            .unwrap_or(no_empty_query.len());
+        let host = &no_empty_query[host_start..host_end];
+        // Skip the `user:pass@` prefix; only the host segment is normalized.
+        let host_only_start = host.rfind('@').map(|i| i + 1).unwrap_or(0);
+        let (userinfo, host_only) = host.split_at(host_only_start);
+        if let Some(port_pos) = host_only.rfind(':') {
+            let (h, p) = host_only.split_at(port_pos);
+            if p[1..].chars().all(|c| c.is_ascii_digit()) {
+                let default_port = match no_empty_query[..scheme_end].to_ascii_lowercase().as_str()
+                {
+                    "http" => Some(80),
+                    "https" => Some(443),
+                    _ => None,
+                };
+                if p[1..].parse::<u32>().ok() == default_port {
+                    let sep = &no_empty_query[scheme_end..scheme_end + 3];
+                    return format!(
+                        "{}{}{}{}{}",
+                        no_empty_query[..scheme_end].to_ascii_lowercase(),
+                        sep,
+                        userinfo,
+                        h.to_ascii_lowercase(),
+                        &no_empty_query[host_end..]
+                    );
+                }
+                return format!(
+                    "{}{}{}{}{}",
+                    no_empty_query[..host_start].to_ascii_lowercase(),
+                    userinfo,
+                    h.to_ascii_lowercase(),
+                    p,
+                    &no_empty_query[host_end..]
+                );
+            }
+        }
+        return format!(
+            "{}{}{}{}",
+            no_empty_query[..host_start].to_ascii_lowercase(),
+            userinfo,
+            host_only.to_ascii_lowercase(),
+            &no_empty_query[host_end..]
+        );
+    }
+    no_empty_query.to_string()
+}
+
 fn parse_path_query_fragment(input: &str) -> (String, Option<String>, Option<String>) {
     let question_idx = input.find('?').unwrap_or(usize::MAX);
     let hash_idx = input.find('#').unwrap_or(usize::MAX);
@@ -910,32 +896,6 @@ pub fn encode_request_target(s: &str) -> String {
         }
     }
     out
-}
-
-// Manual Hash: `Zeroizing<String>` does not implement `Hash`, so the
-// derived implementation cannot be used. Must stay consistent with the
-// derived `PartialEq` (all fields, password via `as_str`).
-impl std::hash::Hash for ParsedUrl {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.original.hash(state);
-        self.scheme.hash(state);
-        self.host.hash(state);
-        self.port.hash(state);
-        self.path.hash(state);
-        self.params.hash(state);
-        self.query.hash(state);
-        self.fragment.hash(state);
-        self.dir.hash(state);
-        self.file.hash(state);
-        self.user.hash(state);
-        match &self.password {
-            Some(p) => {
-                state.write_u8(1);
-                p.as_str().hash(state);
-            }
-            None => state.write_u8(0),
-        }
-    }
 }
 
 /// RFC 3986 §3.1 absolute-URI check: a valid scheme followed by "//".
