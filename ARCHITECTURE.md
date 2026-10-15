@@ -118,6 +118,21 @@ workspace 中**唯一**的 tokio/async 消费者是 `ut-http/src/h2/mod.rs`
 
 无 `static mut`、无 `lazy_static`、无 `thread_local!`。
 
+### 注入与重置
+
+进程级缓存中与运行隔离相关的部分以**可注入句柄**暴露，`Retriever` 持有
+其默认（进程级共享）实例，嵌入方可传入隔离实例：
+
+- `dns::DnsCache`（`process_global()` / `new()`）——DNS 缓存。
+- `h2_integration::h2_pool_handle()`——HTTP/2 连接池（句柄为 `Arc`，与
+  H2 连接的取用/回池一一对应）。
+- `WarcRegistry`（`process_warc_registry()`）——WARC writer 注册表。
+
+`ut_retriever::reset_process_state()` 一次性清理 DNS 缓存、TLS 配置缓存、
+HTTP/2 连接池、WARC writer 注册表与停机旗标，供同一进程内的独立运行
+隔离状态。TLS ClientConfig 缓存不可变且键含全部策略字段，跨运行复用
+安全，故仍为进程级；停机旗标由信号处理器驱动，本质进程级。
+
 ## 安全防线（对照 GNU wget 的已知薄弱点）
 
 - **路径穿越**：URL dot-segment 解析期 RFC 3986 归一 → 目录组件
