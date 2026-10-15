@@ -37,4 +37,38 @@ mod tests {
         );
         reset_stop();
     }
+
+    #[test]
+    fn body_stream_honors_stop_request() {
+        use std::io::Read;
+        use ut_retriever::progress_port::NoopProgress;
+        use ut_retriever::response::read_until_eof;
+        use ut_retriever::types::RetrieveError;
+
+        struct Infinite;
+        impl Read for Infinite {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                buf.fill(b'x');
+                Ok(buf.len())
+            }
+        }
+
+        let _guard = ut_retriever::stop::test_flag_lock();
+        reset_stop();
+        request_stop();
+
+        let mut reader = Infinite;
+        let mut sink: Vec<u8> = Vec::new();
+        let mut progress = NoopProgress;
+        let err = match read_until_eof(&mut reader, &mut sink, &mut progress, 0, None) {
+            Ok(_) => panic!("a stop request must interrupt body streaming"),
+            Err(e) => e,
+        };
+        assert!(
+            matches!(err, RetrieveError::Interrupted),
+            "expected Interrupted, got {err:?}"
+        );
+
+        reset_stop();
+    }
 }

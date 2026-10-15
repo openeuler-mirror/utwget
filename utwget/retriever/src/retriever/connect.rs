@@ -61,6 +61,9 @@ impl Retriever {
             mpsc::channel::<Result<(std::net::TcpStream, std::net::SocketAddr), std::io::Error>>();
         let mut spawned = 0usize;
         for (i, addr) in addrs.iter().enumerate() {
+            if crate::stop::stop_requested() {
+                break;
+            }
             let tx = tx.clone();
             let addr = *addr;
             let bind = bind_addr.map(String::from);
@@ -117,6 +120,10 @@ impl Retriever {
         if let Some(conn) = self.connection_pool.get_tcp(host, port) {
             debug!("reusing pooled TCP connection to {}:{}", host, port);
             return Ok(conn);
+        }
+
+        if crate::stop::stop_requested() {
+            return Err(RetrieveError::Interrupted);
         }
 
         let _addr_str = format!("{}:{}", host, port);
@@ -278,6 +285,9 @@ impl Retriever {
         }
 
         for addr in sorted_addresses {
+            if crate::stop::stop_requested() {
+                return Err(RetrieveError::Interrupted);
+            }
             debug!("trying to connect to {}", addr);
             // (on success the address is recorded below for WARC-IP-Address)
 
