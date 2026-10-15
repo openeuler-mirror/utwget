@@ -24,7 +24,8 @@ use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection};
 
 use crate::client::{validate_ftp_input, FtpError};
-use crate::command::FtpResponse;
+use crate::command::Transport as _;
+use crate::command::{FtpCommand, FtpResponse};
 use ut_core::types::SecureProtocol;
 
 /// HTTP CONNECT proxy tunnel for FTPS connections.
@@ -190,8 +191,9 @@ pub use crate::client::TcpConnector;
 pub struct FtpsClient {
     /// Raw TCP stream (before TLS upgrade)
     raw_stream: Option<TcpStream>,
-    /// TLS connection (after TLS upgrade)
-    ctrl_tls: Option<TlsConnection>,
+    /// TLS connection (after TLS upgrade), buffered so that a single TLS
+    /// record carrying several FTP responses preserves the trailing ones.
+    ctrl_tls: Option<crate::command::BufferedTransport>,
     host: Option<String>,
     passive: bool,
     _is_ipv6: bool,
@@ -201,11 +203,6 @@ pub struct FtpsClient {
     is_tls: bool,
     /// Optional HTTP CONNECT proxy tunnel (--ftp-proxy applied to FTPS).
     http_proxy: Option<HttpProxyTunnel>,
-    /// Unconsumed plaintext bytes from a previously read TLS record. When
-    /// one TLS record delivers TWO FTP responses (e.g. "150 ...\r\n226
-    /// ...\r\n" in a single burst), the second response must be preserved
-    /// for the next read_response() call instead of being discarded (M10).
-    pending_response_bytes: Vec<u8>,
     /// Cached TLS client config, shared across control and data connections
     /// when `--ftps-resume-ssl` is set (M11): rustls session resumption
     /// requires the SAME ClientConfig Arc so its session cache remembers
@@ -305,6 +302,40 @@ impl TlsConnection {
     }
 }
 
+impl crate::command::Transport for TlsConnection {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        // Inherent method takes precedence, avoiding recursion.
+        self.read(buf)
+    }
+
+    fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
+        {
+            let mut writer = self.conn.writer();
+            writer.write_all(buf)?;
+            writer.flush()?;
+        }
+        while self.conn.wants_write() {
+            self.conn.write_tls(&mut self.stream)?;
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        while self.conn.wants_write() {
+            self.conn.write_tls(&mut self.stream)?;
+        }
+        Ok(())
+    }
+
+    fn peer_addr(&self) -> io::Result<std::net::SocketAddr> {
+        self.stream.peer_addr()
+    }
+
+    fn local_addr(&self) -> Option<std::net::SocketAddr> {
+        self.stream.local_addr().ok()
+    }
+}
+
 impl FtpsClient {
     /// Create a new FTPS client with default configuration
     pub fn new() -> Self {
@@ -319,7 +350,6 @@ impl FtpsClient {
             config: FtpsConfig::default(),
             is_tls: false,
             http_proxy: None,
-            pending_response_bytes: Vec::new(),
             tls_config_cache: None,
             tcp_connector: None,
             data_timeout: Duration::from_secs(60),
@@ -340,7 +370,6 @@ impl FtpsClient {
             config,
             is_tls: false,
             http_proxy: None,
-            pending_response_bytes: Vec::new(),
             tls_config_cache: None,
             tcp_connector: None,
             data_timeout: Duration::from_secs(60),
@@ -475,7 +504,7 @@ impl FtpsClient {
         // Perform TLS handshake immediately
         let tls_conn = self.wrap_tls(stream, host)?;
 
-        self.ctrl_tls = Some(tls_conn);
+        self.ctrl_tls = Some(crate::command::BufferedTransport::new(Box::new(tls_conn)));
         self.host = Some(host.to_string());
         self.is_tls = true;
 
@@ -493,7 +522,7 @@ impl FtpsClient {
         stream.set_read_timeout(Some(self.control_timeout)).ok();
 
         // Read welcome message
-        let welcome = self.read_response_from_stream(&mut stream)?;
+        let welcome = FtpResponse::read(&mut stream)?;
 
         if !welcome.is_positive_completion {
             return Err(FtpError::Connect(format!(
@@ -513,95 +542,6 @@ impl FtpsClient {
         Ok(welcome)
     }
 
-    /// Read FTP response from a plain TCP stream.
-    ///
-    /// Handles multi-line FTP responses (RFC 959):
-    /// - Intermediate lines start with "NNN-" (code + dash)
-    /// - Final line starts with "NNN " (code + space)
-    fn read_response_from_stream(&self, stream: &mut TcpStream) -> Result<FtpResponse, FtpError> {
-        // Helper: read one line (terminated by \n) from the TCP stream byte-by-byte
-        // to avoid buffering data that belongs to the next response.
-        fn read_line(stream: &mut TcpStream) -> Result<String, FtpError> {
-            let mut bytes = Vec::new();
-            let mut buf = [0u8; 1];
-            loop {
-                let n = stream.read(&mut buf).map_err(FtpError::Io)?;
-                if n == 0 {
-                    if bytes.is_empty() {
-                        return Err(FtpError::Connect("connection closed".into()));
-                    }
-                    break; // EOF mid-line: return what we have
-                }
-                bytes.push(buf[0]);
-                if buf[0] == b'\n' {
-                    break;
-                }
-                if bytes.len() > crate::command::MAX_FTP_LINE_LEN {
-                    return Err(FtpError::ParseError(format!(
-                        "FTP response line too long (exceeds {} bytes)",
-                        crate::command::MAX_FTP_LINE_LEN
-                    )));
-                }
-            }
-            String::from_utf8(bytes)
-                .map_err(|e| FtpError::ParseError(format!("invalid UTF-8 in response: {}", e)))
-        }
-
-        // First line: must contain at least the 3-digit code.
-        let first_line = read_line(stream)?;
-        let trimmed = first_line.trim_end_matches(['\r', '\n']);
-        if trimmed.len() < 3 {
-            return Err(FtpError::ParseError(format!(
-                "response too short: {}",
-                trimmed
-            )));
-        }
-        let code: u16 = trimmed[..3]
-            .parse()
-            .map_err(|_| FtpError::ParseError(format!("invalid code: {}", &trimmed[..3])))?;
-        log::debug!("FTPS < {}", trimmed);
-
-        // Multi-line response: first line is "NNN-..."
-        if trimmed.len() >= 4 && trimmed.as_bytes()[3] == b'-' {
-            let mut lines = vec![trimmed[4..].to_string()];
-            loop {
-                let line = read_line(stream)?;
-                let t = line.trim_end_matches(['\r', '\n']);
-                log::debug!("FTPS < {}", t);
-                if let Some(rest) = crate::command::is_multiline_terminal(t, code) {
-                    lines.push(rest.to_string());
-                    break;
-                }
-                lines.push(t.to_string());
-            }
-            return Ok(FtpResponse::from_lines(code, lines));
-        }
-
-        // Single-line response
-        let text = if trimmed.len() > 4 {
-            trimmed[4..].trim().to_string()
-        } else {
-            String::new()
-        };
-        Ok(FtpResponse::from_lines(code, vec![text]))
-    }
-
-    /// Send command to plain TCP stream
-    fn send_cmd_to_stream(&self, stream: &mut TcpStream, cmd: &str) -> Result<(), FtpError> {
-        let cmd_bytes = format!("{}\r\n", cmd);
-        stream
-            .write_all(cmd_bytes.as_bytes())
-            .map_err(FtpError::Io)?;
-        stream.flush().map_err(FtpError::Io)?;
-        let log_cmd = if cmd.starts_with("PASS ") {
-            "PASS <redacted>"
-        } else {
-            cmd
-        };
-        log::debug!("FTPS > {}", log_cmd);
-        Ok(())
-    }
-
     /// Upgrade plain FTP connection to TLS (AUTH TLS)
     fn upgrade_to_tls(&mut self, host: &str) -> Result<(), FtpError> {
         // Get the raw stream
@@ -611,13 +551,13 @@ impl FtpsClient {
             .ok_or_else(|| FtpError::Connect("no control connection".into()))?;
 
         // Send AUTH TLS command
-        self.send_cmd_to_stream(&mut stream, "AUTH TLS")?;
-        let resp = self.read_response_from_stream(&mut stream)?;
+        FtpCommand::send(&mut stream, "AUTH TLS")?;
+        let resp = FtpResponse::read(&mut stream)?;
 
         if !resp.is_positive_completion {
             // Try AUTH SSL as fallback
-            self.send_cmd_to_stream(&mut stream, "AUTH SSL")?;
-            let resp2 = self.read_response_from_stream(&mut stream)?;
+            FtpCommand::send(&mut stream, "AUTH SSL")?;
+            let resp2 = FtpResponse::read(&mut stream)?;
             if !resp2.is_positive_completion {
                 return Err(FtpError::Connect(format!(
                     "server does not support TLS: {} {}",
@@ -628,7 +568,7 @@ impl FtpsClient {
 
         // Wrap the stream with TLS
         let tls_conn = self.wrap_tls(stream, host)?;
-        self.ctrl_tls = Some(tls_conn);
+        self.ctrl_tls = Some(crate::command::BufferedTransport::new(Box::new(tls_conn)));
         self.is_tls = true;
 
         // Set protection level to private (encrypted data channel)
@@ -741,121 +681,25 @@ impl FtpsClient {
         Ok(arc)
     }
 
-    /// Send an FTP command over the TLS connection.
-    fn send_cmd(&mut self, cmd: &str) -> Result<(), FtpError> {
-        if let Some(ref mut tls) = self.ctrl_tls {
-            let mut writer = tls.conn.writer();
-            writer
-                .write_all(format!("{}\r\n", cmd).as_bytes())
-                .map_err(FtpError::Io)?;
-            writer.flush().map_err(FtpError::Io)?;
-
-            // Flush TLS layer
-            while tls.conn.wants_write() {
-                tls.conn.write_tls(&mut tls.stream).map_err(FtpError::Io)?;
-            }
-        } else {
-            return Err(FtpError::Connect("not connected (TLS required)".into()));
-        }
-
-        let log_cmd = if cmd.starts_with("PASS ") {
-            "PASS <redacted>"
-        } else {
-            cmd
-        };
-        log::debug!("FTPS > {}", log_cmd);
-        Ok(())
-    }
-
-    /// Read an FTP response from the TLS connection.
-    ///
-    /// Handles multi-line FTP responses (RFC 959):
-    /// - Intermediate lines start with "NNN-" (code + dash)
-    /// - Final line starts with "NNN " (code + space)
-    ///
-    /// Accumulates decrypted plaintext from TLS records into a buffer and
-    /// delegates to [`parse_complete_response`] to detect a full response.
-    /// This avoids the previous bug where `data.find("\r\n")` always matched
-    /// the first line, causing multi-line responses to hang indefinitely.
-    fn read_response(&mut self) -> Result<FtpResponse, FtpError> {
-        // Seed with unconsumed plaintext from a previous response burst (M10).
-        let mut data: Vec<u8> = std::mem::take(&mut self.pending_response_bytes);
-
-        let tls = self
-            .ctrl_tls
+    /// Borrow the TLS control transport, or fail if not connected.
+    fn channel<'a>(
+        &'a mut self,
+    ) -> Result<&'a mut (dyn crate::command::Transport + 'static), FtpError> {
+        self.ctrl_tls
             .as_mut()
-            .ok_or_else(|| FtpError::Connect("not connected (TLS required)".into()))?;
-
-        loop {
-            // Process any TLS records already buffered from a previous
-            // read_tls() FIRST. Records that arrived in the same TCP segment
-            // as the final handshake flight (or as a previous response) sit
-            // in rustls' internal deframer buffer; read_tls() blocks for NEW
-            // socket data regardless, so skipping this step deadlocks until
-            // the peer sends more (or times out).
-            tls.conn
-                .process_new_packets()
-                .map_err(|e| FtpError::Connect(format!("TLS error: {}", e)))?;
-
-            // Drain any plaintext rustls has already produced BEFORE pulling
-            // more ciphertext.
-            //
-            // Note: rustls' reader() signals "plaintext buffer drained,
-            // connection alive, needs more ciphertext" as Err(WouldBlock)
-            // (see check_no_bytes_state), and Err(UnexpectedEof) for a
-            // peer EOF without close_notify. Both must end the drain loop
-            // (read_tls below handles them), not propagate as errors.
-            let mut reader = tls.conn.reader();
-            let mut buf = [0u8; 1024];
-            loop {
-                match reader.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => data.extend_from_slice(&buf[..n]),
-                    Err(e)
-                        if e.kind() == io::ErrorKind::WouldBlock
-                            || e.kind() == io::ErrorKind::UnexpectedEof =>
-                    {
-                        break;
-                    }
-                    Err(e) => return Err(FtpError::Io(e)),
-                }
-            }
-
-            // Try to parse a complete FTP response from the accumulated bytes.
-            if data.len() > crate::command::MAX_FTP_RESPONSE_SIZE {
-                return Err(FtpError::ParseError(format!(
-                    "FTP multi-line response too large (exceeds {} bytes)",
-                    crate::command::MAX_FTP_RESPONSE_SIZE
-                )));
-            }
-            if let Some((response, consumed)) = parse_complete_response(&data) {
-                log::debug!(
-                    "FTPS < {} {}",
-                    response.code,
-                    response.lines.last().map(|s| s.as_str()).unwrap_or("")
-                );
-                // Preserve any bytes after this response (a second response
-                // delivered in the same TLS record) for the next call (M10).
-                self.pending_response_bytes = data[consumed..].to_vec();
-                return Ok(response);
-            }
-
-            // No complete response yet: read more ciphertext from the TCP
-            // stream into the TLS state machine. `read_tls` blocks (blocking
-            // socket) until data or EOF; loop back to process it.
-            let n = tls.conn.read_tls(&mut tls.stream).map_err(FtpError::Io)?;
-
-            if n == 0 {
-                // TLS stream hit close_notify/EOF without a complete response.
-                return Err(FtpError::ParseError(format!(
-                    "connection closed; partial response: {} bytes",
-                    data.len()
-                )));
-            }
-            // Otherwise loop to process the new records.
-        }
+            .map(|t| t as &mut (dyn crate::command::Transport + 'static))
+            .ok_or_else(|| FtpError::Connect("not connected (TLS required)".into()))
     }
 
+    fn send_cmd(&mut self, cmd: &str) -> Result<(), FtpError> {
+        let tls = self.channel()?;
+        crate::commands::send_cmd(tls, cmd)
+    }
+
+    fn read_response(&mut self) -> Result<FtpResponse, FtpError> {
+        let tls = self.channel()?;
+        crate::commands::read_response(tls)
+    }
     /// Login to the FTPS server.
     ///
     /// # Arguments
@@ -871,34 +715,8 @@ impl FtpsClient {
     ///
     /// Returns `FtpError::LoginRefused` if authentication fails.
     pub fn login(&mut self, user: &str, password: &str) -> Result<FtpResponse, FtpError> {
-        validate_ftp_input(user)?;
-        validate_ftp_input(password)?;
-        self.send_cmd(&format!("USER {}", user))?;
-        let resp = self.read_response()?;
-
-        if resp.is_positive_completion {
-            return Ok(resp);
-        }
-
-        if resp.is_positive_intermediate {
-            self.send_cmd(&format!("PASS {}", password))?;
-            let pass_resp = self.read_response()?;
-
-            if pass_resp.is_positive_completion {
-                return Ok(pass_resp);
-            }
-
-            if pass_resp.is_permanent_negative {
-                return Err(FtpError::LoginRefused(pass_resp.text));
-            }
-
-            return Err(FtpError::CommandFailed {
-                code: pass_resp.code,
-                message: pass_resp.text,
-            });
-        }
-
-        Err(FtpError::LoginRefused(resp.text))
+        let tls = self.channel()?;
+        crate::commands::login(tls, user, password)
     }
 
     /// Set binary (image) transfer mode.
@@ -911,22 +729,15 @@ impl FtpsClient {
     ///
     /// Returns `FtpError::CommandFailed` if the command fails.
     pub fn noop(&mut self) -> Result<FtpResponse, FtpError> {
-        self.send_cmd("NOOP")?;
-        self.read_response()
+        let tls = self.channel()?;
+        crate::commands::noop(tls)
     }
 
     pub fn type_binary(&mut self) -> Result<FtpResponse, FtpError> {
-        self.send_cmd("TYPE I")?;
-        let resp = self.read_response()?;
-        if resp.is_positive_completion {
-            self.binary = true;
-            Ok(resp)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let tls = self.channel()?;
+        let resp = crate::commands::set_transfer_type(tls, 'I')?;
+        self.binary = true;
+        Ok(resp)
     }
 
     /// Change the current working directory.
@@ -943,18 +754,10 @@ impl FtpsClient {
     ///
     /// Returns `FtpError::CommandFailed` if the directory doesn't exist.
     pub fn cwd(&mut self, path: &str) -> Result<FtpResponse, FtpError> {
-        validate_ftp_input(path)?;
-        self.send_cmd(&format!("CWD {}", path))?;
-        let resp = self.read_response()?;
-        if resp.is_positive_completion {
-            self.current_dir = path.to_string();
-            Ok(resp)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let tls = self.channel()?;
+        let resp = crate::commands::cwd(tls, path)?;
+        self.current_dir = path.to_string();
+        Ok(resp)
     }
 
     /// Get the size of a file on the server.
@@ -967,25 +770,8 @@ impl FtpsClient {
     ///
     /// `Some(size)` if the command succeeds, `None` if unsupported.
     pub fn size(&mut self, filename: &str) -> Result<Option<u64>, FtpError> {
-        validate_ftp_input(filename)?;
-        self.send_cmd(&format!("SIZE {}", filename))?;
-        let resp = self.read_response()?;
-
-        if resp.is_positive_completion {
-            resp.text.trim().parse::<u64>().map(Some).map_err(|_| {
-                FtpError::ParseError(format!("cannot parse SIZE response: {}", resp.text))
-            })
-        } else if resp.code == 550 {
-            // 550 = 文件不存在（与 RETR 的 FileNotFound→exit 8 映射
-            // 一致）。
-            // 的 550→FileNotFound 修复（client.rs），-N 会把文件缺失
-            // 误当"服务器不支持"静默跳过下载。
-            Err(FtpError::FileNotFound(format!("SIZE {}", filename)))
-        } else {
-            // 502（SIZE 未实现）等：None 表示"服务器不支持"，调用方
-            // 降级处理。
-            Ok(None)
-        }
+        let tls = self.channel()?;
+        crate::commands::size(tls, filename)
     }
 
     /// Close the FTPS connection.
@@ -1015,25 +801,8 @@ impl FtpsClient {
         &mut self,
         filename: &str,
     ) -> Result<Option<chrono::DateTime<chrono::Utc>>, FtpError> {
-        validate_ftp_input(filename)?;
-        self.send_cmd(&format!("MDTM {}", filename))?;
-        let resp = self.read_response()?;
-
-        if resp.is_positive_completion {
-            // Parse MDTM response: YYYYMMDDHHMMSS. Uses the same strict
-            // parser as the plain-FTP client (M16: the previous lenient
-            // version silently defaulted malformed fields to
-            // 1970-01-01 00:00:00, corrupting --timestamping comparisons).
-            let timestamp = resp.text.trim();
-            match crate::client::parse_ftp_timestamp(timestamp) {
-                Some(dt) => Ok(Some(dt)),
-                None => Ok(None),
-            }
-        } else if resp.code == 550 {
-            Err(FtpError::FileNotFound(format!("MDTM {}", filename)))
-        } else {
-            Ok(None)
-        }
+        let tls = self.channel()?;
+        crate::commands::mdtm(tls, filename)
     }
 
     /// Enter passive mode and return the data connection address.
@@ -1122,7 +891,7 @@ impl FtpsClient {
     /// TLS upgrade and in `raw_stream` before it.
     fn control_peer_ip(&self) -> Option<std::net::IpAddr> {
         if let Some(ref tls) = self.ctrl_tls {
-            return tls.stream.peer_addr().ok().map(|a| a.ip());
+            return tls.peer_addr().ok().map(|a| a.ip());
         }
         if let Some(ref raw) = self.raw_stream {
             return raw.peer_addr().ok().map(|a| a.ip());
@@ -1137,7 +906,7 @@ impl FtpsClient {
     /// to connect back to itself).
     fn control_local_ip(&self) -> Option<std::net::IpAddr> {
         if let Some(ref tls) = self.ctrl_tls {
-            return tls.stream.local_addr().ok().map(|a| a.ip());
+            return tls.local_addr().map(|a| a.ip());
         }
         if let Some(ref raw) = self.raw_stream {
             return raw.local_addr().ok().map(|a| a.ip());

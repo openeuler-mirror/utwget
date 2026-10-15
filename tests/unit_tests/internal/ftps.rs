@@ -25,10 +25,6 @@ mod read_line_cap_tests {
         let err = client
             .connect_explicit("127.0.0.1", port)
             .expect_err("overlong greeting must be rejected");
-        assert!(
-            matches!(err, ut_ftp::FtpError::ParseError(ref m) if m.contains("too long")),
-            "got: {:?}",
-            err
-        );
+        assert!(err.to_string().contains("too long"), "got: {:?}", err);
     }
 }

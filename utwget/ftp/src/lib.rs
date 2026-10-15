@@ -1,5 +1,6 @@
 pub mod client;
 pub mod command;
+pub mod commands;
 pub mod data_conn;
 #[cfg(feature = "ftps")]
 pub mod ftps;
