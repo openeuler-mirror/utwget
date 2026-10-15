@@ -599,3 +599,30 @@ fn resource_record_from_temp_file_has_block_digest() {
     assert!(out.contains("WARC-Payload-Digest:"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn warc_arguments_redact_sensitive_values() {
+    use ut_warc::writer::redact_arguments;
+
+    let args: Vec<String> = [
+        "utwget",
+        "--password",
+        "secret",
+        "--http-password=hunter2",
+        "http://user:pw@example.com/file",
+        "-c",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let redacted = redact_arguments(&args);
+    assert!(!redacted.contains("secret"), "got: {redacted}");
+    assert!(!redacted.contains("hunter2"), "got: {redacted}");
+    assert!(!redacted.contains("user:pw@"), "got: {redacted}");
+    assert!(
+        redacted.contains("redacted") || redacted.contains("REDACTED") || redacted.contains("***")
+    );
+    // Non-sensitive arguments are preserved.
+    assert!(redacted.contains("example.com/file"));
+    assert!(redacted.contains("-c"));
+}
