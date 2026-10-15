@@ -1163,7 +1163,7 @@ impl FtpClient {
             .as_deref_mut()
             .ok_or_else(|| FtpError::DataConnectFailed("no control connection".into()))?;
         if self.passive {
-            data_conn::enter_passive_mode(ctrl, self.is_ipv6, data_timeout)
+            data_conn::enter_passive_mode(ctrl, self.is_ipv6, data_timeout, self.connector.as_ref())
                 .map_err(|e| FtpError::DataConnectFailed(e.to_string()))
         } else {
             // Active mode: bind a local listener, send PORT/EPRT, and return
