@@ -113,19 +113,10 @@ pub struct LinkConverter;
 
 /// CSS selector for all elements with URL attributes.
 ///
-/// This selector matches all elements that have URL-containing attributes and should be processed
-/// during link conversion. CSS selector covering EVERY (tag, attribute) pair of the shared
-/// `URL_ATTR_MAP`。`meta[content]` 参与选择仅为命中后跳过（内容是条件 URL， 不参与改写）；`base[href]` 参与选择用于
-/// --convert-links-only 的 base 移除路径。
+/// Shares [`crate::types::url_attr_selector`] with the extractor so the same
+/// elements are downloaded and rewritten (including `srcset` and `style`).
 fn build_convert_selector() -> String {
-    let mut pairs: Vec<String> = Vec::new();
-    for (tag, attr) in crate::types::URL_ATTR_MAP {
-        let pair = format!("{}[{}]", tag, attr);
-        if !pairs.contains(&pair) {
-            pairs.push(pair);
-        }
-    }
-    pairs.join(", ")
+    crate::types::url_attr_selector()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -277,32 +268,39 @@ fn convert_meta_refresh_content(
 ) -> Option<String> {
     let lower = content.to_ascii_lowercase();
     let idx = lower.find("url=")?;
-    let url_part = content[idx + 4..].trim();
-    let (url, quote): (&str, bool) = if url_part.starts_with('"') || url_part.starts_with('\'') {
-        let q = url_part.as_bytes()[0] as char;
-        let end = url_part[1..]
-            .find(q)
-            .map(|e| e + 1)
-            .unwrap_or(url_part.len());
-        (&url_part[1..end], true)
+    let value_start = idx + 4;
+    let after = &content[value_start..];
+
+    // Preserve the whitespace between `url=` and the value verbatim.
+    let leading_len = after.len() - after.trim_start().len();
+    let leading = &after[..leading_len];
+    let value = &after[leading_len..];
+
+    let (open, url, tail): (&str, &str, &str) = if value.starts_with('"') || value.starts_with('\'')
+    {
+        let q = value.as_bytes()[0] as char;
+        match value[1..].find(q) {
+            Some(rel_end) => {
+                // `end` indexes the closing quote; keep both quotes and
+                // everything after.
+                let end = 1 + rel_end;
+                (&value[..1], &value[1..end], &value[end..])
+            }
+            None => ("", value.trim_start_matches(q), ""),
+        }
     } else {
-        let end = url_part
+        let end = value
             .find(|c: char| c == ';' || c.is_whitespace())
-            .unwrap_or(url_part.len());
-        (&url_part[..end], false)
+            .unwrap_or(value.len());
+        ("", &value[..end], &value[end..])
     };
+
     let converted = convert_url_value(url, base, url_to_local, convert_file_only, current_dir)?;
-    let tail = if quote {
-        url_part[url.len()..]
-            .trim_start_matches('"')
-            .trim_start_matches('\'')
-    } else {
-        &url_part[url.len()..]
-    };
     Some(format!(
-        "{}{}{}{}",
-        &content[..idx + 4],
-        &content[idx + 4..idx + 4 + (content[idx + 4..].len() - url_part.len())],
+        "{}{}{}{}{}",
+        &content[..value_start],
+        leading,
+        open,
         converted,
         tail
     ))

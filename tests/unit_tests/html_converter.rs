@@ -415,3 +415,102 @@ fn skip_attribute_does_not_abort_remaining_url_attributes() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn convert_rewrites_srcset_and_style_only_elements() {
+    // A `<source>` with only `srcset` and a `<div>` with only `style` carry
+    // URLs but have no mapped URL attribute; they must still be converted.
+    let dir = std::env::temp_dir().join(format!("conv_srcset_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let html = br#"<html><body>
+<picture><source srcset="http://x.com/a.webp 1x"></picture>
+<div style="background:url(http://x.com/bg.png)">x</div>
+</body></html>"#;
+    let in_path = dir.join("page.html");
+    std::fs::write(&in_path, html).unwrap();
+
+    let mut url_to_local = std::collections::HashMap::new();
+    url_to_local.insert("http://x.com/a.webp".to_string(), "a.webp".to_string());
+    url_to_local.insert("http://x.com/bg.png".to_string(), "bg.png".to_string());
+
+    let opts = ut_html::ConvertOptions {
+        convert_to_relative: true,
+        convert_file_only: false,
+        nullify_base: false,
+        backup_converted: false,
+    };
+    ut_html::LinkConverter::new()
+        .convert_links_with_base(
+            in_path.to_str().unwrap(),
+            &url_to_local,
+            &opts,
+            Some("http://x.com/page.html"),
+        )
+        .unwrap();
+
+    let converted = std::fs::read_to_string(&in_path).unwrap();
+    assert!(
+        !converted.contains("http://x.com/a.webp"),
+        "srcset URL must be converted, got: {converted}"
+    );
+    assert!(
+        converted.contains("a.webp"),
+        "srcset must point at the local file, got: {converted}"
+    );
+    assert!(
+        !converted.contains("http://x.com/bg.png"),
+        "style URL must be converted, got: {converted}"
+    );
+    assert!(
+        converted.contains("bg.png"),
+        "style url() must point at the local file, got: {converted}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn convert_rewrites_quoted_meta_refresh_url() {
+    let dir = std::env::temp_dir().join(format!("conv_meta_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let html = br#"<html><head><meta http-equiv="refresh" content='0; url="http://x.com/next.html"'></head></html>"#;
+    let in_path = dir.join("page.html");
+    std::fs::write(&in_path, html).unwrap();
+
+    let mut url_to_local = std::collections::HashMap::new();
+    url_to_local.insert(
+        "http://x.com/next.html".to_string(),
+        "next.html".to_string(),
+    );
+
+    let opts = ut_html::ConvertOptions {
+        convert_to_relative: true,
+        convert_file_only: false,
+        nullify_base: false,
+        backup_converted: false,
+    };
+    ut_html::LinkConverter::new()
+        .convert_links_with_base(
+            in_path.to_str().unwrap(),
+            &url_to_local,
+            &opts,
+            Some("http://x.com/page.html"),
+        )
+        .unwrap();
+
+    let converted = std::fs::read_to_string(&in_path).unwrap();
+    // The rewriter re-serializes the attribute, so the inner quotes appear as
+    // `&quot;`; the converted URL must be intact and the tail uncorrupted.
+    assert!(
+        converted.contains("next.html"),
+        "meta refresh must contain the converted URL, got: {converted}"
+    );
+    assert!(
+        converted.contains("url=&quot;") && converted.contains("&quot;"),
+        "meta refresh must keep the quoting around the URL, got: {converted}"
+    );
+    assert!(
+        !converted.contains("htmls") && !converted.contains(".htmls"),
+        "meta refresh rewrite must not corrupt the tail, got: {converted}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
