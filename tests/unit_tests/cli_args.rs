@@ -309,14 +309,35 @@ fn rearrange_double_dash_mixed_with_normal_urls() {
 fn rearrange_no_foo_rewrite_skipped_after_double_dash() {
     // `timestamping` is a boolean option and `--no-timestamping` is not a
     // declared clap flag, so before `--` it is rewritten to the hidden
-    // `--_no-timestamping` form; after `--` the identical token is a URL
+    // `--_no=timestamping` entry; after `--` the identical token is a URL
     // and must be left untouched.
     let out =
         rearrange_args_from(&argv(&["--no-timestamping", "--", "--no-timestamping"])).unwrap();
     assert_eq!(
         out,
-        argv(&["--_no-timestamping", "--", "--no-timestamping"])
+        argv(&["--_no=timestamping", "--", "--no-timestamping"])
     );
+}
+
+#[test]
+fn rearrange_all_boolean_negations_parse() {
+    // Every boolean option must support its `--no-FOO` form: the preprocessor
+    // rewrites an undeclared `--no-FOO` into `--_no=FOO`, and clap must accept
+    // the result. This guards against the hidden-flag mechanism silently
+    // producing an argument clap has never heard of.
+    let booleans = utwget_cli::args::boolean_option_names();
+    assert!(!booleans.is_empty());
+    for name in booleans {
+        let argv = argv(&[&format!("--no-{}", name)]);
+        let rearranged = rearrange_args_from(&argv)
+            .unwrap_or_else(|e| panic!("--no-{}: rearrange failed: {}", name, e));
+        Args::try_parse_from(&rearranged).unwrap_or_else(|e| {
+            panic!(
+                "--no-{}: clap rejected rewrite {:?}: {}",
+                name, rearranged, e
+            )
+        });
+    }
 }
 
 // rearrange_args 取值对称化 + 正向旗标消费
