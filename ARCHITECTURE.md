@@ -120,14 +120,21 @@ workspace 中**唯一**的 tokio/async 消费者是 `ut-http/src/h2/mod.rs`
 
 ### 注入与重置
 
-进程级缓存中与运行隔离相关的部分以**可注入句柄**暴露，`Retriever` 持有
-其默认（进程级共享）实例，嵌入方可传入隔离实例：
+进程级缓存与跨请求资源聚合在 `EngineContext`（`retriever.rs`）中，`Retriever`
+持有默认（进程级共享）实例，嵌入方经 `Retriever::with_engine_context` 注入
+隔离实例：
 
-- `ut_net::DnsCache`（`process_global()` / `new()`）——DNS 缓存；`Retriever`
-  持有 `ut_net::Connector`（config + DNS 缓存），H1/H2/FTP 均经其连接。
-- `h2_integration::h2_pool_handle()`——HTTP/2 连接池（句柄为 `Arc`，与
-  H2 连接的取用/回池一一对应）。
-- `WarcRegistry`（`process_warc_registry()`）——WARC writer 注册表。
+- `EngineContext::connector`——`ut_net::Connector`（config + DNS 缓存），
+  H1/H2/FTP 均经其连接。
+- `EngineContext::connection_pool`——TLS/TCP keep-alive 池（`-j N` 共享）。
+- `EngineContext::h2_pool`——HTTP/2 连接池（句柄为 `Arc`，与 H2 连接的
+  取用/回池一一对应；`h2_pool_handle()`）。
+- `EngineContext::warc_registry`——WARC writer 注册表
+  （`process_warc_registry()`）。
+- `EngineContext::session`——共享会话态（cookie/.netrc/HSTS）。
+
+`ut_net::DnsCache`（`process_global()` / `new()`）是 DNS 缓存的注入句柄，
+由 `Connector` 持有。
 
 `ut_retriever::reset_process_state()` 一次性清理 DNS 缓存、TLS 配置缓存、
 HTTP/2 连接池、WARC writer 注册表与停机旗标，供同一进程内的独立运行

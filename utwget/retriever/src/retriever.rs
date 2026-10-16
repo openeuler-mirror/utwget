@@ -140,13 +140,10 @@ pub struct Retriever {
     pub(crate) config: Arc<Config>,
     /// Progress display for reporting download progress to the user.
     pub(crate) progress: Box<dyn ProgressDisplay>,
-    /// Shared session state (cookie jar / .netrc / HSTS). Behind
-    /// `Arc<Mutex<>>` so multiple Retrievers can adopt the SAME session
-    /// state : previously every parallel/batch worker loaded
-    /// its own jar, cookies received by one worker were invisible to the
-    /// others, and worker cookies were never persisted.
-    /// See `retriever/session.rs::SessionContext` .
-    session: SessionContext,
+    /// Engine-scoped, injectable shared resources: the unified connector,
+    /// the TLS/HTTP-2 connection pools, the WARC writer registry and the
+    /// shared session state (cookies / .netrc / HSTS).
+    pub(crate) ctx: EngineContext,
     /// Composite filter for URL inclusion/exclusion rules.
     url_filter: CompositeFilter,
     /// Registry tracking downloaded files and URL redirections.
@@ -176,17 +173,7 @@ pub struct Retriever {
     #[cfg(feature = "warc")]
     warc: Option<Arc<std::sync::Mutex<WarcWriterImpl>>>,
     #[cfg(feature = "warc")]
-    warc_registry: WarcRegistry,
-    #[cfg(feature = "warc")]
     last_request_id: Option<String>,
-    /// Connection pool for reusing TCP and TLS connections.
-    connection_pool: TlsConnectionPool,
-    /// Unified connector: config + DNS cache + resolve/connect pipeline
-    /// shared by the HTTP/1.1, HTTP/2 and FTP/FTPS paths.
-    pub(crate) connector: ut_net::Connector,
-    /// HTTP/2 connection pool handle (process-global by default).
-    #[cfg(feature = "http2")]
-    pub(crate) h2_pool: std::sync::Arc<crate::h2_integration::H2ConnectionPool>,
     /// 见 `retriever/body.rs::InFlightResponse`。
     inflight: Option<InFlightResponse>,
     transfer_resume_for_bar: Option<u64>,
@@ -225,6 +212,185 @@ struct RedirectChain {
     method_suspended: bool,
 }
 
+/// Engine-scoped, injectable shared resources.
+///
+/// Groups everything that outlives a single request and may be shared across
+/// workers: the unified connector (config + DNS cache), the TLS connection
+/// pool, the HTTP/2 connection pool, the WARC writer registry and the shared
+/// session state (cookies / .netrc / HSTS).
+///
+/// Constructing this explicitly — rather than seeding each field from process
+/// globals inline inside `Retriever` — makes the engine's shared state
+/// visible and gives embedders a single injection point via
+/// [`Retriever::with_engine_context`].
+pub struct EngineContext {
+    /// Unified connector: config + DNS cache + resolve/connect pipeline.
+    pub(crate) connector: ut_net::Connector,
+    /// TLS/TCP keep-alive pool shared by `-j N` workers.
+    pub(crate) connection_pool: TlsConnectionPool,
+    /// HTTP/2 connection pool (process-global by default).
+    #[cfg(feature = "http2")]
+    pub(crate) h2_pool: std::sync::Arc<crate::h2_integration::H2ConnectionPool>,
+    /// WARC writer registry (process-global by default).
+    #[cfg(feature = "warc")]
+    pub(crate) warc_registry: WarcRegistry,
+    /// Shared session state (cookie jar / .netrc / HSTS).
+    pub(crate) session: SessionContext,
+}
+
+impl EngineContext {
+    /// Build a context with a fresh TLS connection pool, sharing the
+    /// process-global DNS cache / HTTP/2 pool / WARC registry.
+    pub fn new(config: Arc<Config>) -> Self {
+        Self::with_connection_pool(config, TlsConnectionPool::new(5))
+    }
+
+    /// Build a context reusing an existing TLS connection pool (so `-j N`
+    /// workers actually share keep-alive connections).
+    pub fn with_connection_pool(config: Arc<Config>, connection_pool: TlsConnectionPool) -> Self {
+        let session = SessionContext {
+            cookie_jar: std::sync::Arc::new(std::sync::Mutex::new(load_cookie_jar(&config))),
+            netrc: std::sync::Arc::new(std::sync::Mutex::new(load_netrc(&config))),
+            #[cfg(feature = "hsts")]
+            hsts: std::sync::Arc::new(std::sync::Mutex::new(load_hsts(&config))),
+        };
+        Self {
+            connector: ut_net::Connector::from_config(config),
+            connection_pool,
+            #[cfg(feature = "http2")]
+            h2_pool: crate::h2_integration::h2_pool_handle(),
+            #[cfg(feature = "warc")]
+            warc_registry: process_warc_registry().clone(),
+            session,
+        }
+    }
+}
+
+/// Load the cookie jar from `--load-cookies` (fail-closed when the file is
+/// world-writable, matching the rest of the engine's file handling).
+fn load_cookie_jar(config: &Config) -> CookieJar {
+    let mut jar = CookieJar::new();
+    if let Some(ref cookie_file) = config.cookie.input_file {
+        if cookie_file.exists() {
+            match File::open(cookie_file) {
+                Ok(file) => {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let mode = file.metadata().map(|m| m.permissions().mode()).unwrap_or(0);
+                        if mode & 0o002 != 0 {
+                            warn!(
+                                "cookie file {} is world-writable; refusing to load (security)",
+                                cookie_file.display()
+                            );
+                            {
+                                use std::io::Write as _;
+                                let _ = writeln!(
+                                    std::io::stderr(),
+                                    "utwget: WARNING: cookie file {} is world-writable; refusing to load (security)",
+                                    cookie_file.display()
+                                );
+                            }
+                            return jar;
+                        }
+                    }
+                    if let Err(e) = jar.load_from_reader(file) {
+                        warn!("failed to load cookies: {}", e);
+                    }
+                }
+                Err(e) => warn!(
+                    "failed to open cookie file {}: {}",
+                    cookie_file.display(),
+                    e
+                ),
+            }
+        }
+    }
+    jar
+}
+
+/// Load `.netrc` when enabled (default enabled; `--no-netrc` disables).
+fn load_netrc(config: &Config) -> NetrcDb {
+    let mut netrc = NetrcDb::new();
+    if config.use_netrc {
+        if let Some(home) = std::env::var_os("HOME") {
+            let netrc_path = PathBuf::from(home).join(".netrc");
+            if netrc_path.exists() {
+                if let Err(e) = netrc.load_from_file(&netrc_path) {
+                    log::warn!("failed to load {}: {}", netrc_path.display(), e);
+                }
+            }
+        }
+    }
+    netrc
+}
+
+/// Load the HSTS store (`--hsts-file` / `~/.wget-hsts`) when enabled.
+#[cfg(feature = "hsts")]
+fn load_hsts(config: &Config) -> HstsStore {
+    let mut store = HstsStore::new();
+    if config.hsts.enabled {
+        let hsts_path = config
+            .hsts
+            .file
+            .clone()
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".wget-hsts")));
+        if let Some(ref path) = hsts_path {
+            if let Err(e) = store.load_from_file(path) {
+                warn!("failed to load HSTS from {}: {}", path.display(), e);
+            }
+        }
+    }
+    store
+}
+
+/// Build the composite URL filter from the recursive include/exclude rules
+/// (`-D/-H`, `-A/-R`, `--accept-regex/--reject-regex`, `-I/-X`).
+fn build_url_filter(config: &Config) -> CompositeFilter {
+    let mut url_filter = CompositeFilter::new();
+    if !config.recursive.domains.is_empty() || !config.recursive.exclude_domains.is_empty() {
+        url_filter.add(ut_core::regex_filter::DomainFilter::new(
+            config.recursive.domains.clone(),
+            config.recursive.exclude_domains.clone(),
+        ));
+    }
+    // Accept/reject pattern filters (-A / -R / --accept-regex / --reject-regex)
+    if !config.recursive.accept_patterns.is_empty() {
+        url_filter.add_leaf_rule(ut_core::regex_filter::PatternAcceptFilter::new(
+            config.recursive.accept_patterns.clone(),
+            config.ignore_case,
+        ));
+    }
+    if !config.recursive.reject_patterns.is_empty() {
+        url_filter.add_leaf_rule(ut_core::regex_filter::PatternRejectFilter::new(
+            config.recursive.reject_patterns.clone(),
+            config.ignore_case,
+        ));
+    }
+    if let Some(ref re) = config.recursive.accept_regex {
+        if let Ok(filter) = ut_core::regex_filter::RegexAcceptFilter::new(re) {
+            url_filter.add(filter);
+        }
+    }
+    if let Some(ref re) = config.recursive.reject_regex {
+        if let Ok(filter) = ut_core::regex_filter::RegexRejectFilter::new(re) {
+            url_filter.add(filter);
+        }
+    }
+    // Include/exclude directory filters (-I / -X)
+    if !config.recursive.include_directories.is_empty() {
+        url_filter.add(ut_core::regex_filter::IncludeDirectoryFilter::new(
+            config.recursive.include_directories.clone(),
+        ));
+    }
+    if !config.recursive.exclude_directories.is_empty() {
+        url_filter.add(ut_core::regex_filter::ExcludeDirectoryFilter::new(
+            config.recursive.exclude_directories.clone(),
+        ));
+    }
+    url_filter
+}
+
 impl Retriever {
     /// Create a new Retriever with the given configuration.
     ///
@@ -237,7 +403,11 @@ impl Retriever {
     ///
     /// A new `Retriever` instance.
     pub fn new(config: Arc<Config>, progress: Box<dyn ProgressDisplay>) -> Self {
-        Self::with_connection_pool(config, progress, TlsConnectionPool::new(5))
+        Self::with_engine_context(
+            config.clone(),
+            progress,
+            EngineContext::with_connection_pool(config, TlsConnectionPool::new(5)),
+        )
     }
 
     /// Create a Retriever that shares a TLS connection pool with other Retriever
@@ -247,139 +417,34 @@ impl Retriever {
     /// `TlsConnectionPool`，传入此构造器后所有 Retriever 共享同一池，从而
     /// 真正复用 keep-alive 连接。`TlsConnectionPool` 内部用 `Arc<Mutex<>>`
     /// 实现 Clone，clone 仅增加引用计数。
-    /// Load cookies from `--load-cookies` file (if configured).
-    ///
-    fn load_cookie_jar(config: &Config) -> CookieJar {
-        let mut jar = CookieJar::new();
-        if let Some(ref cookie_file) = config.cookie.input_file {
-            if cookie_file.exists() {
-                match File::open(cookie_file) {
-                    Ok(file) => {
-                        #[cfg(unix)]
-                        {
-                            use std::os::unix::fs::PermissionsExt;
-                            let mode = file.metadata().map(|m| m.permissions().mode()).unwrap_or(0);
-                            if mode & 0o002 != 0 {
-                                warn!(
-                                    "cookie file {} is world-writable; refusing to load (security)",
-                                    cookie_file.display()
-                                );
-                                {
-                                    use std::io::Write as _;
-                                    let _ = writeln!(
-                                        std::io::stderr(),
-                                        "utwget: WARNING: cookie file {} is world-writable; refusing to load (security)",
-                                        cookie_file.display()
-                                    );
-                                }
-                                return jar;
-                            }
-                        }
-                        if let Err(e) = jar.load_from_reader(file) {
-                            warn!("failed to load cookies: {}", e);
-                        }
-                    }
-                    Err(e) => warn!(
-                        "failed to open cookie file {}: {}",
-                        cookie_file.display(),
-                        e
-                    ),
-                }
-            }
-        }
-        jar
-    }
-
     pub fn with_connection_pool(
         config: Arc<Config>,
         progress: Box<dyn ProgressDisplay>,
         pool: TlsConnectionPool,
     ) -> Self {
-        let cookie_jar = Self::load_cookie_jar(&config);
+        Self::with_engine_context(
+            config.clone(),
+            progress,
+            EngineContext::with_connection_pool(config, pool),
+        )
+    }
 
-        // Load .netrc if enabled (default: enabled, --no-netrc disables)
-        let mut netrc = NetrcDb::new();
-        if config.use_netrc {
-            if let Some(home) = std::env::var_os("HOME") {
-                let netrc_path = PathBuf::from(home).join(".netrc");
-                if netrc_path.exists() {
-                    if let Err(e) = netrc.load_from_file(&netrc_path) {
-                        log::warn!("failed to load {}: {}", netrc_path.display(), e);
-                    }
-                }
-            }
-        }
+    /// Create a Retriever with an explicit [`EngineContext`].
+    ///
+    /// This is the injection point for embedding: pass a context that owns
+    /// isolated DNS cache / connection pools / WARC registry to stop runs
+    /// from sharing process-global state.
+    pub fn with_engine_context(
+        config: Arc<Config>,
+        progress: Box<dyn ProgressDisplay>,
+        ctx: EngineContext,
+    ) -> Self {
+        let url_filter = build_url_filter(&config);
 
-        #[cfg(feature = "hsts")]
-        let hsts_store = {
-            let mut store = HstsStore::new();
-            if config.hsts.enabled {
-                let hsts_path = config.hsts.file.clone().or_else(|| {
-                    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".wget-hsts"))
-                });
-                if let Some(ref path) = hsts_path {
-                    if let Err(e) = store.load_from_file(path) {
-                        warn!("failed to load HSTS from {}: {}", path.display(), e);
-                    }
-                }
-            }
-            store
-        };
-
-        let mut url_filter = CompositeFilter::new();
-        if !config.recursive.domains.is_empty() || !config.recursive.exclude_domains.is_empty() {
-            url_filter.add(ut_core::regex_filter::DomainFilter::new(
-                config.recursive.domains.clone(),
-                config.recursive.exclude_domains.clone(),
-            ));
-        }
-        // Accept/reject pattern filters (-A / -R / --accept-regex / --reject-regex)
-        if !config.recursive.accept_patterns.is_empty() {
-            url_filter.add_leaf_rule(ut_core::regex_filter::PatternAcceptFilter::new(
-                config.recursive.accept_patterns.clone(),
-                config.ignore_case,
-            ));
-        }
-        if !config.recursive.reject_patterns.is_empty() {
-            url_filter.add_leaf_rule(ut_core::regex_filter::PatternRejectFilter::new(
-                config.recursive.reject_patterns.clone(),
-                config.ignore_case,
-            ));
-        }
-        if let Some(ref re) = config.recursive.accept_regex {
-            if let Ok(filter) = ut_core::regex_filter::RegexAcceptFilter::new(re) {
-                url_filter.add(filter);
-            }
-        }
-        if let Some(ref re) = config.recursive.reject_regex {
-            if let Ok(filter) = ut_core::regex_filter::RegexRejectFilter::new(re) {
-                url_filter.add(filter);
-            }
-        }
-        // Include/exclude directory filters (-I / -X)
-        if !config.recursive.include_directories.is_empty() {
-            url_filter.add(ut_core::regex_filter::IncludeDirectoryFilter::new(
-                config.recursive.include_directories.clone(),
-            ));
-        }
-        if !config.recursive.exclude_directories.is_empty() {
-            url_filter.add(ut_core::regex_filter::ExcludeDirectoryFilter::new(
-                config.recursive.exclude_directories.clone(),
-            ));
-        }
-
-        let session = SessionContext {
-            cookie_jar: std::sync::Arc::new(std::sync::Mutex::new(cookie_jar)),
-            netrc: std::sync::Arc::new(std::sync::Mutex::new(netrc)),
-            #[cfg(feature = "hsts")]
-            hsts: std::sync::Arc::new(std::sync::Mutex::new(hsts_store)),
-        };
-
-        let connector = ut_net::Connector::from_config(config.clone());
         let mut retriever = Retriever {
             config,
             progress,
-            session,
+            ctx,
             url_filter,
             download_registry: std::sync::Arc::new(std::sync::Mutex::new(DownloadRegistry::new())),
             auth_dispatcher: AuthDispatcher::new(),
@@ -388,13 +453,7 @@ impl Retriever {
             #[cfg(feature = "warc")]
             warc: None,
             #[cfg(feature = "warc")]
-            warc_registry: process_warc_registry().clone(),
-            #[cfg(feature = "warc")]
             last_request_id: None,
-            connection_pool: pool,
-            connector,
-            #[cfg(feature = "http2")]
-            h2_pool: crate::h2_integration::h2_pool_handle(),
             inflight: None,
             transfer_resume_for_bar: None,
             retry_resume_from: None,
@@ -417,7 +476,7 @@ impl Retriever {
                     .map(PathBuf::from)
                     .unwrap_or_else(|| PathBuf::from("wget-warc"));
                 match shared_warc_writer(
-                    &retriever.warc_registry,
+                    &retriever.ctx.warc_registry,
                     &warc_path,
                     retriever.config.warc.compression,
                     retriever.config.warc.digests,
@@ -571,6 +630,7 @@ impl Retriever {
         {
             if self.config.hsts.enabled {
                 let upgraded = self
+                    .ctx
                     .session
                     .hsts
                     .lock()
@@ -814,7 +874,7 @@ impl Retriever {
     /// `Arc<Mutex<>>` so parallel/batch workers can adopt the same session
     /// state via [`SessionContext`] .
     pub fn cookie_jar(&self) -> std::sync::Arc<std::sync::Mutex<CookieJar>> {
-        self.session.cookie_jar.clone()
+        self.ctx.session.cookie_jar.clone()
     }
 
     /// Get a reference to the URL filter.
@@ -877,7 +937,7 @@ impl Retriever {
     /// `TlsConnectionPool` uses `Arc<Mutex<...>>` internally, so cloning is
     /// cheap (reference count increment) and all clones share the same pool.
     pub fn connection_pool_clone(&self) -> TlsConnectionPool {
-        self.connection_pool.clone()
+        self.ctx.connection_pool.clone()
     }
 
     /// Persist session state to disk.
@@ -895,6 +955,7 @@ impl Retriever {
             // containing session auth tokens (arch M2 — same fix as the
             // HSTS writer, hsts.rs).
             let jar = self
+                .ctx
                 .session
                 .cookie_jar
                 .lock()
@@ -955,7 +1016,12 @@ impl Retriever {
                     std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".wget-hsts"))
                 });
                 if let Some(ref path) = hsts_path {
-                    let store = self.session.hsts.lock().unwrap_or_else(|e| e.into_inner());
+                    let store = self
+                        .ctx
+                        .session
+                        .hsts
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
                     if let Err(e) = store.save_to_file(path) {
                         warn!("failed to save HSTS to {}: {}", path.display(), e);
                     }

@@ -166,7 +166,7 @@ impl Retriever {
 
         if reusable {
             // 归还后 inflight 丢弃（return_info 已被取走，不会二次归还）。
-            inflight.return_connection(&mut self.connection_pool);
+            inflight.return_connection(&mut self.ctx.connection_pool);
         }
     }
 }

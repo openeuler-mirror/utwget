@@ -166,6 +166,7 @@ impl Retriever {
         // Remove expired cookies before each request
         let cookie_str = {
             let mut jar = self
+                .ctx
                 .session
                 .cookie_jar
                 .lock()
@@ -236,8 +237,8 @@ impl Retriever {
                 debug!("attempting HTTP/2 for {}", url.display());
                 match crate::h2_integration::H2Retriever::connect(
                     url,
-                    &self.connector,
-                    self.h2_pool.clone(),
+                    &self.ctx.connector,
+                    self.ctx.h2_pool.clone(),
                 ) {
                     Ok(mut h2_retriever) => match h2_retriever.send_request_streaming(req) {
                         Ok((r, reader)) => {
@@ -416,27 +417,27 @@ impl Retriever {
 
             if url.scheme.is_secure() {
                 // Try to reuse a pooled TLS connection (Keep-Alive)
-                let mut tls_stream = if let Some(pooled) = self.connection_pool.get_tls(host, port)
-                {
-                    debug!("reusing pooled TLS connection to {}:{}", host, port);
-                    pooled
-                } else {
-                    let stream = self.create_tcp_stream(host, port)?;
-                    let tls_config = ut_net::tls::TlsConfig::from_core(&self.config.tls);
-                    let tls_connector = ut_net::tls::RustlsConnector::new();
-                    tls_connector
-                        .connect(
-                            Box::new(ut_net::transport::TcpTransport::new(stream)),
-                            host,
-                            port,
-                            &tls_config,
-                        )
-                        .map_err(|e| {
-                            RetrieveError::Protocol(WgetError::Tls(
-                                ut_core::error::TlsError::HandshakeFailed(e.to_string()),
-                            ))
-                        })?
-                };
+                let mut tls_stream =
+                    if let Some(pooled) = self.ctx.connection_pool.get_tls(host, port) {
+                        debug!("reusing pooled TLS connection to {}:{}", host, port);
+                        pooled
+                    } else {
+                        let stream = self.create_tcp_stream(host, port)?;
+                        let tls_config = ut_net::tls::TlsConfig::from_core(&self.config.tls);
+                        let tls_connector = ut_net::tls::RustlsConnector::new();
+                        tls_connector
+                            .connect(
+                                Box::new(ut_net::transport::TcpTransport::new(stream)),
+                                host,
+                                port,
+                                &tls_config,
+                            )
+                            .map_err(|e| {
+                                RetrieveError::Protocol(WgetError::Tls(
+                                    ut_core::error::TlsError::HandshakeFailed(e.to_string()),
+                                ))
+                            })?
+                    };
 
                 let serialized = request.serialize().map_err(RetrieveError::Io)?;
                 debug!(

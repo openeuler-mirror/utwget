@@ -465,7 +465,7 @@ impl Retriever {
                                 .or(self.config.timeout)
                                 .unwrap_or(std::time::Duration::from_secs(60)),
                         )
-                        .with_tcp_connector(build_ftps_connector(self.connector.clone()));
+                        .with_tcp_connector(build_ftps_connector(self.ctx.connector.clone()));
                     // Implicit FTPS connects with TLS from the start; explicit
                     // FTPS connects plain then upgrades with AUTH TLS.
                     let connected = if self.config.ftp.ftps_implicit {
@@ -513,7 +513,7 @@ impl Retriever {
                         let mut c = ut_ftp::FtpClient::new()
                             .with_passive(self.config.ftp.passive)
                             .with_timeout(ftp_timeout)
-                            .with_connector(build_ftps_connector(self.connector.clone()));
+                            .with_connector(build_ftps_connector(self.ctx.connector.clone()));
                         c.connect(&pinned_host, url.port).map_err(|e| {
                             RetrieveError::Protocol(WgetError::FtpIo(format!(
                                 "FTP connect error: {}",
@@ -655,7 +655,7 @@ impl Retriever {
                             .or(self.config.timeout)
                             .unwrap_or(std::time::Duration::from_secs(30)),
                     )
-                    .with_tcp_connector(build_ftps_connector(self.connector.clone()));
+                    .with_tcp_connector(build_ftps_connector(self.ctx.connector.clone()));
                 enforce_connect_ssrf(&self.config, &url.host, port)?;
                 if self.config.ftp.ftps_implicit {
                     ftps.connect_implicit(&url.host, port).map_err(|e| {
@@ -688,7 +688,7 @@ impl Retriever {
                 let mut ftp = ut_ftp::FtpClient::new()
                     .with_passive(self.config.ftp.passive)
                     .with_timeout(glob_ftp_timeout)
-                    .with_connector(build_ftps_connector(self.connector.clone()));
+                    .with_connector(build_ftps_connector(self.ctx.connector.clone()));
                 let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
                 ftp.connect(&pinned_host, url.port).map_err(|e| {
                     RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e)))

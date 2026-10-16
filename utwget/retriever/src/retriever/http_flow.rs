@@ -383,7 +383,7 @@ impl Retriever {
                 // Drain any leftover bytes (should be empty for HEAD).
                 body_bytes_read = 0;
                 // Connection is reusable (no body to drain).
-                inflight.return_connection(&mut self.connection_pool);
+                inflight.return_connection(&mut self.ctx.connection_pool);
             } else {
                 // Determine if the response body is compressed (Content-Encoding).
                 // If so, wrap the writer in a flate2 decompressor so that compressed
@@ -497,7 +497,7 @@ impl Retriever {
                                 true
                             };
                             if clean {
-                                inflight.return_connection(&mut self.connection_pool);
+                                inflight.return_connection(&mut self.ctx.connection_pool);
                             }
                         }
                     }
@@ -1028,7 +1028,8 @@ impl Retriever {
         {
             if self.config.hsts.enabled && url.scheme == Scheme::Https {
                 if let Some(sts) = response.headers.get("strict-transport-security") {
-                    self.session
+                    self.ctx
+                        .session
                         .hsts
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -1050,7 +1051,8 @@ impl Retriever {
         }
         for cookie_header in headers.set_cookies() {
             // RFC 6265bis §5.5：非安全连接收到的 cookie 不得覆写 Secure cookie
-            self.session
+            self.ctx
+                .session
                 .cookie_jar
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -1083,7 +1085,8 @@ impl Retriever {
         if let (Some(ref u), Some(ref p)) = (&self.config.http.user, &self.config.http.password) {
             return Some(ut_core::types::Credentials::new(u.clone(), p.as_str()));
         }
-        self.session
+        self.ctx
+            .session
             .netrc
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1243,7 +1246,7 @@ impl Retriever {
                                 true
                             };
                             if clean {
-                                inflight.return_connection(&mut self.connection_pool);
+                                inflight.return_connection(&mut self.ctx.connection_pool);
                             }
                         }
                     }
