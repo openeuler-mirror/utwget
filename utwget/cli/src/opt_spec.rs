@@ -11,6 +11,7 @@
 //! (`args::boolean_option_names`), and a regression test asserts every clap
 //! boolean has an entry here, so the two can never drift.
 
+use crate::args::Args;
 use ut_core::Config;
 
 /// A `--no-FOO` negation target.
@@ -464,5 +465,150 @@ pub fn apply_onoff(config: &mut Config, name: &str, flag: bool) -> bool {
             true
         }
         None => false,
+    }
+}
+
+/// A default-on option's positive/negative mapping: reads the parsed [`Args`]
+/// and applies the corresponding configuration change when the flag is set.
+pub struct DefaultOnSpec {
+    /// Apply one option's positive/default-on intent to the configuration.
+    pub apply: fn(&Args, &mut Config),
+}
+
+/// Declarative default-on mappings.
+///
+/// Several boolean options exist in both a positive and a `--no-FOO` form
+/// while the underlying configuration field is expressed in the *negative*
+/// (e.g. `--clobber`/`--no-clobber` ↔ `config.noclobber`). Their positive
+/// forms previously lived as loose `if args.x { .. }` statements in
+/// `config_mapping::apply_no_foo_negations`; they live here so the option's
+/// positive and negative semantics are declared together with the rest of the
+/// option metadata.
+pub const DEFAULT_ON: &[DefaultOnSpec] = &[
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.strict_comments {
+                eprintln!("utwget: WARNING: --strict-comments is not effective: the HTML rewriter (lol_html) only implements browser-lenient comment rules.");
+                c.recursive.strict_comments = true;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.netrc {
+                c.use_netrc = true;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.hsts {
+                c.hsts.enabled = true;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.clobber == Some(true) {
+                c.noclobber = false;
+            }
+            if args.clobber == Some(false) {
+                c.noclobber = true;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.parent == Some(true) {
+                c.recursive.no_parent = false;
+            }
+            if args.parent == Some(false) {
+                c.recursive.no_parent = true;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.host_directories {
+                c.no_host_directories = false;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.directories {
+                c.no_directories = false;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.passive_ftp {
+                c.ftp.passive = true;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.cookies {
+                c.cookie.enabled = true;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.dns_cache {
+                c.no_dns_cache = false;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.if_modified_since {
+                c.if_modified_since = true;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.use_server_timestamps {
+                c.use_server_timestamps = true;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.iri {
+                c.iri.enabled = true;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.check_certificate {
+                c.tls.check_certificate = ut_core::CheckCertMode::On;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.remove_listing {
+                c.ftp.remove_listing = true;
+            }
+        },
+    },
+    DefaultOnSpec {
+        apply: |args, c| {
+            if args.proxy {
+                c.proxy.use_proxy = true;
+            }
+        },
+    },
+];
+
+/// Apply every default-on positive mapping in declaration order.
+pub fn apply_default_on(args: &Args, config: &mut Config) {
+    for spec in DEFAULT_ON {
+        (spec.apply)(args, config);
     }
 }
