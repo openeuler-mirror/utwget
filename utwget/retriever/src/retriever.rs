@@ -155,15 +155,9 @@ pub struct Retriever {
     download_registry: std::sync::Arc<std::sync::Mutex<DownloadRegistry>>,
     /// Dispatcher for handling HTTP authentication challenges (Basic, Digest, NTLM).
     auth_dispatcher: AuthDispatcher,
-    /// Total bytes downloaded across all requests in this session.
-    pub(crate) total_downloaded: u64,
-    /// Optional cross-worker bytes counter : parallel
-    /// recursive workers share one `Arc<AtomicU64>` so quota enforcement
-    /// sees the SESSION total instead of each worker's private count
-    /// (previously N workers could collectively download N×--quota).
-    /// Local `total_downloaded` still tracks per-retriever bytes for
-    /// reporting; `session_downloaded()` is the quota-facing total.
-    shared_downloaded: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    /// Session download accounting (per-retriever + optional cross-worker
+    /// shared counter) used for quota enforcement.
+    policy: DownloadPolicy,
     /// Optional WARC writer for archiving downloaded content.
     ///
     /// 因此 writer 放入进程级共享注册表（`shared_warc_writer`），同一
@@ -224,6 +218,55 @@ pub(crate) struct TransferState {
     /// State for the current redirect chain (hop counter, resolved output
     /// path, and the method-downgrade bookkeeping).
     chain: RedirectChain,
+}
+
+/// Session download accounting.
+///
+/// Owns the per-retriever byte counter and the optional cross-worker shared
+/// counter that quota enforcement reads. Quota *policy* (the configured limit
+/// and the exceeded check) stays on the engine; this type is only the
+/// accounting side, so it can be reasoned about and tested on its own.
+#[derive(Default)]
+pub(crate) struct DownloadPolicy {
+    total_downloaded: u64,
+    shared_downloaded: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+}
+
+impl DownloadPolicy {
+    fn total_downloaded(&self) -> u64 {
+        self.total_downloaded
+    }
+
+    fn set_shared_downloaded(&mut self, counter: std::sync::Arc<std::sync::atomic::AtomicU64>) {
+        // Carry over bytes downloaded before the sharing was set up so the
+        // session total stays monotonic.
+        let prior = self.total_downloaded;
+        counter.fetch_add(prior, std::sync::atomic::Ordering::Relaxed);
+        self.shared_downloaded = Some(counter);
+    }
+
+    fn session_downloaded(&self) -> u64 {
+        match &self.shared_downloaded {
+            Some(shared) => shared.load(std::sync::atomic::Ordering::Relaxed),
+            None => self.total_downloaded,
+        }
+    }
+
+    fn session_counter(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
+        self.shared_downloaded.clone().unwrap_or_else(|| {
+            // 无共享时用本地计数的近似句柄——单 worker 场景
+            // add 更新本地字段，此处包装一个每读即取的桩不可行；
+            // 退回共享 Arc（set_shared_downloaded 在递归/并发路径总会建立）。
+            std::sync::Arc::new(std::sync::atomic::AtomicU64::new(self.total_downloaded))
+        })
+    }
+
+    fn add(&mut self, bytes: u64) {
+        self.total_downloaded += bytes;
+        if let Some(shared) = &self.shared_downloaded {
+            shared.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }
 
 /// Engine-scoped, injectable shared resources.
@@ -472,8 +515,7 @@ impl Retriever {
             url_filter,
             download_registry: std::sync::Arc::new(std::sync::Mutex::new(DownloadRegistry::new())),
             auth_dispatcher: AuthDispatcher::new(),
-            total_downloaded: 0,
-            shared_downloaded: None,
+            policy: DownloadPolicy::default(),
             #[cfg(feature = "warc")]
             warc: None,
             #[cfg(feature = "warc")]
@@ -825,7 +867,7 @@ impl Retriever {
 
     /// Get the total number of bytes downloaded so far (this retriever only).
     pub fn total_downloaded(&self) -> u64 {
-        self.total_downloaded
+        self.policy.total_downloaded()
     }
 
     /// Share a bytes counter across workers (parallel recursion): after this
@@ -836,11 +878,7 @@ impl Retriever {
     /// monotonic. Local `total_downloaded` still tracks per-retriever bytes
     /// for reporting only.
     pub fn set_shared_downloaded(&mut self, counter: std::sync::Arc<std::sync::atomic::AtomicU64>) {
-        // Carry over bytes downloaded before the sharing was set up so the
-        // session total stays monotonic.
-        let prior = self.total_downloaded;
-        counter.fetch_add(prior, std::sync::atomic::Ordering::Relaxed);
-        self.shared_downloaded = Some(counter);
+        self.policy.set_shared_downloaded(counter);
     }
 
     /// Quota-facing total: the shared cross-worker counter when sharing is
@@ -848,30 +886,18 @@ impl Retriever {
     /// carry-over), otherwise the local count. Reading only the shared
     /// counter avoids double-counting, since `add_downloaded` feeds both.
     pub fn session_downloaded(&self) -> u64 {
-        match &self.shared_downloaded {
-            Some(shared) => shared.load(std::sync::atomic::Ordering::Relaxed),
-            None => self.total_downloaded,
-        }
+        self.policy.session_downloaded()
     }
 
     pub(crate) fn session_counter(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
-        self.shared_downloaded.clone().unwrap_or_else(|| {
-            // 无共享时用本地计数的近似句柄——单 worker 场景
-            // add_downloaded 更新本地字段，此处包装一个每读即取
-            // 的桩不可行；退回共享 Arc（set_shared_downloaded 在
-            // 递归/并发路径总会建立）。
-            std::sync::Arc::new(std::sync::atomic::AtomicU64::new(self.total_downloaded))
-        })
+        self.policy.session_counter()
     }
 
     /// Record `bytes` downloaded: into the local counter (reporting) and,
     /// when sharing is enabled, into the shared session counter (quota).
     #[doc(hidden)]
     pub fn add_downloaded(&mut self, bytes: u64) {
-        self.total_downloaded += bytes;
-        if let Some(shared) = &self.shared_downloaded {
-            shared.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
-        }
+        self.policy.add(bytes);
     }
 
     ///
