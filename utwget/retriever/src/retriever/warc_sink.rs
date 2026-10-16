@@ -82,7 +82,6 @@ impl Retriever {
         output_path: &std::path::Path,
     ) {
         if let Some(warc) = &self.warc {
-            let mut warc = warc.lock().unwrap_or_else(|e| e.into_inner());
             let date = Utc::now();
             let header_bytes = serialize_headers(&response.headers);
             let ct = meta
@@ -95,36 +94,57 @@ impl Retriever {
             if output_path.exists() {
                 match std::fs::File::open(output_path) {
                     Ok(mut body_file) => {
-                        if let Err(e) = warc.write_response_streaming(
-                            url,
+                        // The digest pass reads the body file and runs OUTSIDE
+                        // the shared-writer lock, so parallel workers are only
+                        // serialized on the actual append.
+                        match ut_warc::WarcWriterImpl::compute_response_digests(
+                            self.config.warc.digests,
                             http_version,
                             response.status_code,
                             &header_bytes,
                             &mut body_file,
-                            ct,
-                            date,
-                            server_ip.as_deref(),
-                            concurrent_to,
                         ) {
-                            warn!("WARC write failed: {}", e);
+                            Ok((payload_digest, block_digest, body_len)) => {
+                                let mut warc = warc.lock().unwrap_or_else(|e| e.into_inner());
+                                if let Err(e) = warc.write_response_streaming_prepared(
+                                    url,
+                                    http_version,
+                                    response.status_code,
+                                    &header_bytes,
+                                    &mut body_file,
+                                    ct,
+                                    date,
+                                    server_ip.as_deref(),
+                                    concurrent_to,
+                                    payload_digest,
+                                    block_digest,
+                                    body_len,
+                                ) {
+                                    warn!("WARC write failed: {}", e);
+                                }
+                            }
+                            Err(e) => warn!("WARC digest computation failed: {}", e),
                         }
                     }
                     Err(e) => {
                         warn!("WARC: failed to open body {}: {}", output_path.display(), e);
                     }
                 }
-            } else if let Err(e) = warc.write_response_linked(
-                url,
-                http_version,
-                response.status_code,
-                &header_bytes,
-                &[],
-                ct,
-                date,
-                server_ip.as_deref(),
-                concurrent_to,
-            ) {
-                warn!("WARC write failed: {}", e);
+            } else {
+                let mut warc = warc.lock().unwrap_or_else(|e| e.into_inner());
+                if let Err(e) = warc.write_response_linked(
+                    url,
+                    http_version,
+                    response.status_code,
+                    &header_bytes,
+                    &[],
+                    ct,
+                    date,
+                    server_ip.as_deref(),
+                    concurrent_to,
+                ) {
+                    warn!("WARC write failed: {}", e);
+                }
             }
         }
     }
