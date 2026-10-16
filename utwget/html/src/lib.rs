@@ -1,6 +1,7 @@
 pub mod converter;
 pub mod css_extractor;
 pub mod html_extractor;
+mod meta_refresh;
 pub mod types;
 pub mod url_position;
 

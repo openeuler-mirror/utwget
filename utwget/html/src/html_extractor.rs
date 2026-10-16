@@ -191,35 +191,8 @@ pub fn url_has_scheme(url: &str) -> bool {
 ///
 /// `Some(url)` if a valid URL was found, `None` otherwise.
 fn parse_meta_refresh_url(content: &str) -> Option<String> {
-    let content = content.trim();
-    let lower = content.to_ascii_lowercase();
-
-    let url_idx = lower.find("url=")?;
-
-    let url = if url_idx + 4 < lower.len()
-        && (lower.as_bytes()[url_idx + 4] == b'\'' || lower.as_bytes()[url_idx + 4] == b'"')
-    {
-        let quote = content.as_bytes()[url_idx + 4];
-        let end = content[url_idx + 5..].find(quote as char);
-        match end {
-            Some(e) => &content[url_idx + 5..url_idx + 5 + e],
-            None => &content[url_idx + 5..],
-        }
-    } else {
-        let rest = &content[url_idx + 4..];
-        let end = rest.find(|c: char| c == ';' || c.is_whitespace());
-        match end {
-            Some(e) => &rest[..e],
-            None => rest,
-        }
-    };
-
-    let url = url.trim();
-    if url.is_empty() {
-        None
-    } else {
-        Some(url.to_string())
-    }
+    let m = crate::meta_refresh::parse(content)?;
+    Some(m.url(content).to_string())
 }
 
 /// HTML content extractor for URL extraction.

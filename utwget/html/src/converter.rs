@@ -266,43 +266,21 @@ fn convert_meta_refresh_content(
     convert_file_only: bool,
     current_dir: &std::path::Path,
 ) -> Option<String> {
-    let lower = content.to_ascii_lowercase();
-    let idx = lower.find("url=")?;
-    let value_start = idx + 4;
-    let after = &content[value_start..];
-
-    // Preserve the whitespace between `url=` and the value verbatim.
-    let leading_len = after.len() - after.trim_start().len();
-    let leading = &after[..leading_len];
-    let value = &after[leading_len..];
-
-    let (open, url, tail): (&str, &str, &str) = if value.starts_with('"') || value.starts_with('\'')
-    {
-        let q = value.as_bytes()[0] as char;
-        match value[1..].find(q) {
-            Some(rel_end) => {
-                // `end` indexes the closing quote; keep both quotes and
-                // everything after.
-                let end = 1 + rel_end;
-                (&value[..1], &value[1..end], &value[end..])
-            }
-            None => ("", value.trim_start_matches(q), ""),
-        }
-    } else {
-        let end = value
-            .find(|c: char| c == ';' || c.is_whitespace())
-            .unwrap_or(value.len());
-        ("", &value[..end], &value[end..])
-    };
-
-    let converted = convert_url_value(url, base, url_to_local, convert_file_only, current_dir)?;
+    let m = crate::meta_refresh::parse(content)?;
+    let converted = convert_url_value(
+        m.url(content),
+        base,
+        url_to_local,
+        convert_file_only,
+        current_dir,
+    )?;
+    // Splice by byte span so surrounding syntax (directive, quotes,
+    // whitespace) is preserved exactly.
     Some(format!(
-        "{}{}{}{}{}",
-        &content[..value_start],
-        leading,
-        open,
+        "{}{}{}",
+        &content[..m.start],
         converted,
-        tail
+        &content[m.end..]
     ))
 }
 
