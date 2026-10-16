@@ -114,6 +114,49 @@ impl FtpSession {
             FtpSession::Tls { client, .. } => client.cwd(path).map(|_| ()),
         }
     }
+
+    /// Query a remote file size.
+    pub(crate) fn size(&mut self, filename: &str) -> Result<Option<u64>, ut_ftp::FtpError> {
+        match self {
+            FtpSession::Plain { client, .. } => client.size(filename),
+            FtpSession::Tls { client, .. } => client.size(filename),
+        }
+    }
+
+    /// Query a remote file's modification time.
+    pub(crate) fn mdtm(
+        &mut self,
+        filename: &str,
+    ) -> Result<Option<chrono::DateTime<chrono::Utc>>, ut_ftp::FtpError> {
+        match self {
+            FtpSession::Plain { client, .. } => client.mdtm(filename),
+            FtpSession::Tls { client, .. } => client.mdtm(filename),
+        }
+    }
+
+    /// Retrieve a remote file into `output`, resuming from `resume_pos`.
+    pub(crate) fn retr<W: std::io::Write>(
+        &mut self,
+        filename: &str,
+        output: &mut W,
+        resume_pos: Option<u64>,
+    ) -> Result<u64, ut_ftp::FtpError> {
+        match self {
+            FtpSession::Plain { client, .. } => client.retr(filename, output, resume_pos),
+            FtpSession::Tls { client, .. } => client.retr(filename, output, resume_pos),
+        }
+    }
+
+    /// Raw LIST of a directory: the raw listing text plus parsed entries.
+    pub(crate) fn list_raw(
+        &mut self,
+        directory: Option<&str>,
+    ) -> Result<(String, Vec<ut_ftp::FtpEntry>), ut_ftp::FtpError> {
+        match self {
+            FtpSession::Plain { client, .. } => client.list_raw(directory),
+            FtpSession::Tls { client, .. } => client.list_raw(directory),
+        }
+    }
 }
 
 impl Retriever {
@@ -377,7 +420,10 @@ impl Retriever {
             url.port
         };
 
-        if use_ftps {
+        // Build the control connection (FTPS vs plain differ), then drive
+        // login, transfer mode, navigation and retrieval through the shared
+        // FtpSession API (see `retrieve_ftp_glob` for the glob path).
+        let mut session: FtpSession = if use_ftps {
             // Use FTPS client. Propagate --secure-protocol and --no-check-certificate
             // from the TLS config so FTPS honors them like the HTTPS path.
             let verify = self.config.tls.check_certificate != ut_core::types::CheckCertMode::Off;
@@ -392,303 +438,109 @@ impl Retriever {
             enforce_connect_ssrf(&self.config, &url.host, port)?;
 
             let pinned_host = ssrf_pinned_host(&self.config, &url.host, port)?;
-            let mut ftps_client =
-                match self.take_ftp_session(true, &pinned_host, port, &user, &password) {
-                    Some(FtpSession::Tls { client, .. }) => {
-                        debug!("reusing cached FTPS control connection to {}", url.host);
-                        client
-                    }
-                    _ => {
-                        let ftps_cfg = ut_ftp::FtpsConfig {
-                            verify_certificate: verify,
-                            ca_cert: self.config.tls.ca_cert.clone(),
-                            client_cert: self.config.tls.cert_file.clone(),
-                            client_key: self.config.tls.private_key.clone(),
-                            require_data_tls: !self.config.ftp.ftps_clear_data,
-                            secure_protocol: self.config.tls.secure_protocol,
-                            clear_data_connection: self.config.ftp.ftps_clear_data,
-                            resume_ssl: self.config.ftp.ftps_resume_ssl,
-                            active_mode: !self.config.ftp.passive,
-                            crl_file: self.config.tls.crl_file.clone(),
-                            pinned_pubkey: self.config.tls.pinned_pubkey.clone(),
-                            ciphers: self.config.tls.ciphers.clone(),
-                        };
-                        let mut c = ut_ftp::FtpsClient::with_config(ftps_cfg)
-                            .with_timeout(
-                                self.config
-                                    .read_timeout
-                                    .or(self.config.timeout)
-                                    .unwrap_or(std::time::Duration::from_secs(60)),
-                            )
-                            .with_tcp_connector(build_ftps_connector(
-                                &self.config,
-                                self.dns.clone(),
-                            ));
-                        if self.config.ftp.ftps_implicit {
-                            // Implicit FTPS: connect with TLS from the start
-                            if let Err(e) = c.connect_implicit(&url.host, port) {
-                                let err = RetrieveError::Protocol(WgetError::FtpIo(format!(
-                                    "FTPS connect error: {}",
-                                    e
-                                )));
-                                return self.ftps_fallback_to_plain(
-                                    err,
-                                    url,
-                                    opts,
-                                    state,
-                                    output_path,
-                                );
-                            }
-                        } else {
-                            // Explicit FTPS: connect plain, then upgrade with AUTH TLS
-                            if let Err(e) = c.connect_explicit(&url.host, port) {
-                                let err = RetrieveError::Protocol(WgetError::FtpIo(format!(
-                                    "FTPS connect error: {}",
-                                    e
-                                )));
-                                return self.ftps_fallback_to_plain(
-                                    err,
-                                    url,
-                                    opts,
-                                    state,
-                                    output_path,
-                                );
-                            }
-                        }
-                        if c.login(&user, &password).is_err() {
-                            let err = RetrieveError::Protocol(WgetError::FtpLoginRefused);
-                            return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
-                        }
-                        c
-                    }
-                };
-            ftps_client.type_binary().map_err(|e| {
-                RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e)))
-            })?;
-
-            // the encoded form for HTTP, so `my%20file.txt` must become
-            // `my file.txt` or servers return 550. Decoded control characters
-            // are still rejected by the FTP client's command-injection guard.
-            let path_segments: Vec<String> = url
-                .path
-                .trim_start_matches('/')
-                .split('/')
-                .filter(|s| !s.is_empty())
-                .map(ut_core::url::decode_iri)
-                .collect();
-            if path_segments.len() > 1 {
-                let dir = format!("/{}", path_segments[..path_segments.len() - 1].join("/"));
-                if let Err(e) = ftps_client.cwd(&dir) {
-                    return Err(RetrieveError::Ftp(e));
+            let client = match self.take_ftp_session(true, &pinned_host, port, &user, &password) {
+                Some(FtpSession::Tls { client, .. }) => {
+                    debug!("reusing cached FTPS control connection to {}", url.host);
+                    client
                 }
-            }
-
-            let filename = path_segments
-                .last()
-                .map(|s| s.as_str())
-                .unwrap_or("index.html");
-
-            // Directory URL (trailing slash / empty file part): LIST it,
-            // ftp_retrieve_list) — not a bare RETR, which servers answer
-            // with 550. CWD into the FINAL segment too: the earlier loop
-            // only navigated to the parent.
-            if url.file.is_empty() || url.path.ends_with('/') {
-                if !self.config.recursive.enabled {
-                    if self.config.ftp.htmlify && !self.config.recursive.spider {
-                        let (_raw_listing, entries) = ftps_client.list_raw(None).map_err(|e| {
-                            RetrieveError::Protocol(WgetError::FtpIo(format!(
-                                "FTP LIST error: {}",
-                                e
-                            )))
-                        })?;
-                        let _ = ftps_client.quit();
-                        let local_dir = output_path
-                            .parent()
-                            .map(|p| p.to_path_buf())
-                            .unwrap_or_else(|| std::path::PathBuf::from("."));
-                        crate::utils::create_dir_all_nofollow(&local_dir)
-                            .map_err(RetrieveError::Io)?;
-                        write_ftp_index(output_path, url, &entries)?;
-                        info!("Wrote HTML-ized index to {}", output_path.display());
-                        return Ok(RetrieveOutcome::Success(BodyResult {
-                            bytes_read: 0,
-                            link_headers: Vec::new(),
-                            digest_headers: Vec::new(),
-                            elapsed: start.elapsed(),
-                            local_file: Some(output_path.to_path_buf()),
-                            content_type: Some("text/html".to_string()),
-                            body_mem: None,
-                        }));
+                _ => {
+                    let ftps_cfg = ut_ftp::FtpsConfig {
+                        verify_certificate: verify,
+                        ca_cert: self.config.tls.ca_cert.clone(),
+                        client_cert: self.config.tls.cert_file.clone(),
+                        client_key: self.config.tls.private_key.clone(),
+                        require_data_tls: !self.config.ftp.ftps_clear_data,
+                        secure_protocol: self.config.tls.secure_protocol,
+                        clear_data_connection: self.config.ftp.ftps_clear_data,
+                        resume_ssl: self.config.ftp.ftps_resume_ssl,
+                        active_mode: !self.config.ftp.passive,
+                        crl_file: self.config.tls.crl_file.clone(),
+                        pinned_pubkey: self.config.tls.pinned_pubkey.clone(),
+                        ciphers: self.config.tls.ciphers.clone(),
+                    };
+                    let mut c = ut_ftp::FtpsClient::with_config(ftps_cfg)
+                        .with_timeout(
+                            self.config
+                                .read_timeout
+                                .or(self.config.timeout)
+                                .unwrap_or(std::time::Duration::from_secs(60)),
+                        )
+                        .with_tcp_connector(build_ftps_connector(&self.config, self.dns.clone()));
+                    // Implicit FTPS connects with TLS from the start; explicit
+                    // FTPS connects plain then upgrades with AUTH TLS.
+                    let connected = if self.config.ftp.ftps_implicit {
+                        c.connect_implicit(&url.host, port)
+                    } else {
+                        c.connect_explicit(&url.host, port)
+                    };
+                    if let Err(e) = connected {
+                        let err = RetrieveError::Protocol(WgetError::FtpIo(format!(
+                            "FTPS connect error: {}",
+                            e
+                        )));
+                        return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
                     }
-                    let _ = ftps_client.quit();
-                    info!("Skipping directory {} (not recursive)", url.display());
-                    return Ok(RetrieveOutcome::Success(BodyResult {
-                        bytes_read: 0,
-                        link_headers: Vec::new(),
-                        digest_headers: Vec::new(),
-                        elapsed: start.elapsed(),
-                        local_file: None,
-                        content_type: None,
-                        body_mem: None,
-                    }));
-                }
-                if let Some(last) = path_segments.last() {
-                    ftps_client.cwd(last).map_err(RetrieveError::Ftp)?;
-                }
-                let (raw_listing, entries) = ftps_client.list_raw(None).map_err(|e| {
-                    RetrieveError::Protocol(WgetError::FtpIo(format!("FTP LIST error: {}", e)))
-                })?;
-                let _ = ftps_client.quit();
-                let local_dir = output_path
-                    .parent()
-                    .map(|p| p.to_path_buf())
-                    .unwrap_or_else(|| std::path::PathBuf::from("."));
-                crate::utils::create_dir_all_nofollow(&local_dir).map_err(RetrieveError::Io)?;
-                self.ftp_dir_depth.set(self.ftp_dir_depth.get() + 1);
-                let result = self.download_ftp_listing(url, &entries, &raw_listing, &local_dir);
-                self.ftp_dir_depth.set(self.ftp_dir_depth.get() - 1);
-                let total = result?;
-                return Ok(RetrieveOutcome::Success(BodyResult {
-                    bytes_read: total,
-                    link_headers: Vec::new(),
-                    digest_headers: Vec::new(),
-                    elapsed: start.elapsed(),
-                    local_file: None,
-                    content_type: None,
-                    body_mem: None,
-                }));
-            }
-
-            let file_size = ftps_client.size(filename).ok().flatten();
-
-            self.apply_ftp_dir_structure(output_path)?;
-
-            let file = crate::utils::open_output_file(
-                output_path,
-                state.resume_position == 0,
-                state.resume_position > 0,
-            )
-            .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
-
-            self.progress.reset();
-            self.progress.begin_with_output_path(
-                &url.display(),
-                &output_path.to_string_lossy(),
-                file_size,
-                Some(state.resume_position),
-            );
-
-            if self.config.timestamping
-                && self.config.if_modified_since
-                && state.resume_position == 0
-            {
-                if let Some(lm) = ftps_client.mdtm(filename).ok().flatten() {
-                    if local_mtime_not_older(output_path, lm) {
-                        info!(
-                            "remote file {} is not newer than local copy; not retrieving",
-                            url.display()
-                        );
-                        ftps_client.quit().ok();
-                        self.progress.finish(FinishStatus::NotModified(None));
-                        return Ok(RetrieveOutcome::NotModified);
+                    if c.login(&user, &password).is_err() {
+                        let err = RetrieveError::Protocol(WgetError::FtpLoginRefused);
+                        return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
                     }
+                    c
                 }
-            }
-
-            let rate_writer = apply_rate_limit(file, self.config.limit_rate);
-            let mut progress_writer = crate::protocol::FtpProgressWriter::new(
-                rate_writer,
-                &mut *self.progress,
-                state.resume_position,
-                start,
-            );
-            // "REST 0" is a wasted round trip and some servers reject it (M13).
-            let resume_arg = if state.resume_position > 0 {
-                Some(state.resume_position)
-            } else {
-                None
             };
-            let total_bytes = ftps_client
-                .retr(filename, &mut progress_writer, resume_arg)
-                .map_err(|e| {
-                    RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS transfer error: {}", e)))
-                })?;
-
-            // Apply server timestamp (MDTM) before closing the connection
-            if let Some(mdtm) = ftps_client.mdtm(filename).ok().flatten() {
-                apply_file_timestamp(output_path, mdtm);
-            }
-
-            // 此前 quit 的错误还会把成功传输变成失败。
-            self.store_ftp_session(FtpSession::Tls {
-                client: ftps_client,
+            FtpSession::Tls {
+                client,
                 host: pinned_host,
                 port,
                 user,
                 password,
-            });
-
-            let elapsed = start.elapsed();
-            self.progress.finish(FinishStatus::Success {
-                downloaded: total_bytes,
-                elapsed,
-            });
-
-            self.add_downloaded(total_bytes);
-            if let Some(err) = self.quota_exceeded_after_transfer() {
-                return Err(err);
             }
+        } else {
+            // Regular FTP
+            log::debug!("FTP passive mode: {}", self.config.ftp.passive);
+            let ftp_timeout = self
+                .config
+                .read_timeout
+                .or(self.config.timeout)
+                .unwrap_or(std::time::Duration::from_secs(30));
+            let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
+            let client =
+                match self.take_ftp_session(false, &pinned_host, url.port, &user, &password) {
+                    Some(FtpSession::Plain { client, .. }) => {
+                        debug!("reusing cached FTP control connection to {}", url.host);
+                        client
+                    }
+                    _ => {
+                        let mut c = ut_ftp::FtpClient::new()
+                            .with_passive(self.config.ftp.passive)
+                            .with_timeout(ftp_timeout)
+                            .with_connector(build_ftps_connector(&self.config, self.dns.clone()));
+                        c.connect(&pinned_host, url.port).map_err(|e| {
+                            RetrieveError::Protocol(WgetError::FtpIo(format!(
+                                "FTP connect error: {}",
+                                e
+                            )))
+                        })?;
+                        c.login(&user, &password).map_err(RetrieveError::Ftp)?;
+                        c
+                    }
+                };
+            FtpSession::Plain {
+                client,
+                host: pinned_host,
+                port: url.port,
+                user,
+                password,
+            }
+        };
 
-            self.registry()
-                .register_download(&url.display(), output_path);
-
-            let result = BodyResult {
-                bytes_read: total_bytes,
-                link_headers: Vec::new(),
-                digest_headers: Vec::new(),
-                elapsed,
-                local_file: Some(output_path.to_path_buf()),
-                content_type: None,
-                body_mem: None,
-            };
-
-            return Ok(RetrieveOutcome::Success(result));
-        }
-
-        // Regular FTP
-        log::debug!("FTP passive mode: {}", self.config.ftp.passive);
-        let ftp_timeout = self
-            .config
-            .read_timeout
-            .or(self.config.timeout)
-            .unwrap_or(std::time::Duration::from_secs(30));
-        let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
-        let mut ftp_client =
-            match self.take_ftp_session(false, &pinned_host, url.port, &user, &password) {
-                Some(FtpSession::Plain { client, .. }) => {
-                    debug!("reusing cached FTP control connection to {}", url.host);
-                    client
-                }
-                _ => {
-                    let mut c = ut_ftp::FtpClient::new()
-                        .with_passive(self.config.ftp.passive)
-                        .with_timeout(ftp_timeout)
-                        .with_connector(build_ftps_connector(&self.config, self.dns.clone()));
-                    c.connect(&pinned_host, url.port).map_err(|e| {
-                        RetrieveError::Protocol(WgetError::FtpIo(format!(
-                            "FTP connect error: {}",
-                            e
-                        )))
-                    })?;
-                    c.login(&user, &password).map_err(RetrieveError::Ftp)?;
-                    c
-                }
-            };
-        ftp_client.type_binary().map_err(|e| {
+        session.type_binary().map_err(|e| {
             RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e)))
         })?;
 
-        // Percent-escapes decoded before FTP commands (see the FTPS branch
+        // Percent-escapes decoded before FTP commands (see ftp_child_authority):
+        // the encoded form for HTTP, so `my%20file.txt` must become
+        // `my file.txt` or servers return 550. Decoded control characters
+        // are still rejected by the FTP client's command-injection guard.
         let path_segments: Vec<String> = url
             .path
             .trim_start_matches('/')
@@ -698,7 +550,7 @@ impl Retriever {
             .collect();
         if path_segments.len() > 1 {
             let dir = format!("/{}", path_segments[..path_segments.len() - 1].join("/"));
-            if let Err(e) = ftp_client.cwd(&dir) {
+            if let Err(e) = session.cwd(&dir) {
                 return Err(RetrieveError::Ftp(e));
             }
         }
@@ -708,195 +560,20 @@ impl Retriever {
             .map(|s| s.as_str())
             .unwrap_or("index.html");
 
-        // Directory URL: LIST + .listing + download entries (see the FTPS
-        // segment too — the earlier loop only navigated to the parent.
+        // Directory URL (trailing slash / empty file part): LIST it —
+        // not a bare RETR, which servers answer with 550. CWD into the
+        // FINAL segment too: the earlier loop only navigated to the parent.
         if url.file.is_empty() || url.path.ends_with('/') {
-            if !self.config.recursive.enabled {
-                if self.config.ftp.htmlify && !self.config.recursive.spider {
-                    let (_raw_listing, entries) =
-                        ftp_client.list_raw(None).map_err(RetrieveError::Ftp)?;
-                    let _ = ftp_client.quit();
-                    let local_dir = output_path
-                        .parent()
-                        .map(|p| p.to_path_buf())
-                        .unwrap_or_else(|| std::path::PathBuf::from("."));
-                    crate::utils::create_dir_all_nofollow(&local_dir).map_err(RetrieveError::Io)?;
-                    write_ftp_index(output_path, url, &entries)?;
-                    info!("Wrote HTML-ized index to {}", output_path.display());
-                    return Ok(RetrieveOutcome::Success(BodyResult {
-                        bytes_read: 0,
-                        link_headers: Vec::new(),
-                        digest_headers: Vec::new(),
-                        elapsed: start.elapsed(),
-                        local_file: Some(output_path.to_path_buf()),
-                        content_type: Some("text/html".to_string()),
-                        body_mem: None,
-                    }));
-                }
-                let _ = ftp_client.quit();
-                info!("Skipping directory {} (not recursive)", url.display());
-                return Ok(RetrieveOutcome::Success(BodyResult {
-                    bytes_read: 0,
-                    link_headers: Vec::new(),
-                    digest_headers: Vec::new(),
-                    elapsed: start.elapsed(),
-                    local_file: None,
-                    content_type: None,
-                    body_mem: None,
-                }));
-            }
-            if let Some(last) = path_segments.last() {
-                ftp_client.cwd(last).map_err(RetrieveError::Ftp)?;
-            }
-            let (raw_listing, entries) = ftp_client.list_raw(None).map_err(RetrieveError::Ftp)?;
-            let _ = ftp_client.quit();
-            let local_dir = output_path
-                .parent()
-                .map(|p| p.to_path_buf())
-                .unwrap_or_else(|| std::path::PathBuf::from("."));
-            crate::utils::create_dir_all_nofollow(&local_dir).map_err(RetrieveError::Io)?;
-            self.ftp_dir_depth.set(self.ftp_dir_depth.get() + 1);
-            let result = self.download_ftp_listing(url, &entries, &raw_listing, &local_dir);
-            self.ftp_dir_depth.set(self.ftp_dir_depth.get() - 1);
-            let total = result?;
-            return Ok(RetrieveOutcome::Success(BodyResult {
-                bytes_read: total,
-                link_headers: Vec::new(),
-                digest_headers: Vec::new(),
-                elapsed: start.elapsed(),
-                local_file: None,
-                content_type: None,
-                body_mem: None,
-            }));
-        }
-
-        let file_size = ftp_client.size(filename).ok().flatten();
-
-        self.apply_ftp_dir_structure(output_path)?;
-
-        let file = crate::utils::open_output_file(
-            output_path,
-            state.resume_position == 0,
-            state.resume_position > 0,
-        )
-        .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
-
-        self.progress.reset();
-        self.progress.begin_with_output_path(
-            &url.display(),
-            &output_path.to_string_lossy(),
-            file_size,
-            Some(state.resume_position),
-        );
-
-        if self.config.timestamping && self.config.if_modified_since && state.resume_position == 0 {
-            if let Some(lm) = ftp_client.mdtm(filename).ok().flatten() {
-                if local_mtime_not_older(output_path, lm) {
-                    info!(
-                        "remote file {} is not newer than local copy; not retrieving",
-                        url.display()
-                    );
-                    ftp_client.quit().ok();
-                    self.progress.finish(FinishStatus::NotModified(None));
-                    return Ok(RetrieveOutcome::NotModified);
-                }
-            }
-        }
-
-        let rate_writer = apply_rate_limit(file, self.config.limit_rate);
-        let mut progress_writer = crate::protocol::FtpProgressWriter::new(
-            rate_writer,
-            &mut *self.progress,
-            state.resume_position,
-            start,
-        );
-        let resume_arg = if state.resume_position > 0 {
-            Some(state.resume_position)
-        } else {
-            None
-        };
-        // From<FtpError> preserves FileNotFound/CommandFailed/ServerError
-        // variants  instead of collapsing into FtpIo("...").
-        let total_bytes = ftp_client
-            .retr(filename, &mut progress_writer, resume_arg)
-            .map_err(RetrieveError::Ftp)?;
-
-        // Get server timestamp before closing connection
-        let mdtm = ftp_client.mdtm(filename).ok().flatten();
-
-        self.store_ftp_session(FtpSession::Plain {
-            client: ftp_client,
-            host: pinned_host,
-            port: url.port,
-            user,
-            password,
-        });
-
-        let elapsed = start.elapsed();
-        self.progress.finish(FinishStatus::Success {
-            downloaded: total_bytes,
-            elapsed,
-        });
-
-        self.add_downloaded(total_bytes);
-        if let Some(err) = self.quota_exceeded_after_transfer() {
-            return Err(err);
-        }
-
-        if let Some(mdtm) = mdtm {
-            apply_file_timestamp(output_path, mdtm);
-        }
-
-        self.registry()
-            .register_download(&url.display(), output_path);
-
-        // Set extended attributes if enabled
-        if self.config.xattr {
-            let metadata = crate::xattr::FileMetadata {
-                url: url.display(),
-                content_type: None, // FTP doesn't provide content-type
-                last_modified: None,
-                etag: None,
-            };
-            if let Err(e) = crate::xattr::set_xattr(output_path, &metadata) {
-                log::warn!("failed to set xattr on {}: {}", output_path.display(), e);
-            }
-        }
-
-        // Preserve permissions if enabled：单文件
-        // RETR 路径没有 LIST 权限串，此前写死 RemotePermissions::default()
-        //（0644）——umask 077 建出的 0600 文件被静默放宽。默认模式
-        // 没有信息量，应用（放宽）只会破坏用户 umask；目录递归路径
-        // 已用 LIST 权限串（F12）。
-        if self.config.preserve_permissions {
-            log::debug!(
-                "single-file FTP RETR has no permission metadata; skipping apply_permissions for {}",
-                output_path.display()
+            return self.ftp_handle_directory(
+                &mut session,
+                url,
+                output_path,
+                &path_segments,
+                start,
             );
         }
 
-        // Delete file after download if --delete-after is set
-        if self.config.delete_after {
-            if let Err(e) = fs::remove_file(output_path) {
-                warn!("failed to delete file after download: {}", e);
-            }
-        }
-
-        let result = BodyResult {
-            bytes_read: total_bytes,
-            link_headers: Vec::new(),
-            digest_headers: Vec::new(),
-            elapsed,
-            local_file: if self.config.delete_after {
-                None
-            } else {
-                Some(output_path.to_path_buf())
-            },
-            content_type: None,
-            body_mem: None,
-        };
-
-        Ok(RetrieveOutcome::Success(result))
+        self.ftp_retrieve_file(session, url, filename, output_path, state, start)
     }
 
     /// Download every file matching an FTP glob pattern.
@@ -1099,6 +776,211 @@ impl Retriever {
             Some(e) => Err(e),
             None => Ok(last_outcome),
         }
+    }
+
+    /// Shared FTP/FTPS directory handling: HTML-ized index, non-recursive
+    /// skip, or recursive listing download. The control connection is quit
+    /// inside — the caller does not reuse it after a directory listing.
+    fn ftp_handle_directory(
+        &mut self,
+        session: &mut FtpSession,
+        url: &ParsedUrl,
+        output_path: &Path,
+        path_segments: &[String],
+        start: Instant,
+    ) -> Result<RetrieveOutcome, RetrieveError> {
+        if !self.config.recursive.enabled {
+            if self.config.ftp.htmlify && !self.config.recursive.spider {
+                let (_raw_listing, entries) = session.list_raw(None).map_err(RetrieveError::Ftp)?;
+                session.quit();
+                let local_dir = output_path
+                    .parent()
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                crate::utils::create_dir_all_nofollow(&local_dir).map_err(RetrieveError::Io)?;
+                write_ftp_index(output_path, url, &entries)?;
+                info!("Wrote HTML-ized index to {}", output_path.display());
+                return Ok(RetrieveOutcome::Success(BodyResult {
+                    bytes_read: 0,
+                    link_headers: Vec::new(),
+                    digest_headers: Vec::new(),
+                    elapsed: start.elapsed(),
+                    local_file: Some(output_path.to_path_buf()),
+                    content_type: Some("text/html".to_string()),
+                    body_mem: None,
+                }));
+            }
+            session.quit();
+            info!("Skipping directory {} (not recursive)", url.display());
+            return Ok(RetrieveOutcome::Success(BodyResult {
+                bytes_read: 0,
+                link_headers: Vec::new(),
+                digest_headers: Vec::new(),
+                elapsed: start.elapsed(),
+                local_file: None,
+                content_type: None,
+                body_mem: None,
+            }));
+        }
+        if let Some(last) = path_segments.last() {
+            session.cwd(last).map_err(RetrieveError::Ftp)?;
+        }
+        let (raw_listing, entries) = session.list_raw(None).map_err(RetrieveError::Ftp)?;
+        session.quit();
+        let local_dir = output_path
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        crate::utils::create_dir_all_nofollow(&local_dir).map_err(RetrieveError::Io)?;
+        self.ftp_dir_depth.set(self.ftp_dir_depth.get() + 1);
+        let result = self.download_ftp_listing(url, &entries, &raw_listing, &local_dir);
+        self.ftp_dir_depth.set(self.ftp_dir_depth.get() - 1);
+        let total = result?;
+        Ok(RetrieveOutcome::Success(BodyResult {
+            bytes_read: total,
+            link_headers: Vec::new(),
+            digest_headers: Vec::new(),
+            elapsed: start.elapsed(),
+            local_file: None,
+            content_type: None,
+            body_mem: None,
+        }))
+    }
+
+    /// Shared single-file FTP/FTPS retrieval: size probe, output open,
+    /// timestamping (NotModified short-circuit), rate-limited RETR with
+    /// progress, then post-processing (timestamp, xattr, permissions,
+    /// --delete-after). Returns the control connection to the pool.
+    fn ftp_retrieve_file(
+        &mut self,
+        mut session: FtpSession,
+        url: &ParsedUrl,
+        filename: &str,
+        output_path: &Path,
+        state: &mut ProtocolState,
+        start: Instant,
+    ) -> Result<RetrieveOutcome, RetrieveError> {
+        let file_size = session.size(filename).ok().flatten();
+
+        self.apply_ftp_dir_structure(output_path)?;
+
+        let file = crate::utils::open_output_file(
+            output_path,
+            state.resume_position == 0,
+            state.resume_position > 0,
+        )
+        .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
+
+        self.progress.reset();
+        self.progress.begin_with_output_path(
+            &url.display(),
+            &output_path.to_string_lossy(),
+            file_size,
+            Some(state.resume_position),
+        );
+
+        if self.config.timestamping && self.config.if_modified_since && state.resume_position == 0 {
+            if let Some(lm) = session.mdtm(filename).ok().flatten() {
+                if local_mtime_not_older(output_path, lm) {
+                    info!(
+                        "remote file {} is not newer than local copy; not retrieving",
+                        url.display()
+                    );
+                    session.quit();
+                    self.progress.finish(FinishStatus::NotModified(None));
+                    return Ok(RetrieveOutcome::NotModified);
+                }
+            }
+        }
+
+        let rate_writer = apply_rate_limit(file, self.config.limit_rate);
+        let mut progress_writer = crate::protocol::FtpProgressWriter::new(
+            rate_writer,
+            &mut *self.progress,
+            state.resume_position,
+            start,
+        );
+        // "REST 0" is a wasted round trip and some servers reject it.
+        let resume_arg = if state.resume_position > 0 {
+            Some(state.resume_position)
+        } else {
+            None
+        };
+        // RetrieveError::Ftp preserves FileNotFound/CommandFailed/ServerError
+        // variants  instead of collapsing into FtpIo("...").
+        let total_bytes = session
+            .retr(filename, &mut progress_writer, resume_arg)
+            .map_err(RetrieveError::Ftp)?;
+
+        // Query the server timestamp before returning the connection.
+        let mdtm = session.mdtm(filename).ok().flatten();
+        self.store_ftp_session(session);
+
+        let elapsed = start.elapsed();
+        self.progress.finish(FinishStatus::Success {
+            downloaded: total_bytes,
+            elapsed,
+        });
+
+        self.add_downloaded(total_bytes);
+        if let Some(err) = self.quota_exceeded_after_transfer() {
+            return Err(err);
+        }
+
+        if let Some(mdtm) = mdtm {
+            apply_file_timestamp(output_path, mdtm);
+        }
+
+        self.registry()
+            .register_download(&url.display(), output_path);
+
+        // Set extended attributes if enabled
+        if self.config.xattr {
+            let metadata = crate::xattr::FileMetadata {
+                url: url.display(),
+                content_type: None, // FTP doesn't provide content-type
+                last_modified: None,
+                etag: None,
+            };
+            if let Err(e) = crate::xattr::set_xattr(output_path, &metadata) {
+                log::warn!("failed to set xattr on {}: {}", output_path.display(), e);
+            }
+        }
+
+        // Preserve permissions if enabled：单文件
+        // RETR 路径没有 LIST 权限串，此前写死 RemotePermissions::default()
+        //（0644）——umask 077 建出的 0600 文件被静默放宽。默认模式
+        // 没有信息量，应用（放宽）只会破坏用户 umask；目录递归路径
+        // 已用 LIST 权限串（F12）。
+        if self.config.preserve_permissions {
+            log::debug!(
+                "single-file FTP RETR has no permission metadata; skipping apply_permissions for {}",
+                output_path.display()
+            );
+        }
+
+        // Delete file after download if --delete-after is set
+        if self.config.delete_after {
+            if let Err(e) = fs::remove_file(output_path) {
+                warn!("failed to delete file after download: {}", e);
+            }
+        }
+
+        let result = BodyResult {
+            bytes_read: total_bytes,
+            link_headers: Vec::new(),
+            digest_headers: Vec::new(),
+            elapsed,
+            local_file: if self.config.delete_after {
+                None
+            } else {
+                Some(output_path.to_path_buf())
+            },
+            content_type: None,
+            body_mem: None,
+        };
+
+        Ok(RetrieveOutcome::Success(result))
     }
 }
 
