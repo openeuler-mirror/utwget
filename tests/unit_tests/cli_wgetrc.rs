@@ -1326,3 +1326,19 @@ fn wgetrc_truly_unknown_variable_still_fatal() {
         "unknown variables must stay fatal (GNU exit 2)"
     );
 }
+
+#[test]
+fn wgetrc_key_matching_clap_long_resolves() {
+    // Variables spelled with separators that match a clap long option resolve
+    // to the canonical key via the clap-derived fallback.
+    let content = "server_response = on\nmax_redirect = 3\n";
+    let path = create_temp_wgetrc(content);
+    let commands = WgetrcParser::parse_numbered(&path).unwrap();
+    cleanup_temp_file(&path);
+
+    let mut config = Config::default();
+    let errors = WgetrcParser::apply_numbered(&commands, &mut config);
+    assert!(errors.is_empty(), "unexpected wgetrc errors: {errors:?}");
+    assert!(config.server_response);
+    assert_eq!(config.max_redirect, 3);
+}
