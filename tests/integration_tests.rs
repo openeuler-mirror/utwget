@@ -8,6 +8,8 @@ mod force_html_expansion_check;
 pub(crate) mod ftps_e2e_server;
 #[path = "integration_tests/checks/gzip_trailer_check.rs"]
 mod gzip_trailer_check;
+#[path = "integration_tests/checks/help_coverage_check.rs"]
+mod help_coverage_check;
 #[path = "integration_tests/checks/hsts_check.rs"]
 mod hsts_check;
 #[path = "support/http_server.rs"]

@@ -996,6 +996,19 @@ pub fn declared_long_options() -> Vec<String> {
         .collect()
 }
 
+/// Long option names that are not hidden (i.e. expected to appear in `--help`).
+///
+/// Used by the help-coverage regression test to keep the hand-written help in
+/// sync with the clap definition.
+pub fn visible_long_options() -> Vec<String> {
+    use clap::CommandFactory as _;
+    let cmd = Args::command();
+    cmd.get_arguments()
+        .filter(|arg| !arg.is_hide_set())
+        .filter_map(|arg| arg.get_long().map(|s| s.to_string()))
+        .collect()
+}
+
 fn parse_metalink_index(s: &str) -> Result<i32, String> {
     if s.eq_ignore_ascii_case("inf") {
         return Ok(0);
