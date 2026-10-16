@@ -1060,78 +1060,7 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
 /// prefix) to the configuration. Returns `false` when the name is not a
 /// known negation target (used by the coverage regression test).
 pub fn apply_single_negation(config: &mut ut_core::Config, name: &str) -> bool {
-    match name {
-        "recursive" => config.recursive.enabled = false,
-        "quiet" => {
-            config.quiet = false;
-            config.verbose = 1;
-        }
-        "debug" => config.debug = false,
-        "background" => config.background = false,
-        "timestamping" => config.timestamping = false,
-        "continue" => config.continue_download = false,
-        "page-requisites" => config.page_requisites = false,
-        "convert-links" => config.convert_links = false,
-        "backup-converted" => config.backup_converted = false,
-        "convert-file-only" => config.convert_file_only = false,
-        "delete-after" => config.delete_after = false,
-        "content-disposition" => config.content_disposition = false,
-        "auth-no-challenge" => config.auth_without_challenge = false,
-        "content-on-error" => config.http.content_on_error = false,
-        "save-headers" => config.http.save_headers = false,
-        "https-only" => config.http.https_only = false,
-        "span-hosts" => config.recursive.span_hosts = false,
-        "relative" => config.recursive.relative_only = false,
-        "protocol-directories" => config.protocol_directories = false,
-        "force-directories" => config.force_directories = false,
-        "retr-symlinks" => config.ftp.retrieve_symlinks = false,
-        "retry-connrefused" => config.retry_connrefused = false,
-        "retry-on-host-error" => config.retry_on_host_error = false,
-        "spider" => config.recursive.spider = false,
-        "strict-comments" => config.recursive.strict_comments = false,
-        "trust-server-names" => config.trust_server_names = false,
-        "unlink" => config.unlink = false,
-        "xattr" => config.xattr = false,
-        "preserve-permissions" => config.preserve_permissions = false,
-        "backups" => config.backups = None,
-        "follow-ftp" => config.ftp.follow_ftp = false,
-        "keep-session-cookies" => config.cookie.keep_session_cookies = false,
-        "parent" => config.recursive.no_parent = false,
-        "clobber" => config.noclobber = false,
-        "directories" => config.no_directories = false,
-        "host-directories" => config.no_host_directories = false,
-        "remove-listing" => config.ftp.remove_listing = true,
-        "glob" => config.ftp.glob = true,
-        "passive-ftp" => config.ftp.passive = false,
-        "check-certificate" => config.tls.check_certificate = ut_core::types::CheckCertMode::On,
-        "iri" => config.iri.enabled = false,
-        "netrc" => config.use_netrc = false,
-        "dns-cache" => config.no_dns_cache = false,
-        "http-keep-alive" => config.http.keep_alive = false,
-        "adjust-extension" | "html-extension" => config.adjust_extension = false,
-        "block-private-redirects" => config.block_private_redirects = false,
-        "force-html" => config.force_html = false,
-        "ftps-implicit" => config.ftp.ftps_implicit = false,
-        "ftps-resume-ssl" => config.ftp.ftps_resume_ssl = false,
-        "ftps-clear-data-connection" => config.ftp.ftps_clear_data = false,
-        "ftps-fallback-to-ftp" => config.ftp.ftps_fallback = false,
-        "htmlify" => config.ftp.htmlify = false,
-        "http1.1" => config.http.force_http1_1 = false,
-        "http2" => config.http.force_http2 = false,
-        "ignore-case" => config.ignore_case = false,
-        "ignore-length" => config.ignore_length = false,
-        "inet4-only" => config.force_ipv4 = false,
-        "inet6-only" => config.force_ipv6 = false,
-        "keep-badhash" => config.metalink.keep_badhash = false,
-        "metalink" => config.metalink.enabled = false,
-        "metalink-over-http" => config.metalink.over_http = false,
-        "random-wait" => config.random_wait = false,
-        "server-response" => config.server_response = false,
-        "warc-cdx" => config.warc.cdx = false,
-        "ask-password" | "help" | "version" | "mirror" | "show-progress" => {}
-        _ => return false,
-    }
-    true
+    crate::opt_spec::apply_negation(config, name)
 }
 
 /// Apply `--execute` commands to a configuration object.
