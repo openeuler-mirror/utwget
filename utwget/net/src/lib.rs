@@ -7,6 +7,7 @@
 //! - Connection pooling and management
 //! - Proxy support
 
+pub mod connect;
 pub mod dns;
 pub mod proxy;
 pub mod tcp;
@@ -16,6 +17,8 @@ pub mod transport;
 /// 共享 socket 存活探测（MSG_PEEK|MSG_DONTWAIT）。
 pub use transport::probe_socket_alive as transport_probe;
 
+pub use connect::Connector;
+pub use dns::DnsCache;
 pub use tls::{TlsConfig, TlsConnector};
 pub use transport::{Interest, TcpTransport, Transport};
 

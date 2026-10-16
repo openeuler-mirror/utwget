@@ -465,7 +465,7 @@ impl Retriever {
                                 .or(self.config.timeout)
                                 .unwrap_or(std::time::Duration::from_secs(60)),
                         )
-                        .with_tcp_connector(build_ftps_connector(&self.config, self.dns.clone()));
+                        .with_tcp_connector(build_ftps_connector(self.connector.clone()));
                     // Implicit FTPS connects with TLS from the start; explicit
                     // FTPS connects plain then upgrades with AUTH TLS.
                     let connected = if self.config.ftp.ftps_implicit {
@@ -513,7 +513,7 @@ impl Retriever {
                         let mut c = ut_ftp::FtpClient::new()
                             .with_passive(self.config.ftp.passive)
                             .with_timeout(ftp_timeout)
-                            .with_connector(build_ftps_connector(&self.config, self.dns.clone()));
+                            .with_connector(build_ftps_connector(self.connector.clone()));
                         c.connect(&pinned_host, url.port).map_err(|e| {
                             RetrieveError::Protocol(WgetError::FtpIo(format!(
                                 "FTP connect error: {}",
@@ -655,7 +655,7 @@ impl Retriever {
                             .or(self.config.timeout)
                             .unwrap_or(std::time::Duration::from_secs(30)),
                     )
-                    .with_tcp_connector(build_ftps_connector(&self.config, self.dns.clone()));
+                    .with_tcp_connector(build_ftps_connector(self.connector.clone()));
                 enforce_connect_ssrf(&self.config, &url.host, port)?;
                 if self.config.ftp.ftps_implicit {
                     ftps.connect_implicit(&url.host, port).map_err(|e| {
@@ -688,7 +688,7 @@ impl Retriever {
                 let mut ftp = ut_ftp::FtpClient::new()
                     .with_passive(self.config.ftp.passive)
                     .with_timeout(glob_ftp_timeout)
-                    .with_connector(build_ftps_connector(&self.config, self.dns.clone()));
+                    .with_connector(build_ftps_connector(self.connector.clone()));
                 let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
                 ftp.connect(&pinned_host, url.port).map_err(|e| {
                     RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e)))
@@ -1174,47 +1174,19 @@ pub fn write_ftp_index(
     Ok(())
 }
 
-/// Injected TCP connector for FtpsClient direct connections .
+/// Injected TCP connector for the FTP/FTPS direct connections.
 ///
-/// FtpsClient 直连此前走裸 `TcpStream::connect`，绕过 DNS 缓存、
-/// --force-ipv4v6 / prefer-family、连接期 SSRF 检查与 connect 超时。
-/// 这里用 crate::dns 的共享解析器 + 缓存（单一 DNS 实现）重建与
-/// `create_tcp_stream` 相同的管线；连接池刻意不参与（FTPS 控制连接
-/// 从不入池，也不得复用 HTTP keep-alive 连接）。
-fn build_ftps_connector(
-    config: &std::sync::Arc<ut_core::Config>,
-    dns: crate::dns::DnsCache,
-) -> ut_ftp::TcpConnector {
-    let config = config.clone();
+/// Both control-connection paths consume the shared [`ut_net::Connector`], so
+/// DNS caching, `--force-ipv4/6` / prefer-family, `--bind-address`,
+/// `--connect-timeout`, read/write timeouts and the connect-time SSRF check
+/// are identical to the HTTP/1.1 and HTTP/2 paths. The connection pool
+/// deliberately stays out of the loop (FTP/FTPS control connections never
+/// enter the HTTP keep-alive pool).
+fn build_ftps_connector(connector: ut_net::Connector) -> ut_ftp::TcpConnector {
     std::sync::Arc::new(move |host, port| {
-        // Shared resolution pipeline: DNS cache + address-family filter +
-        // prefer-family ordering + connect-time SSRF check.
-        let addrs = crate::dns::resolve_target_addrs(&config, &dns, host, port)
-            .map_err(|e| std::io::Error::other(e.to_string()))?;
-
-        // Connect honoring --connect-timeout / --timeout.
-        let connect_timeout = config.connect_timeout.or(config.timeout);
-        let mut last: Option<std::io::Error> = None;
-        for addr in addrs {
-            let attempt = match connect_timeout {
-                Some(t) => std::net::TcpStream::connect_timeout(&addr, t),
-                None => std::net::TcpStream::connect(addr),
-            };
-            match attempt {
-                Ok(s) => {
-                    if let Some(t) = config.read_timeout.or(config.timeout) {
-                        s.set_read_timeout(Some(t)).ok();
-                    }
-                    if let Some(t) = config.timeout {
-                        s.set_write_timeout(Some(t)).ok();
-                    }
-                    return Ok(s);
-                }
-                Err(e) => last = Some(e),
-            }
-        }
-        Err(last.unwrap_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection failed")
-        }))
+        connector
+            .connect(host, port)
+            .map(|(stream, _)| stream)
+            .map_err(|e| std::io::Error::other(e.to_string()))
     })
 }

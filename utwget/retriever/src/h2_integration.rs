@@ -230,9 +230,10 @@ impl H2Retriever {
     /// An `H2Retriever` if HTTP/2 is supported, or error.
     pub fn connect(
         url: &ParsedUrl,
-        config: &Config,
+        connector: &ut_net::Connector,
         pool: Arc<H2ConnectionPool>,
     ) -> Result<Self, RetrieveError> {
+        let config = connector.config();
         let host = url.host.clone();
         let port = url.port;
         let pool_key = h2_pool_key(&host, port, config);
@@ -275,11 +276,11 @@ impl H2Retriever {
                     "attempting HTTP/2 connection via proxy {}:{}",
                     proxy.host, proxy.port
                 );
-                Self::connect_via_proxy(&host, port, config, proxy)?
+                Self::connect_via_proxy(&host, port, connector, proxy)?
             }
             None => {
                 debug!("attempting HTTP/2 connection to {}:{}", host, port);
-                Self::connect_direct(&host, port, config)?
+                Self::connect_direct(&host, port, connector)?
             }
         };
         retriever.pool_key = pool_key;
@@ -288,23 +289,22 @@ impl H2Retriever {
     }
 
     /// Create a direct HTTP/2 connection (no proxy).
-    fn connect_direct(host: &str, port: u16, config: &Config) -> Result<Self, RetrieveError> {
-        // Connect-time SSRF enforcement ：H2 直连有自己的 TCP
-        // 路径（H2Client::connect），不经过 create_tcp_stream 的检查点。
-        // 经代理的 H2 连接目标是代理本身，与 H1 代理路径语义一致，不检查。
-        crate::utils::enforce_connect_ssrf(config, host, port)?;
+    fn connect_direct(
+        host: &str,
+        port: u16,
+        connector: &ut_net::Connector,
+    ) -> Result<Self, RetrieveError> {
+        let config = connector.config();
         let mut tls_config = build_h2_tls_config(config)?;
         tls_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
 
         let connect_timeout = config.connect_timeout.or(config.timeout);
         let read_timeout = config.read_timeout.or(config.timeout);
-        let resolved = crate::dns::resolve_target_addrs(
-            config,
-            &crate::dns::DnsCache::process_global(),
-            host,
-            port,
-        )
-        .map_err(RetrieveError::Protocol)?;
+        // The shared connector applies the address-family filter, DNS cache
+        // and the connect-time SSRF check (`--block-private-redirects`).
+        let resolved = connector
+            .resolve(host, port)
+            .map_err(RetrieveError::Protocol)?;
         let target = *resolved.first().ok_or_else(|| {
             RetrieveError::Protocol(WgetError::DnsResolution(format!(
                 "no addresses for {}",
@@ -348,26 +348,20 @@ impl H2Retriever {
     fn connect_via_proxy(
         host: &str,
         port: u16,
-        config: &Config,
+        connector: &ut_net::Connector,
         proxy: crate::utils::ProxyInfo,
     ) -> Result<Self, RetrieveError> {
+        let config = connector.config();
         debug!("connecting to proxy {}:{}", proxy.host, proxy.port);
 
         let connect_timeout = config.connect_timeout.or(config.timeout);
 
-        // Resolve the proxy through the shared DNS cache/resolver (the H2
+        // Resolve the proxy through the shared connector (same DNS cache,
+        // address-family filter and SSRF policy as every other path; the H2
         // proxy path previously used to_socket_addrs, bypassing the cache).
-        let proxy_addrs = if let Some(cached) = crate::dns::cache_lookup(&proxy.host, proxy.port) {
-            cached
-        } else {
-            let timeout = config.dns_timeout.or(config.timeout);
-            let addrs = crate::dns::resolve_with_timeout(&proxy.host, proxy.port, timeout)
-                .map_err(RetrieveError::Protocol)?;
-            if !config.no_dns_cache && !addrs.is_empty() {
-                crate::dns::cache_insert(&proxy.host, proxy.port, addrs.clone());
-            }
-            addrs
-        };
+        let proxy_addrs = connector
+            .resolve(&proxy.host, proxy.port)
+            .map_err(RetrieveError::Protocol)?;
 
         // 静默代理地址会挂死整个连接流程；受 --connect-timeout 约束。
         let mut stream = {

@@ -125,15 +125,16 @@ impl Retriever {
             return Err(RetrieveError::Interrupted);
         }
 
-        // Single shared resolution pipeline: DNS cache + address-family
-        // filter + prefer-family ordering + connect-time SSRF check.
-        let sorted_addresses =
-            crate::dns::resolve_target_addrs(&self.config, &self.dns, host, port)
-                .map_err(RetrieveError::Protocol)?;
+        // Single shared resolution pipeline (owned by `ut_net::Connector`):
+        // DNS cache + address-family filter + prefer-family ordering +
+        // connect-time SSRF check.
+        let sorted_addresses = self
+            .connector
+            .resolve(host, port)
+            .map_err(RetrieveError::Protocol)?;
 
         // Try to connect to each address
         let connect_timeout = self.config.connect_timeout.or(self.config.timeout);
-        let mut last_error = None;
 
         if sorted_addresses.len() > 1 {
             match Self::connect_happy_eyeballs(
@@ -143,16 +144,9 @@ impl Retriever {
             ) {
                 Ok((stream, addr)) => {
                     self.last_server_ip.set(Some(addr.ip().to_string()));
-                    if let Some(timeout) = self.config.read_timeout.or(self.config.timeout) {
-                        stream
-                            .set_read_timeout(Some(timeout))
-                            .map_err(RetrieveError::Io)?;
-                    }
-                    if let Some(timeout) = self.config.timeout {
-                        stream
-                            .set_write_timeout(Some(timeout))
-                            .map_err(RetrieveError::Io)?;
-                    }
+                    self.connector
+                        .apply_timeouts(&stream)
+                        .map_err(RetrieveError::Io)?;
                     return Ok(stream);
                 }
                 Err(Some(e)) => {
@@ -162,64 +156,20 @@ impl Retriever {
             }
         }
 
-        for addr in sorted_addresses {
-            if crate::stop::stop_requested() {
-                return Err(RetrieveError::Interrupted);
-            }
-            debug!("trying to connect to {}", addr);
-            // (on success the address is recorded below for WARC-IP-Address)
-
-            // Apply bind address if set: create a socket, bind to the
-            // specified local address, then connect to the remote.
-            let stream_result = if let Some(ref bind_addr) = self.config.bind_address {
-                debug!(
-                    "--bind-address={} requested for connection to {}",
-                    bind_addr, addr
-                );
-                Self::connect_with_bind(&addr, bind_addr, connect_timeout)
-            } else if let Some(timeout) = connect_timeout {
-                std::net::TcpStream::connect_timeout(&addr, timeout)
-            } else {
-                std::net::TcpStream::connect(addr)
-            };
-
-            match stream_result {
-                Ok(stream) => {
-                    // Record the reached server IP for WARC-IP-Address (8.1-2).
-                    self.last_server_ip.set(Some(addr.ip().to_string()));
-
-                    // Apply read timeout if set
-                    if let Some(timeout) = self.config.read_timeout.or(self.config.timeout) {
-                        stream
-                            .set_read_timeout(Some(timeout))
-                            .map_err(RetrieveError::Io)?;
-                    }
-
-                    // Apply write timeout (using same timeout value)
-                    if let Some(timeout) = self.config.timeout {
-                        stream
-                            .set_write_timeout(Some(timeout))
-                            .map_err(RetrieveError::Io)?;
-                    }
-
-                    return Ok(stream);
-                }
-                Err(e) => {
-                    last_error = Some(e);
-                    // 上一行刚 last_error = Some(e)，但用 if let 而非 unwrap
-                    // 让编译器类型推导更稳健，避免 review 提到的 unwrap 残留。
-                    if let Some(ref le) = last_error {
-                        debug!("failed to connect to {}: {}", addr, le);
-                    }
-                }
-            }
+        if crate::stop::stop_requested() {
+            return Err(RetrieveError::Interrupted);
         }
 
-        Err(RetrieveError::Protocol(WgetError::SocketError(
-            last_error.unwrap_or_else(|| {
-                io::Error::new(io::ErrorKind::ConnectionRefused, "connection failed")
-            }),
-        )))
+        // Connect through the shared connector: bind + connect-timeout +
+        // read/write timeouts are applied identically to every path.
+        let (stream, addr) = self
+            .connector
+            .connect_addrs(&sorted_addresses)
+            .map_err(RetrieveError::Protocol)?;
+
+        // Record the reached server IP for WARC-IP-Address (8.1-2).
+        self.last_server_ip.set(Some(addr.ip().to_string()));
+        Ok(stream)
     }
     /// Establish an HTTP CONNECT tunnel through a proxy for HTTPS connections.
     ///
