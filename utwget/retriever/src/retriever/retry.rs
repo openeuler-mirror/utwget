@@ -29,17 +29,18 @@ impl Retriever {
             // 接受：最坏是多一次 401 往返）。
             self.transfer.chain.get_method_urls.clear();
             const MAX_BASIC_AUTHED_HOSTS: usize = 4096;
-            if self.basic_authed_hosts.len() >= MAX_BASIC_AUTHED_HOSTS {
+            if self.auth.basic_authed_hosts.len() >= MAX_BASIC_AUTHED_HOSTS {
                 // HashSet 无序——淘汰任一半数（递归场景冷 host 居多）。
-                let to_drop = self.basic_authed_hosts.len() / 2;
+                let to_drop = self.auth.basic_authed_hosts.len() / 2;
                 let evict: Vec<String> = self
+                    .auth
                     .basic_authed_hosts
                     .iter()
                     .take(to_drop)
                     .cloned()
                     .collect();
                 for h in evict {
-                    self.basic_authed_hosts.remove(&h);
+                    self.auth.basic_authed_hosts.remove(&h);
                 }
             }
         }
