@@ -146,7 +146,9 @@ impl Retriever {
                 &self.ctx.stop,
             ) {
                 Ok((stream, addr)) => {
-                    self.last_server_ip.set(Some(addr.ip().to_string()));
+                    self.transfer
+                        .last_server_ip
+                        .set(Some(addr.ip().to_string()));
                     self.ctx
                         .connector
                         .apply_timeouts(&stream)
@@ -173,7 +175,9 @@ impl Retriever {
             .map_err(RetrieveError::Protocol)?;
 
         // Record the reached server IP for WARC-IP-Address (8.1-2).
-        self.last_server_ip.set(Some(addr.ip().to_string()));
+        self.transfer
+            .last_server_ip
+            .set(Some(addr.ip().to_string()));
         Ok(stream)
     }
     /// Establish an HTTP CONNECT tunnel through a proxy for HTTPS connections.

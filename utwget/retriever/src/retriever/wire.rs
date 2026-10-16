@@ -77,7 +77,9 @@ impl Retriever {
         // processed, and enforced here for the follow-up request. The
         // session-level flag additionally covers the case where HSTS rewrote
         // the scheme between hops (the URL-keyed check would miss).
-        if self.chain.method_suspended || self.chain.get_method_urls.contains(&url.display()) {
+        if self.transfer.chain.method_suspended
+            || self.transfer.chain.get_method_urls.contains(&url.display())
+        {
             opts.method = ut_core::types::HttpMethod::Get;
             opts.post_data = None;
             opts.body_data = None;
@@ -102,6 +104,7 @@ impl Retriever {
         // "always re-download" behavior is preserved.
         if self.config.timestamping && self.config.if_modified_since {
             let target = self
+                .transfer
                 .chain
                 .output_path
                 .clone()
@@ -259,12 +262,13 @@ impl Retriever {
             match h2_response {
                 Some((r, reader)) => {
                     // The body streams from the h2 RecvStream — no buffering.
-                    self.inflight = Some(InFlightResponse::h2_streaming(reader, req.method));
+                    self.transfer.inflight =
+                        Some(InFlightResponse::h2_streaming(reader, req.method));
                     Ok(r)
                 }
                 None => {
                     let (r, leftover, source, return_info) = self.do_http_request(req, url)?;
-                    self.inflight = Some(InFlightResponse::from_head(
+                    self.transfer.inflight = Some(InFlightResponse::from_head(
                         &r,
                         leftover,
                         source,
@@ -278,7 +282,7 @@ impl Retriever {
         #[cfg(not(feature = "http2"))]
         {
             let (r, leftover, source, return_info) = self.do_http_request(req, url)?;
-            self.inflight = Some(InFlightResponse::from_head(
+            self.transfer.inflight = Some(InFlightResponse::from_head(
                 &r,
                 leftover,
                 source,

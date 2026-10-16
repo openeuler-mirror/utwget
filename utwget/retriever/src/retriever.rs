@@ -174,24 +174,15 @@ pub struct Retriever {
     warc: Option<Arc<std::sync::Mutex<WarcWriterImpl>>>,
     #[cfg(feature = "warc")]
     last_request_id: Option<String>,
-    /// 见 `retriever/body.rs::InFlightResponse`。
-    inflight: Option<InFlightResponse>,
-    transfer_resume_for_bar: Option<u64>,
-    retry_resume_from: Option<u64>,
-    /// 最近一次传输是否经 gzip 解压（retry_resume_from 的门控）。
-    transfer_was_decompressed: bool,
-    /// IP of the server the most recent connection reached . Captured in create_tcp_stream (&self
-    /// method → Cell).
-    last_server_ip: std::cell::Cell<Option<String>>,
+    /// Per-transfer scratch state: the in-flight response, resume
+    /// bookkeeping and the redirect chain.
+    pub(crate) transfer: TransferState,
     /// Recursion guard for FTP directory downloads: retrieve_ftp descends
     /// into subdirectories through nested retrieve calls, and without a cap
     /// a pathological server (deep tree) could overflow the stack. The
     /// registry's visited-check breaks *cycles*; this caps absolute depth.
     pub(crate) ftp_dir_depth: std::cell::Cell<u32>,
     pub(crate) ftp_session: Option<crate::ftp::FtpSession>,
-    /// State for the current redirect chain (hop counter, resolved output
-    /// path, and the method-downgrade bookkeeping).
-    chain: RedirectChain,
     /// Hosts (host:port) that completed a successful Basic 401 exchange.
     /// Later requests to these hosts send Basic credentials preemptively,
     basic_authed_hosts: std::collections::HashSet<String>,
@@ -210,6 +201,29 @@ struct RedirectChain {
     /// Chain-level "method suspended" flag (survives an HSTS http→https
     /// rewrite between hops, where the URL-keyed set would not match).
     method_suspended: bool,
+}
+
+/// Per-transfer scratch state.
+///
+/// Groups the state that describes the *current* transfer and its redirect
+/// chain: the in-flight response, the resume bookkeeping and the chain
+/// counters/downgrade set. Kept together so this scratch state is explicit
+/// (and reset as a unit) instead of being spread across the `Retriever` god
+/// object.
+#[derive(Default)]
+pub(crate) struct TransferState {
+    /// 见 `retriever/body.rs::InFlightResponse`。
+    inflight: Option<InFlightResponse>,
+    transfer_resume_for_bar: Option<u64>,
+    retry_resume_from: Option<u64>,
+    /// 最近一次传输是否经 gzip 解压（retry_resume_from 的门控）。
+    transfer_was_decompressed: bool,
+    /// IP of the server the most recent connection reached. Captured in
+    /// `create_tcp_stream` (`&self` method → Cell).
+    last_server_ip: std::cell::Cell<Option<String>>,
+    /// State for the current redirect chain (hop counter, resolved output
+    /// path, and the method-downgrade bookkeeping).
+    chain: RedirectChain,
 }
 
 /// Engine-scoped, injectable shared resources.
@@ -464,13 +478,8 @@ impl Retriever {
             warc: None,
             #[cfg(feature = "warc")]
             last_request_id: None,
-            inflight: None,
-            transfer_resume_for_bar: None,
-            retry_resume_from: None,
-            transfer_was_decompressed: false,
+            transfer: TransferState::default(),
             basic_authed_hosts: std::collections::HashSet::new(),
-            chain: RedirectChain::default(),
-            last_server_ip: std::cell::Cell::new(None),
             ftp_dir_depth: std::cell::Cell::new(0),
             ftp_session: None,
         };
@@ -549,8 +558,8 @@ impl Retriever {
         // Independent download: the redirect chain (counter, output path and
         // method-downgrade set) starts fresh. Redirect follow-ups go through
         // `retrieve_with_retry`, which preserves this state across hops.
-        self.chain.redirect_count = 0;
-        self.chain.output_path = None;
+        self.transfer.chain.redirect_count = 0;
+        self.transfer.chain.output_path = None;
         self.clear_redirect_state();
         let parsed = ParsedUrl::parse(url).map_err(RetrieveError::Protocol)?;
         self.retrieve_parsed(&parsed, None)
@@ -673,11 +682,11 @@ impl Retriever {
             url
         };
 
-        let output_path = match self.chain.output_path.clone() {
+        let output_path = match self.transfer.chain.output_path.clone() {
             Some(p) => p,
             None => {
                 let p = self.determine_output_path(path_source_url)?;
-                self.chain.output_path = Some(p.clone());
+                self.transfer.chain.output_path = Some(p.clone());
                 p
             }
         };
@@ -690,7 +699,7 @@ impl Retriever {
             return Ok(RetrieveOutcome::SpiderOnly);
         }
 
-        let resume_pos = match self.retry_resume_from.take() {
+        let resume_pos = match self.transfer.retry_resume_from.take() {
             Some(pos) => pos,
             None => self.compute_resume_position(&output_path)?,
         };
@@ -898,8 +907,8 @@ impl Retriever {
     /// redirect follow-up) to prevent the `redirect_get_method_urls` set
     /// from a previous download bleeding into a new one.
     pub fn clear_redirect_state(&mut self) {
-        self.chain.get_method_urls.clear();
-        self.chain.method_suspended = false;
+        self.transfer.chain.get_method_urls.clear();
+        self.transfer.chain.method_suspended = false;
     }
 
     /// Get a reference to the application configuration.
@@ -908,7 +917,7 @@ impl Retriever {
     }
 
     pub(crate) fn chain_output_path(&self) -> Option<std::path::PathBuf> {
-        self.chain.output_path.clone()
+        self.transfer.chain.output_path.clone()
     }
 
     /// Temporarily override `output_document` for an internal sub-fetch

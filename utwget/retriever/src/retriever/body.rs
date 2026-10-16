@@ -100,7 +100,7 @@ impl Retriever {
     /// `max` are drained (the typical small HTML challenge page); chunked,
     /// EOF-delimited, or oversized bodies drop the connection (previous
     pub(crate) fn discard_pending_body(&mut self, response: &HttpResponse, max: u64) {
-        let Some(mut inflight) = self.inflight.take() else {
+        let Some(mut inflight) = self.transfer.inflight.take() else {
             return;
         };
         let Some((leftover, mut source)) = inflight.body.take() else {
