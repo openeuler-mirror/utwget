@@ -10,6 +10,9 @@ mod quota_mid_transfer_tests {
     /// --quota（文件已落盘）。
     #[test]
     fn quota_check_aborts_mid_transfer() {
+        // read_until_eof polls the global stop flag; serialize with the stop
+        // tests so an interrupt cannot preempt the quota abort.
+        let _guard = ut_retriever::stop::test_flag_lock();
         let data = vec![0x41u8; 3 * 64 * 1024]; // 3 个 IO_BUFFER 块
         let mut reader = std::io::Cursor::new(data);
         let mut writer: Vec<u8> = Vec::new();
