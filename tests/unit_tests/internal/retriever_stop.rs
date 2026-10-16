@@ -60,7 +60,14 @@ mod tests {
         let mut reader = Infinite;
         let mut sink: Vec<u8> = Vec::new();
         let mut progress = NoopProgress;
-        let err = match read_until_eof(&mut reader, &mut sink, &mut progress, 0, None) {
+        let err = match read_until_eof(
+            &mut reader,
+            &mut sink,
+            &mut progress,
+            0,
+            None,
+            &ut_retriever::stop::StopToken::process_global(),
+        ) {
             Ok(_) => panic!("a stop request must interrupt body streaming"),
             Err(e) => e,
         };

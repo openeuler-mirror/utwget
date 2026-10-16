@@ -52,7 +52,7 @@ impl RetrievalThrottle {
 
     /// 每次检索前调用：预留下一节拍，必要时阻塞至该时刻。
     /// `wait` 未设置时为 no-op（热路径零开销）。
-    pub fn acquire(&self) {
+    pub fn acquire(&self, stop: &crate::stop::StopToken) {
         let Some(wait) = self.wait else { return };
         // 每个节拍独立抽取抖动（GNU：每次 sleep 前一次 random_float）。
         let interval = if self.random_wait {
@@ -74,7 +74,7 @@ impl RetrievalThrottle {
         drop(st);
         let sleep_for = start.saturating_duration_since(now);
         if !sleep_for.is_zero() {
-            crate::stop::interruptible_sleep(sleep_for);
+            stop.interruptible_sleep(sleep_for);
         }
     }
 }

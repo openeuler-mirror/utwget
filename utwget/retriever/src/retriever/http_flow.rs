@@ -172,6 +172,7 @@ impl Retriever {
             0,
             self.config.ignore_length,
             None,
+            &self.ctx.stop,
         )?;
 
         let elapsed = start.elapsed();
@@ -459,6 +460,7 @@ impl Retriever {
                     state.resume_position,
                     self.config.ignore_length,
                     Some(&quota_check),
+                    &self.ctx.stop,
                 );
                 // Flush the (possibly decompressing) writer before dropping, so all
                 // pending decompressed bytes are written to the underlying file.
@@ -1237,6 +1239,7 @@ impl Retriever {
                     0,
                     false,
                     None,
+                    &self.ctx.stop,
                 ) {
                     Ok(result) => {
                         if result.connection_reusable {

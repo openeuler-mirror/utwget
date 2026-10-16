@@ -11,19 +11,19 @@ mod tests {
         let _guard = ut_retriever::stop::test_flag_lock();
         let t = RetrievalThrottle::new(Some(Duration::from_millis(120)), false);
         let t0 = Instant::now();
-        t.acquire();
+        t.acquire(&ut_retriever::stop::StopToken::process_global());
         assert!(
             t0.elapsed() < Duration::from_millis(50),
             "first acquisition must not sleep"
         );
-        t.acquire();
+        t.acquire(&ut_retriever::stop::StopToken::process_global());
         let d2 = t0.elapsed();
         assert!(
             d2 >= Duration::from_millis(110),
             "second acquisition must wait a full interval, got {:?}",
             d2
         );
-        t.acquire();
+        t.acquire(&ut_retriever::stop::StopToken::process_global());
         let d3 = t0.elapsed();
         assert!(
             d3 >= Duration::from_millis(220),
@@ -38,7 +38,7 @@ mod tests {
         let t = RetrievalThrottle::new(None, true);
         let t0 = Instant::now();
         for _ in 0..5 {
-            t.acquire();
+            t.acquire(&ut_retriever::stop::StopToken::process_global());
         }
         assert!(
             t0.elapsed() < Duration::from_millis(50),
@@ -51,9 +51,9 @@ mod tests {
     fn random_wait_jitters_within_half_to_one_and_half() {
         let _guard = ut_retriever::stop::test_flag_lock();
         let t = RetrievalThrottle::new(Some(Duration::from_millis(200)), true);
-        t.acquire();
+        t.acquire(&ut_retriever::stop::StopToken::process_global());
         let t0 = Instant::now();
-        t.acquire();
+        t.acquire(&ut_retriever::stop::StopToken::process_global());
         let d = t0.elapsed();
         assert!(
             d >= Duration::from_millis(90) && d <= Duration::from_millis(320),
@@ -78,8 +78,8 @@ mod tests {
             .map(|_| {
                 let t = t.clone();
                 std::thread::spawn(move || {
-                    t.acquire();
-                    t.acquire();
+                    t.acquire(&ut_retriever::stop::StopToken::process_global());
+                    t.acquire(&ut_retriever::stop::StopToken::process_global());
                 })
             })
             .collect();

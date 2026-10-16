@@ -257,7 +257,7 @@ impl App {
             // "too many redirects" on its first hop (P1-12). Redirect
             // FOLLOW-UPS below still use retrieve_with_retry, which
             // preserves the chain counter.
-            throttle.acquire();
+            throttle.acquire(&ut_retriever::stop::StopToken::process_global());
             let result = self
                 .retriever
                 .retrieve_new_chain_with_retry(&parsed.display_with_credentials());
@@ -523,7 +523,7 @@ impl App {
 
                         // Chain-start entry: resets per-URL chain state
                         // (chain_redirect_count etc.) between URLs.
-                        throttle.acquire();
+                        throttle.acquire(&ut_retriever::stop::StopToken::process_global());
                         let result = retriever.retrieve_new_chain_with_retry(&url);
 
                         match result {

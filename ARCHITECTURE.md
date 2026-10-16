@@ -132,6 +132,9 @@ workspace 中**唯一**的 tokio/async 消费者是 `ut-http/src/h2/mod.rs`
 - `EngineContext::warc_registry`——WARC writer 注册表
   （`process_warc_registry()`）。
 - `EngineContext::session`——共享会话态（cookie/.netrc/HSTS）。
+- `EngineContext::stop`——`stop::StopToken`：默认 `process_global()` 读取
+  信号处理器设置的进程旗标；`isolated()` 提供独立旗标供嵌入/测试。
+  停止检查经 token 贯穿（connect/retry/throttle/body 流），不再直接读全局。
 
 `ut_net::DnsCache`（`process_global()` / `new()`）是 DNS 缓存的注入句柄，
 由 `Connector` 持有。
