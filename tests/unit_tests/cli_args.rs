@@ -655,6 +655,26 @@ fn negation_table_names_are_unique() {
 }
 
 #[test]
+fn onoff_table_names_are_unique() {
+    use std::collections::HashSet;
+    use utwget_cli::opt_spec::ONOFF;
+
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut duplicates = Vec::new();
+    for spec in ONOFF {
+        for name in spec.names {
+            if !seen.insert(name) {
+                duplicates.push(*name);
+            }
+        }
+    }
+    assert!(
+        duplicates.is_empty(),
+        "duplicate on/off names across OptSpec entries: {duplicates:?}"
+    );
+}
+
+#[test]
 fn every_boolean_option_has_a_negation_mapping() {
     use utwget_cli::app::apply_single_negation;
     use utwget_cli::args::{boolean_option_names, declared_long_options};
