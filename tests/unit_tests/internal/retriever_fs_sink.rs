@@ -39,6 +39,17 @@ mod default_page_tests {
         let path = r.determine_output_path(&url).unwrap();
         assert_eq!(path.file_name().unwrap(), "page.html");
     }
+
+    /// The output-path policy is a pure function of `config` + `url`, so it is
+    /// unit-testable without constructing a `Retriever`.
+    #[test]
+    fn pure_output_path_matches_config_policy() {
+        let mut config = ut_core::Config::default();
+        config.force_directories = true;
+        let url = ParsedUrl::parse("http://example.com/dir/page.html").unwrap();
+        let path = ut_retriever::retriever::fs_sink::determine_output_path(&config, &url).unwrap();
+        assert_eq!(path.file_name().unwrap(), "page.html");
+    }
 }
 
 #[cfg(test)]

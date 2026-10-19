@@ -14,6 +14,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use ut_core::url::ParsedUrl;
+use ut_core::Config;
 use ut_http::response::HttpResponse;
 
 impl Retriever {
@@ -91,147 +92,11 @@ impl Retriever {
 
     /// Determine the local filesystem path for a downloaded URL.
     ///
-    /// Applies `--output-document`, protocol directory prefix,
-    /// directory cut count, and `--directory-prefix` rules.
-    ///
-    /// # Arguments
-    ///
-    /// * `url` - The parsed URL to generate a filename for.
-    ///
-    /// # Returns
-    ///
-    /// A `PathBuf` pointing to the local output path.
-    ///
-    /// # Errors
-    ///
-    /// Returns `RetrieveError` if the URL cannot be converted to a filename.
-    fn iri_local_filename_os(&self, sanitized_name: &str) -> Option<std::ffi::OsString> {
-        let remote = self.config.iri.remote_encoding.as_ref()?;
-        let local = self.config.iri.locale.as_ref()?;
-        let raw = percent_decode_bytes(sanitized_name)?;
-        // 远端编码 → Unicode。
-        let enc = encoding_rs::Encoding::for_label(remote.as_bytes())?;
-        let (text, _, _) = enc.decode(&raw);
-        // Unicode → 本地编码字节。
-        let local_enc = encoding_rs::Encoding::for_label(local.as_bytes())?;
-        let (bytes, _, _) = local_enc.encode(&text);
-        #[cfg(unix)]
-        {
-            use std::os::unix::ffi::OsStringExt as _;
-            Some(std::ffi::OsString::from_vec(bytes.into_owned()))
-        }
-        #[cfg(not(unix))]
-        {
-            Some(std::ffi::OsString::from(String::from_utf8_lossy(&bytes)))
-        }
-    }
-
+    /// Thin delegate to the pure [`determine_output_path`](fn@determine_output_path)
+    /// so the path policy can be unit-tested without a `Retriever`.
     #[doc(hidden)]
     pub fn determine_output_path(&self, url: &ParsedUrl) -> Result<PathBuf, RetrieveError> {
-        if let Some(ref doc) = self.config.output_document {
-            return Ok(doc.clone());
-        }
-
-        // Build the local path from the URL's directory and filename.
-        // --force-directories (-x) is active; otherwise it saves flat with
-        // just the filename. --no-host-directories (-nH) suppresses the
-        // leading host directory.
-        //
-        // --no-directories (-nd) forces a flat layout (just the filename)
-        let create_dirs = (self.config.recursive.enabled || self.config.force_directories)
-            && !self.config.no_directories;
-
-        // 此前硬编码，config.http.default_page 解析后无消费者。
-        let file_name = if url.file.is_empty() {
-            self.config.http.default_page.clone()
-        } else {
-            url.file.clone()
-        };
-        let r = &self.config.filename_restrictions;
-        let restrictions_active = (
-            r.restrict_os,
-            r.restrict_ctrl_chars,
-            r.restrict_nonascii,
-            r.case_restriction,
-        ) != (
-            ut_core::types::RestrictOs::default(),
-            true,
-            false,
-            ut_core::types::CaseRestriction::None,
-        );
-        let sanitize = move |s: &str| -> String {
-            let mut name = if restrictions_active {
-                ut_core::utils::safe_filename_with_restrictions(
-                    s,
-                    r.restrict_os,
-                    r.restrict_ctrl_chars,
-                    r.restrict_nonascii,
-                    r.case_restriction,
-                )
-            } else {
-                ut_core::utils::safe_filename(s)
-            };
-            if name == "." || name == ".." {
-                name = "_".to_string();
-            }
-            name
-        };
-        let safe_file = sanitize(&file_name);
-        let safe_file: std::ffi::OsString = match self.iri_local_filename_os(&safe_file) {
-            Some(os) => os,
-            None => std::ffi::OsString::from(safe_file),
-        };
-
-        // Directory components from url.dir, sanitized and with --cut-dirs applied.
-        let dir_parts: Vec<String> = url
-            .dir
-            .split('/')
-            .filter(|s| !s.is_empty())
-            .map(&sanitize)
-            // Final guard: never allow a ".." component into the path, even
-            // if it somehow survived normalization (e.g. from a malformed dir).
-            .filter(|s| s != ".." && s != ".")
-            .collect();
-        let cut = if self.config.cut_dirs > 0 {
-            (self.config.cut_dirs as usize).min(dir_parts.len())
-        } else {
-            0
-        };
-        let kept_dirs = &dir_parts[cut..];
-
-        let mut path = PathBuf::new();
-
-        // Host directory (unless -nH or saving flat without -r/-x)
-        if !self.config.no_host_directories && create_dirs {
-            let default_port = url.scheme.default_port();
-            let host_dir = if url.port != default_port {
-                format!("{}:{}", url.host, url.port)
-            } else {
-                url.host.clone()
-            };
-            path.push(sanitize(&host_dir));
-        }
-
-        // Protocol directory (--protocol-directories)
-        if self.config.protocol_directories {
-            path.push(url.scheme.as_str());
-        }
-
-        // URL directory components (only when creating directory structure)
-        if create_dirs {
-            for dir in kept_dirs {
-                path.push(dir);
-            }
-        }
-
-        path.push(&safe_file);
-
-        // --directory-prefix (-P)
-        if let Some(ref prefix) = self.config.dir_prefix {
-            path = prefix.join(path);
-        }
-
-        Ok(path)
+        determine_output_path(&self.config, url)
     }
 
     /// Check whether a file already exists and whether it should be skipped.
@@ -316,6 +181,136 @@ impl Retriever {
     }
 }
 
+/// Pure output-path policy: computed from `config` and `url` only, so it
+/// can be unit-tested without a `Retriever`.
+#[doc(hidden)]
+pub fn determine_output_path(config: &Config, url: &ParsedUrl) -> Result<PathBuf, RetrieveError> {
+    if let Some(ref doc) = config.output_document {
+        return Ok(doc.clone());
+    }
+
+    // Build the local path from the URL's directory and filename.
+    // --force-directories (-x) is active; otherwise it saves flat with
+    // just the filename. --no-host-directories (-nH) suppresses the
+    // leading host directory.
+    //
+    // --no-directories (-nd) forces a flat layout (just the filename)
+    let create_dirs =
+        (config.recursive.enabled || config.force_directories) && !config.no_directories;
+
+    // 此前硬编码，config.http.default_page 解析后无消费者。
+    let file_name = if url.file.is_empty() {
+        config.http.default_page.clone()
+    } else {
+        url.file.clone()
+    };
+    let r = &config.filename_restrictions;
+    let restrictions_active = (
+        r.restrict_os,
+        r.restrict_ctrl_chars,
+        r.restrict_nonascii,
+        r.case_restriction,
+    ) != (
+        ut_core::types::RestrictOs::default(),
+        true,
+        false,
+        ut_core::types::CaseRestriction::None,
+    );
+    let sanitize = move |s: &str| -> String {
+        let mut name = if restrictions_active {
+            ut_core::utils::safe_filename_with_restrictions(
+                s,
+                r.restrict_os,
+                r.restrict_ctrl_chars,
+                r.restrict_nonascii,
+                r.case_restriction,
+            )
+        } else {
+            ut_core::utils::safe_filename(s)
+        };
+        if name == "." || name == ".." {
+            name = "_".to_string();
+        }
+        name
+    };
+    let safe_file = sanitize(&file_name);
+    let safe_file: std::ffi::OsString = match iri_local_filename_os(config, &safe_file) {
+        Some(os) => os,
+        None => std::ffi::OsString::from(safe_file),
+    };
+
+    // Directory components from url.dir, sanitized and with --cut-dirs applied.
+    let dir_parts: Vec<String> = url
+        .dir
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(&sanitize)
+        // Final guard: never allow a ".." component into the path, even
+        // if it somehow survived normalization (e.g. from a malformed dir).
+        .filter(|s| s != ".." && s != ".")
+        .collect();
+    let cut = if config.cut_dirs > 0 {
+        (config.cut_dirs as usize).min(dir_parts.len())
+    } else {
+        0
+    };
+    let kept_dirs = &dir_parts[cut..];
+
+    let mut path = PathBuf::new();
+
+    // Host directory (unless -nH or saving flat without -r/-x)
+    if !config.no_host_directories && create_dirs {
+        let default_port = url.scheme.default_port();
+        let host_dir = if url.port != default_port {
+            format!("{}:{}", url.host, url.port)
+        } else {
+            url.host.clone()
+        };
+        path.push(sanitize(&host_dir));
+    }
+
+    // Protocol directory (--protocol-directories)
+    if config.protocol_directories {
+        path.push(url.scheme.as_str());
+    }
+
+    // URL directory components (only when creating directory structure)
+    if create_dirs {
+        for dir in kept_dirs {
+            path.push(dir);
+        }
+    }
+
+    path.push(&safe_file);
+
+    // --directory-prefix (-P)
+    if let Some(ref prefix) = config.dir_prefix {
+        path = prefix.join(path);
+    }
+
+    Ok(path)
+}
+
+fn iri_local_filename_os(config: &Config, sanitized_name: &str) -> Option<std::ffi::OsString> {
+    let remote = config.iri.remote_encoding.as_ref()?;
+    let local = config.iri.locale.as_ref()?;
+    let raw = percent_decode_bytes(sanitized_name)?;
+    // 远端编码 → Unicode。
+    let enc = encoding_rs::Encoding::for_label(remote.as_bytes())?;
+    let (text, _, _) = enc.decode(&raw);
+    // Unicode → 本地编码字节。
+    let local_enc = encoding_rs::Encoding::for_label(local.as_bytes())?;
+    let (bytes, _, _) = local_enc.encode(&text);
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt as _;
+        Some(std::ffi::OsString::from_vec(bytes.into_owned()))
+    }
+    #[cfg(not(unix))]
+    {
+        Some(std::ffi::OsString::from(String::from_utf8_lossy(&bytes)))
+    }
+}
 fn percent_decode_bytes(s: &str) -> Option<Vec<u8>> {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
