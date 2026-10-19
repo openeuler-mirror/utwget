@@ -151,16 +151,7 @@ impl Retriever {
     ///
     /// Returns `RetrieveError` if filesystem metadata cannot be read.
     pub(crate) fn compute_resume_position(&self, path: &Path) -> Result<u64, RetrieveError> {
-        if !self.config.continue_download || !path.exists() {
-            return Ok(0);
-        }
-        let metadata = fs::metadata(path).map_err(RetrieveError::Io)?;
-        if metadata.len() > 0 {
-            debug!("resuming from position {}", metadata.len());
-            Ok(metadata.len())
-        } else {
-            Ok(0)
-        }
+        resume_position(&self.config, path)
     }
 
     /// Apply the server-provided Last-Modified timestamp to the local file.
@@ -172,12 +163,32 @@ impl Retriever {
     /// * `path` - The local file path.
     /// * `meta` - The response metadata containing the timestamp.
     pub(crate) fn apply_server_timestamp(&self, path: &Path, meta: &ResponseMeta) {
-        if !self.config.use_server_timestamps {
-            return;
-        }
-        if let Some(lm) = meta.last_modified {
-            apply_file_timestamp(path, lm);
-        }
+        apply_server_timestamp(&self.config, path, meta)
+    }
+}
+
+/// Pure resume-position policy (`--continue`): the size of an existing file,
+/// or 0. Depends only on `config` + `path`.
+pub fn resume_position(config: &Config, path: &Path) -> Result<u64, RetrieveError> {
+    if !config.continue_download || !path.exists() {
+        return Ok(0);
+    }
+    let metadata = fs::metadata(path).map_err(RetrieveError::Io)?;
+    if metadata.len() > 0 {
+        debug!("resuming from position {}", metadata.len());
+        Ok(metadata.len())
+    } else {
+        Ok(0)
+    }
+}
+
+/// Pure server-timestamp policy (`--use-server-timestamps`).
+pub fn apply_server_timestamp(config: &Config, path: &Path, meta: &ResponseMeta) {
+    if !config.use_server_timestamps {
+        return;
+    }
+    if let Some(lm) = meta.last_modified {
+        apply_file_timestamp(path, lm);
     }
 }
 
