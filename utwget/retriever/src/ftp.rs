@@ -893,7 +893,8 @@ impl Retriever {
             }
         }
 
-        let rate_writer = apply_rate_limit(file, self.config.limit_rate);
+        let sink = crate::retriever::sink::TransferSink::plain(Box::new(file));
+        let rate_writer = apply_rate_limit(sink, self.config.limit_rate);
         let mut progress_writer = crate::protocol::FtpProgressWriter::new(
             rate_writer,
             &mut *self.progress,

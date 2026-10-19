@@ -392,11 +392,6 @@ impl Retriever {
                 // This must happen AFTER de-chunking (handled inside stream_response_body),
                 // since Content-Encoding applies to the entity body, not the transfer.
                 // 决策三重门控见 should_decompress_gzip。
-                enum BodySink {
-                    Plain(Box<dyn io::Write>),
-                    #[cfg(feature = "compression")]
-                    Gzip(flate2::write::GzDecoder<Box<dyn io::Write>>),
-                }
                 let encoding = response.headers.get("Content-Encoding");
                 #[cfg(feature = "compression")]
                 {
@@ -421,14 +416,9 @@ impl Retriever {
                         ) =>
                     {
                         debug!("decompressing gzip response body");
-                        BodySink::Gzip(flate2::write::GzDecoder::new(file))
+                        crate::retriever::sink::TransferSink::gzip(file)
                     }
-                    _ => BodySink::Plain(file),
-                };
-                let writer: &mut dyn io::Write = match &mut sink {
-                    BodySink::Plain(f) => f,
-                    #[cfg(feature = "compression")]
-                    BodySink::Gzip(d) => d,
+                    _ => crate::retriever::sink::TransferSink::plain(file),
                 };
 
                 // 限速：包在**读侧**（socket/source 外），
@@ -454,7 +444,7 @@ impl Retriever {
 
                 let stream_result = stream_response_body(
                     &mut rate_reader,
-                    writer,
+                    &mut sink,
                     &response,
                     &mut *self.progress,
                     state.resume_position,
@@ -462,22 +452,15 @@ impl Retriever {
                     Some(&quota_check),
                     &self.ctx.stop,
                 );
-                // Flush the (possibly decompressing) writer before dropping, so all
+                // Flush the (possibly decompressing) sink before dropping, so all
                 // pending decompressed bytes are written to the underlying file.
-                // A flush failure (e.g. disk full) means the file on disk is
-                // truncated. Propagate this as an error so the caller doesn't
+                // A flush/trailer failure (e.g. disk full) means the file on disk
+                // is truncated. Propagate this as an error so the caller doesn't
                 // report a "successful" download with a truncated file.
-                if let Err(e) = writer.flush() {
+                if let Err(e) = sink.finish() {
                     log::warn!("flush error after body write: {}", e);
                     // 取走的 inflight 直接丢弃：连接不回池（状态不可信）。
                     return Err(RetrieveError::Io(e));
-                }
-                #[cfg(feature = "compression")]
-                if let BodySink::Gzip(d) = sink {
-                    if let Err(e) = d.finish() {
-                        log::warn!("gzip trailer validation failed: {}", e);
-                        return Err(RetrieveError::Io(e));
-                    }
                 }
                 // On success, try to return the connection to the pool for Keep-Alive.
                 // On error, drop the connection (do not reuse potentially-broken connections).
