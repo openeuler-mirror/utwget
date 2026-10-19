@@ -144,13 +144,6 @@ pub struct Retriever {
     pub(crate) ctx: EngineContext,
     /// Composite filter for URL inclusion/exclusion rules.
     url_filter: CompositeFilter,
-    /// Registry tracking downloaded files and URL redirections.
-    ///
-    /// Shared behind `Arc<Mutex<>>` so parallel recursive workers
-    /// (`Retriever::with_connection_pool` + `set_shared_registry`) can
-    /// dedupe URLs across workers. Access through `registry()` which
-    /// transparently handles the shared/inlined distinction.
-    download_registry: std::sync::Arc<std::sync::Mutex<DownloadRegistry>>,
     /// Per-session HTTP authentication state (challenge dispatcher + the
     /// hosts that completed a Basic exchange).
     auth: AuthState,
@@ -308,6 +301,12 @@ pub struct EngineContext {
     pub(crate) warc_registry: WarcRegistry,
     /// Shared session state (cookie jar / .netrc / HSTS).
     pub(crate) session: SessionContext,
+    /// Registry tracking downloaded files and URL redirections.
+    ///
+    /// Shared behind `Arc<Mutex<>>` so parallel recursive workers can dedupe
+    /// URLs across workers (`set_shared_registry`). Access through
+    /// [`Retriever::registry`].
+    pub(crate) download_registry: std::sync::Arc<std::sync::Mutex<DownloadRegistry>>,
     /// Stop token: process-global by default (signalled by the CLI handler);
     /// injectable so embedded runs/tests get an isolated flag.
     pub(crate) stop: crate::stop::StopToken,
@@ -337,6 +336,7 @@ impl EngineContext {
             #[cfg(feature = "warc")]
             warc_registry: process_warc_registry().clone(),
             session,
+            download_registry: std::sync::Arc::new(std::sync::Mutex::new(DownloadRegistry::new())),
             stop: crate::stop::StopToken::process_global(),
         }
     }
@@ -528,7 +528,6 @@ impl Retriever {
             progress,
             ctx,
             url_filter,
-            download_registry: std::sync::Arc::new(std::sync::Mutex::new(DownloadRegistry::new())),
             auth: AuthState::default(),
             policy: DownloadPolicy::default(),
             #[cfg(feature = "warc")]
@@ -858,7 +857,7 @@ impl Retriever {
     /// Used by parallel recursive workers to install the same registry into
     /// every worker via [`Self::set_shared_registry`].
     pub fn registry_arc_clone(&self) -> std::sync::Arc<std::sync::Mutex<DownloadRegistry>> {
-        self.download_registry.clone()
+        self.ctx.download_registry.clone()
     }
 
     /// Replace this Retriever's registry with the given shared one.
@@ -870,7 +869,7 @@ impl Retriever {
         &mut self,
         registry: std::sync::Arc<std::sync::Mutex<DownloadRegistry>>,
     ) {
-        self.download_registry = registry;
+        self.ctx.download_registry = registry;
     }
 
     /// Take a snapshot clone of the download registry (for conversion).

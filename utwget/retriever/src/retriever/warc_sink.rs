@@ -169,7 +169,8 @@ impl Retriever {
     /// parallel recursive workers (H-6); single-threaded callers use it
     /// exactly as before through this guard.
     pub(crate) fn registry(&self) -> std::sync::MutexGuard<'_, DownloadRegistry> {
-        self.download_registry
+        self.ctx
+            .download_registry
             .lock()
             .unwrap_or_else(|e| e.into_inner())
     }
@@ -185,6 +186,6 @@ impl Retriever {
     /// downloads, so a resource already fetched by one worker is skipped by
     /// the rest (`is_visited` is a cross-worker check, not per-worker).
     pub fn share_registry_with(&mut self, other: &Self) {
-        self.download_registry = other.download_registry.clone();
+        self.ctx.download_registry = other.ctx.download_registry.clone();
     }
 }
