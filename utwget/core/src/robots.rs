@@ -256,8 +256,7 @@ impl RobotParser {
             for agent in &group.user_agents {
                 let ua_lc = self.user_agent.to_ascii_lowercase();
                 let a_lc = agent.to_ascii_lowercase();
-                let agent_match =
-                    a_lc == "*" || a_lc == "wget" || ua_lc.split([' ', '/']).any(|t| t == a_lc);
+                let agent_match = a_lc == "*" || ua_lc.split([' ', '/']).any(|t| t == a_lc);
                 let specificity = if a_lc == "*" {
                     0
                 } else if agent_match {
