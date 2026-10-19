@@ -77,8 +77,13 @@ impl Retriever {
         // processed, and enforced here for the follow-up request. The
         // session-level flag additionally covers the case where HSTS rewrote
         // the scheme between hops (the URL-keyed check would miss).
-        if self.transfer.chain.method_suspended
-            || self.transfer.chain.get_method_urls.contains(&url.display())
+        if self.request.transfer.chain.method_suspended
+            || self
+                .request
+                .transfer
+                .chain
+                .get_method_urls
+                .contains(&url.display())
         {
             opts.method = ut_core::types::HttpMethod::Get;
             opts.post_data = None;
@@ -104,6 +109,7 @@ impl Retriever {
         // "always re-download" behavior is preserved.
         if self.config.timestamping && self.config.if_modified_since {
             let target = self
+                .request
                 .transfer
                 .chain
                 .output_path
@@ -181,13 +187,15 @@ impl Retriever {
         let auth_header = if opts.auth_without_challenge {
             if let Some(ref c) = creds {
                 let method = opts.method.as_str();
-                self.auth
+                self.session
+                    .auth
                     .dispatcher
                     .preemptive_auth(c, &url.full_path(), method)
             } else {
                 None
             }
         } else if self
+            .session
             .auth
             .basic_authed_hosts
             .contains(&basic_auth_host_key(&url.host, url.port))
@@ -264,13 +272,13 @@ impl Retriever {
             match h2_response {
                 Some((r, reader)) => {
                     // The body streams from the h2 RecvStream — no buffering.
-                    self.transfer.inflight =
+                    self.request.transfer.inflight =
                         Some(InFlightResponse::h2_streaming(reader, req.method));
                     Ok(r)
                 }
                 None => {
                     let (r, leftover, source, return_info) = self.do_http_request(req, url)?;
-                    self.transfer.inflight = Some(InFlightResponse::from_head(
+                    self.request.transfer.inflight = Some(InFlightResponse::from_head(
                         &r,
                         leftover,
                         source,
@@ -284,7 +292,7 @@ impl Retriever {
         #[cfg(not(feature = "http2"))]
         {
             let (r, leftover, source, return_info) = self.do_http_request(req, url)?;
-            self.transfer.inflight = Some(InFlightResponse::from_head(
+            self.request.transfer.inflight = Some(InFlightResponse::from_head(
                 &r,
                 leftover,
                 source,

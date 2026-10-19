@@ -228,7 +228,12 @@ impl Retriever {
                 output_path.display()
             ));
         }
-        let resume_for_bar = self.transfer.transfer_resume_for_bar.take().unwrap_or(0);
+        let resume_for_bar = self
+            .request
+            .transfer
+            .transfer_resume_for_bar
+            .take()
+            .unwrap_or(0);
         self.finalize_transfer_accounting(
             body_bytes_read + resume_for_bar,
             body_bytes_read,
@@ -246,7 +251,7 @@ impl Retriever {
             resp_meta,
             output_path,
             self.config.warc.digests,
-            self.transfer.last_server_ip.replace(None),
+            self.request.transfer.last_server_ip.replace(None),
         );
 
         // Set extended attributes if enabled
