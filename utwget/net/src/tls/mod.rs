@@ -28,9 +28,12 @@ use std::path::PathBuf;
 pub use ut_core::error::TlsError;
 use ut_core::{CheckCertMode, SecureProtocol};
 
+#[cfg(feature = "tls-rustls")]
 mod policies;
+#[cfg(feature = "tls-rustls")]
 pub mod rustls_impl;
 
+#[cfg(feature = "tls-rustls")]
 #[doc(hidden)]
 pub use policies::parse_cipher_list;
 
