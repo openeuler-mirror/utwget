@@ -918,15 +918,7 @@ impl Retriever {
         self.store_ftp_session(session);
 
         let elapsed = start.elapsed();
-        self.progress.finish(FinishStatus::Success {
-            downloaded: total_bytes,
-            elapsed,
-        });
-
-        self.add_downloaded(total_bytes);
-        if let Some(err) = self.quota_exceeded_after_transfer() {
-            return Err(err);
-        }
+        self.finalize_transfer_accounting(total_bytes, total_bytes, elapsed)?;
 
         if let Some(mdtm) = mdtm {
             apply_file_timestamp(output_path, mdtm);
@@ -1033,17 +1025,6 @@ impl Retriever {
             fs::remove_file(output_path).map_err(RetrieveError::Io)?;
         }
         Ok(())
-    }
-
-    /// 两分支共享（此前复制两份）。`>= u64::MAX` 意为未设置配额。
-    fn quota_exceeded_after_transfer(&self) -> Option<RetrieveError> {
-        if self.session_downloaded() > self.config.quota.unwrap_or(u64::MAX) {
-            return Some(RetrieveError::Protocol(WgetError::QuotaExceeded {
-                downloaded: self.session_downloaded(),
-                quota: self.config.quota.unwrap_or(0),
-            }));
-        }
-        None
     }
 }
 

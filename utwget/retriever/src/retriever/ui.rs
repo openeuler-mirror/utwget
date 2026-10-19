@@ -8,13 +8,11 @@
 use super::Retriever;
 use crate::types::{BodyResult, ProtocolState, ResponseMeta, RetrieveError, RetrieveOutcome};
 use crate::utils::adjust_file_extension;
-use crate::FinishStatus;
 use chrono::Local;
 use log::warn;
 use std::fs;
 use std::path::Path;
 use ut_core::url::ParsedUrl;
-use ut_core::WgetError;
 use ut_http::request::HttpRequest;
 use ut_http::response::HttpResponse;
 
@@ -232,18 +230,12 @@ impl Retriever {
                 output_path.display()
             ));
         }
-        self.progress.finish(FinishStatus::Success {
-            downloaded: body_bytes_read + self.transfer.transfer_resume_for_bar.take().unwrap_or(0),
+        let resume_for_bar = self.transfer.transfer_resume_for_bar.take().unwrap_or(0);
+        self.finalize_transfer_accounting(
+            body_bytes_read + resume_for_bar,
+            body_bytes_read,
             elapsed,
-        });
-
-        self.add_downloaded(body_bytes_read);
-        if self.session_downloaded() > self.config.quota.unwrap_or(u64::MAX) {
-            return Err(RetrieveError::Protocol(WgetError::QuotaExceeded {
-                downloaded: self.session_downloaded(),
-                quota: self.config.quota.unwrap_or(0),
-            }));
-        }
+        )?;
         state.last_content_length = Some(body_bytes_read);
         state.head_done = true;
 
