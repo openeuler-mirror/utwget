@@ -224,7 +224,16 @@ impl HstsStore {
         // 先打开文件获取 fd，再对 fd 做权限检查，最后从同一 fd 读取。
         let file = match std::fs::File::open(path) {
             Ok(f) => f,
-            Err(_) => return Ok(()), // 文件不存在或其他错误，静默返回
+            // Absent file: nothing to load. Any other error (e.g. permission
+            // denied) must surface instead of silently disabling HSTS.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => {
+                return Err(WgetError::ProtocolIo(format!(
+                    "failed to open HSTS file {}: {}",
+                    path.display(),
+                    e
+                )))
+            }
         };
 
         // Security check: refuse to load HSTS data from a world-writable file
@@ -285,7 +294,9 @@ impl HstsStore {
             let created = chrono::TimeZone::timestamp_opt(&chrono::Utc, created_ts, 0)
                 .single()
                 .unwrap_or_else(chrono::Utc::now);
-            let expires_ts = created_ts.saturating_add(max_age as i64);
+            // `max_age as i64` could wrap negative for a huge max-age,
+            // placing `expires` in the past and silently disabling the entry.
+            let expires_ts = created_ts.saturating_add(i64::try_from(max_age).unwrap_or(i64::MAX));
             let expires = chrono::TimeZone::timestamp_opt(&chrono::Utc, expires_ts, 0)
                 .single()
                 .unwrap_or_else(chrono::Utc::now);
@@ -383,7 +394,7 @@ impl HstsStore {
 
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
-                .map_err(|e| WgetError::CannotCreateDir(e.to_string().into()))?;
+                .map_err(|_| WgetError::CannotCreateDir(parent.to_path_buf()))?;
         }
 
         let mut content = String::new();
