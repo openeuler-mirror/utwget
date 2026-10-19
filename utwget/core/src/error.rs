@@ -344,6 +344,9 @@ impl WgetError {
                 // .
                 | WgetError::FtpTransient(_)
                 | WgetError::Http { status: 500..=599, .. }
+                // 408 Request Timeout / 429 Too Many Requests are transient
+                // and retryable, like GNU wget.
+                | WgetError::Http { status: 408 | 429, .. }
                 | WgetError::BodyTruncated { .. }
                 | WgetError::StaleConnection // NOT TooManyRedirects: the redirect limit is terminal
                                              // Re-walking the whole chain from hop 1 per --tries with
