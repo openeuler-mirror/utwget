@@ -240,7 +240,14 @@ impl Retriever {
         self.apply_server_timestamp(output_path, resp_meta);
 
         #[cfg(feature = "warc")]
-        self.write_warc_record(&url.display(), response, resp_meta, output_path);
+        self.warc_sink.write_response_record(
+            &url.display(),
+            response,
+            resp_meta,
+            output_path,
+            self.config.warc.digests,
+            self.transfer.last_server_ip.replace(None),
+        );
 
         // Set extended attributes if enabled
         if self.config.xattr {

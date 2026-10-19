@@ -1,10 +1,9 @@
 //! WARC record assembly for the retriever.
 //!
-//! Split from the monolithic `retriever.rs` . Declared
-//! as a CHILD module of `retriever` so `Retriever`'s private fields remain
-//! accessible without widening visibility. Feature-gated: compiled only
-//! when the `warc` feature is enabled (the methods carry their own cfg
-//! gates so the module itself can be unconditional).
+//! [`WarcSink`] owns the per-run WARC writer handle and the request id linking
+//! a request record to its response record, so the `Retriever` no longer
+//! carries those fields. The shared download-registry accessors stay on
+//! `Retriever` (they are not WARC-specific).
 
 #[cfg(feature = "warc")]
 use super::split_request_wire;
@@ -19,29 +18,41 @@ use chrono::Utc;
 #[cfg(feature = "warc")]
 use log::warn;
 #[cfg(feature = "warc")]
+use std::sync::Arc;
+#[cfg(feature = "warc")]
 use ut_core::url::ParsedUrl;
 #[cfg(feature = "warc")]
 use ut_http::request::HttpRequest;
 #[cfg(feature = "warc")]
 use ut_http::response::HttpResponse;
+#[cfg(feature = "warc")]
+use ut_warc::WarcWriterImpl;
 
-impl Retriever {
-    /// Write a WARC record for the downloaded response.
-    ///
-    /// Only active when the `warc` feature is enabled and a WARC writer
-    /// has been initialized.
-    ///
-    /// # Arguments
-    ///
-    /// * `url` - The URL string.
-    /// * `response` - The HTTP response.
-    /// * `meta` - The response metadata.
-    ///
-    /// Write a WARC Request record for the outgoing HTTP/1.1 exchange
-    /// (see module docs and the review's feature-completeness item).
-    #[cfg(feature = "warc")]
-    pub(crate) fn write_warc_request_record(&mut self, request: &HttpRequest, url: &ParsedUrl) {
-        if self.warc.is_none() {
+/// Per-run WARC writing state.
+#[cfg(feature = "warc")]
+pub(crate) struct WarcSink {
+    writer: Option<Arc<std::sync::Mutex<WarcWriterImpl>>>,
+    last_request_id: Option<String>,
+}
+
+#[cfg(feature = "warc")]
+impl WarcSink {
+    /// An inactive sink (no writer bound yet).
+    pub(crate) fn new() -> Self {
+        Self {
+            writer: None,
+            last_request_id: None,
+        }
+    }
+
+    /// Bind (or clear) the shared WARC writer.
+    pub(crate) fn set_writer(&mut self, writer: Option<Arc<std::sync::Mutex<WarcWriterImpl>>>) {
+        self.writer = writer;
+    }
+
+    /// Write a WARC Request record for the outgoing HTTP/1.1 exchange.
+    pub(crate) fn write_request_record(&mut self, request: &HttpRequest, url: &ParsedUrl) {
+        if self.writer.is_none() {
             return;
         }
         let wire = match request.serialize() {
@@ -52,7 +63,7 @@ impl Retriever {
             }
         };
         let (header_bytes, body) = split_request_wire(&wire);
-        if let Some(warc) = &self.warc {
+        if let Some(warc) = &self.writer {
             // H2 桥接未来写入 request 记录时传 HTTP/2.0 即可）。
             let mut warc = warc.lock().unwrap_or_else(|e| e.into_inner());
             match warc.write_request(
@@ -73,22 +84,23 @@ impl Retriever {
         }
     }
 
-    #[cfg(feature = "warc")]
-    pub(crate) fn write_warc_record(
+    /// Write a WARC Response record for a downloaded response.
+    pub(crate) fn write_response_record(
         &mut self,
         url: &str,
         response: &HttpResponse,
         meta: &ResponseMeta,
         output_path: &std::path::Path,
+        digests: bool,
+        server_ip: Option<String>,
     ) {
-        if let Some(warc) = &self.warc {
+        if let Some(warc) = &self.writer {
             let date = Utc::now();
             let header_bytes = serialize_headers(&response.headers);
             let ct = meta
                 .content_type
                 .as_deref()
                 .unwrap_or("application/octet-stream");
-            let server_ip = self.transfer.last_server_ip.replace(None);
             let http_version = meta.http_version.as_deref().unwrap_or("HTTP/1.1");
             let concurrent_to = self.last_request_id.take();
             if output_path.exists() {
@@ -97,8 +109,8 @@ impl Retriever {
                         // The digest pass reads the body file and runs OUTSIDE
                         // the shared-writer lock, so parallel workers are only
                         // serialized on the actual append.
-                        match ut_warc::WarcWriterImpl::compute_response_digests(
-                            self.config.warc.digests,
+                        match WarcWriterImpl::compute_response_digests(
+                            digests,
                             http_version,
                             response.status_code,
                             &header_bytes,
@@ -148,7 +160,9 @@ impl Retriever {
             }
         }
     }
+}
 
+impl Retriever {
     /// Returns a locked handle to the download registry.
     ///
     /// The registry lives behind `Arc<Mutex<>>` so it can be shared across

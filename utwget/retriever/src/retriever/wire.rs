@@ -324,7 +324,7 @@ impl Retriever {
         // 对 WARC 语义（请求在前）且覆盖重定向跳。H2 无 HTTP/1.1 线上
         // 格式，不记录。
         #[cfg(feature = "warc")]
-        self.write_warc_request_record(request, url);
+        self.warc_sink.write_request_record(request, url);
 
         let use_proxy = self.config.proxy.use_proxy && is_url_proxied(url, &self.config);
 
