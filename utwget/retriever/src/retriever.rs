@@ -172,12 +172,9 @@ pub struct Retriever {
     /// Per-transfer scratch state: the in-flight response, resume
     /// bookkeeping and the redirect chain.
     pub(crate) transfer: TransferState,
-    /// Recursion guard for FTP directory downloads: retrieve_ftp descends
-    /// into subdirectories through nested retrieve calls, and without a cap
-    /// a pathological server (deep tree) could overflow the stack. The
-    /// registry's visited-check breaks *cycles*; this caps absolute depth.
-    pub(crate) ftp_dir_depth: std::cell::Cell<u32>,
-    pub(crate) ftp_session: Option<crate::ftp::FtpSession>,
+    /// FTP-specific session state (directory-recursion guard and the cached
+    /// control connection).
+    pub(crate) ftp: FtpState,
 }
 
 /// State scoped to a single redirect chain.
@@ -265,6 +262,19 @@ impl DownloadPolicy {
             shared.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
         }
     }
+}
+
+/// FTP-specific session state.
+///
+/// `dir_depth` guards directory recursion (a pathological deep tree would
+/// otherwise overflow the stack; the download registry's visited-check only
+/// breaks *cycles*); `session` caches the control connection for reuse.
+#[derive(Default)]
+pub(crate) struct FtpState {
+    /// Absolute FTP directory recursion depth.
+    pub(crate) dir_depth: std::cell::Cell<u32>,
+    /// Cached FTP/FTPS control connection.
+    pub(crate) session: Option<crate::ftp::FtpSession>,
 }
 
 /// Per-session HTTP authentication state.
@@ -531,8 +541,7 @@ impl Retriever {
             last_request_id: None,
             transfer: TransferState::default(),
 
-            ftp_dir_depth: std::cell::Cell::new(0),
-            ftp_session: None,
+            ftp: FtpState::default(),
         };
 
         #[cfg(feature = "warc")]
