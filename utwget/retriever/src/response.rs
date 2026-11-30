@@ -234,7 +234,7 @@ fn read_one_response_head_with_prefix<R: Read>(
     loop {
         if let Some(body_start) = ut_http::response::find_header_end(prefix) {
             let response = ut_http::response::parse_response_head(&prefix[..body_start])
-                .ok_or_else(|| RetrieveError::Protocol(WgetError::ProtocolIo("failed to parse HTTP response".into())))?;
+                .ok_or_else(|| RetrieveError::Protocol(WgetError::MalformedResponse("unparseable response head".into())))?;
             let leftover: Vec<u8> = prefix[body_start..].to_vec();
             return Ok((response, leftover));
         }
