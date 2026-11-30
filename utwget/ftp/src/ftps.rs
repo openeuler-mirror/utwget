@@ -16,6 +16,20 @@ use crate::command::FtpResponse;
 use crate::client::{FtpError, validate_ftp_input};
 use ut_core::types::SecureProtocol;
 
+/// HTTP CONNECT proxy tunnel for FTPS connections.
+///
+/// When set, BOTH the control connection and every passive data
+/// connection are established through an HTTP CONNECT tunnel to the
+/// proxy (the plain-FTP engine already honors --ftp-proxy; without
+/// this, FTPS would silently bypass the proxy).
+#[derive(Debug, Clone)]
+struct HttpProxyTunnel {
+    host: String,
+    port: u16,
+    user: Option<String>,
+    password: Option<String>,
+}
+
 /// FTPS configuration
 #[derive(Debug, Clone)]
 pub struct FtpsConfig {
@@ -223,6 +237,8 @@ pub struct FtpsClient {
     current_dir: String,
     config: FtpsConfig,
     is_tls: bool,
+    /// Optional HTTP CONNECT proxy tunnel (--ftp-proxy applied to FTPS).
+    http_proxy: Option<HttpProxyTunnel>,
     /// Unconsumed plaintext bytes from a previously read TLS record. When
     /// one TLS record delivers TWO FTP responses (e.g. "150 ...\r\n226
     /// ...\r\n" in a single burst), the second response must be preserved
@@ -329,6 +345,7 @@ impl FtpsClient {
             current_dir: String::new(),
             config: FtpsConfig::default(),
             is_tls: false,
+            http_proxy: None,
             pending_response_bytes: Vec::new(),
             tls_config_cache: None,
             data_timeout: Duration::from_secs(60),
@@ -347,9 +364,79 @@ impl FtpsClient {
             current_dir: String::new(),
             config,
             is_tls: false,
+            http_proxy: None,
             pending_response_bytes: Vec::new(),
             tls_config_cache: None,
             data_timeout: Duration::from_secs(60),
+        }
+    }
+
+    /// Route control and passive data connections through an HTTP CONNECT
+    /// proxy (production counterpart: retriever wires `--ftp-proxy` here for
+    /// `ftps://` URLs).
+    pub fn with_http_proxy(
+        mut self,
+        host: String,
+        port: u16,
+        user: Option<String>,
+        password: Option<String>,
+    ) -> Self {
+        self.http_proxy = Some(HttpProxyTunnel {
+            host,
+            port,
+            user,
+            password,
+        });
+        self
+    }
+
+    /// Establish a TCP connection to `host:port`, going through the HTTP
+    /// CONNECT proxy when one is configured.
+    ///
+    /// The CONNECT response is consumed by `connect_via_proxy` byte
+    /// exactly up to the header terminator, so no TLS handshake bytes are
+    /// ever lost to the tunnel setup.
+    fn open_tcp(
+        &self,
+        host: &str,
+        port: u16,
+        timeout: Duration,
+    ) -> Result<TcpStream, FtpError> {
+        if let Some(p) = &self.http_proxy {
+            ut_net::proxy::connect_via_proxy(
+                &p.host,
+                p.port,
+                host,
+                port,
+                timeout,
+                timeout,
+                p.user.as_deref(),
+                p.password.as_deref(),
+            )
+            .map_err(|e| FtpError::Connect(e.to_string()))
+        } else {
+            TcpStream::connect(format!("{}:{}", host, port))
+                .map_err(|e| FtpError::Connect(e.to_string()))
+        }
+    }
+
+    /// Target for passive data connections.
+    ///
+    /// Without a proxy the PASV/EPSV-advertised address is used as-is.
+    /// Through a proxy we always tunnel to the CONTROL host at the
+    /// advertised port: the advertised IP often is only reachable from
+    /// the server's own network (not the proxy's), and connecting to the
+    /// control host instead also neutralizes the FTP bounce attack, since
+    /// the advertised IP:port is never dialed.
+    fn data_connect(&self, advertised_host: &str, port: u16) -> Result<TcpStream, FtpError> {
+        if self.http_proxy.is_some() {
+            let host = self
+                .host
+                .clone()
+                .unwrap_or_else(|| advertised_host.to_string());
+            self.open_tcp(&host, port, self.data_timeout)
+        } else {
+            self.open_tcp(advertised_host, port, self.data_timeout)
         }
     }
 
@@ -369,9 +456,7 @@ impl FtpsClient {
 
     /// Connect using implicit FTPS (direct TLS to port 990)
     pub fn connect_implicit(&mut self, host: &str, port: u16) -> Result<FtpResponse, FtpError> {
-        let addr = format!("{}:{}", host, port);
-        let stream = TcpStream::connect(&addr)
-            .map_err(|e| FtpError::Connect(e.to_string()))?;
+        let stream = self.open_tcp(host, port, Duration::from_secs(30))?;
         stream.set_read_timeout(Some(Duration::from_secs(30))).ok();
 
         // Perform TLS handshake immediately
@@ -391,9 +476,7 @@ impl FtpsClient {
     /// Connect using explicit FTPS (connect to port 21, then upgrade with AUTH TLS)
     pub fn connect_explicit(&mut self, host: &str, port: u16) -> Result<FtpResponse, FtpError> {
         // First connect as plain FTP
-        let addr = format!("{}:{}", host, port);
-        let stream = TcpStream::connect(&addr)
-            .map_err(|e| FtpError::Connect(e.to_string()))?;
+        let stream = self.open_tcp(host, port, Duration::from_secs(30))?;
         stream.set_read_timeout(Some(Duration::from_secs(30))).ok();
 
         // Read welcome message
@@ -1002,16 +1085,21 @@ impl FtpsClient {
             .map_err(|_| FtpError::ParseError(format!("invalid PASV address: {}", host)))?;
         // GNU wget does NOT validate the PASV IP (ftp.c connects directly);
         // a mismatch (NAT'd data server) is a warning, not an error (M12).
-        if let Some(peer_ip) = self.control_peer_ip() {
-            if validate_pasv_ip(pasv_ip, Some(peer_ip)).is_err() {
-                log::warn!(
-                    "FTPS PASV address {}:{} does not match control connection peer {}; \
-                     connecting anyway (possible FTP bounce attack, GNU wget behavior)",
-                    host, port, peer_ip
-                );
+        // Through a proxy the check is meaningless (the control peer is the
+        // proxy) and the advertised address is never dialed anyway
+        // (data_connect tunnels to the control host), so skip it.
+        if self.http_proxy.is_none() {
+            if let Some(peer_ip) = self.control_peer_ip() {
+                if validate_pasv_ip(pasv_ip, Some(peer_ip)).is_err() {
+                    log::warn!(
+                        "FTPS PASV address {}:{} does not match control connection peer {}; \
+                         connecting anyway (possible FTP bounce attack, GNU wget behavior)",
+                        host, port, peer_ip
+                    );
+                }
+            } else {
+                log::warn!("cannot determine FTPS control connection peer for PASV validation");
             }
-        } else {
-            log::warn!("cannot determine FTPS control connection peer for PASV validation");
         }
 
         Ok((host, port))
@@ -1041,6 +1129,16 @@ impl FtpsClient {
     /// This is the FTPS counterpart of plain FTP's `enter_active_mode()`
     /// in data_conn.rs. The control channel is already TLS-wrapped.
     fn enter_active(&mut self) -> Result<std::net::TcpListener, FtpError> {
+        // Active mode cannot work through an HTTP CONNECT proxy: the proxy
+        // only forwards client-initiated tunnels and cannot route the
+        // server's reverse data connection back to the client.
+        if self.http_proxy.is_some() {
+            return Err(FtpError::DataConnectFailed(
+                "active FTPS mode (--no-passive-ftp) cannot be combined with --ftp-proxy; \
+                 use passive mode instead"
+                    .into(),
+            ));
+        }
         // H-7: advertise the CONTROL connection's local IP (GNU wget uses
         // getsockname, ftp-basic.c), not the listener's — binding to
         // 0.0.0.0 and reading the listener's local_addr() advertises
@@ -1143,9 +1241,7 @@ impl FtpsClient {
             stream
         } else {
             // Passive mode: connect to the server's data port
-            let stream = TcpStream::connect(format!("{}:{}", data_host, data_port))
-                .map_err(|e| FtpError::DataConnectFailed(e.to_string()))?;
-            stream
+            self.data_connect(&data_host, data_port)?
         };
         // Apply the configured data timeout (M14: honors
         // --timeout/--read-timeout via with_timeout; default 60s). Without
@@ -1253,8 +1349,7 @@ impl FtpsClient {
             log::debug!("FTPS active mode data connection from {}", addr);
             stream
         } else {
-            TcpStream::connect(format!("{}:{}", data_host, data_port))
-                .map_err(|e| FtpError::DataConnectFailed(e.to_string()))?
+            self.data_connect(&data_host, data_port)?
         };
         // Apply the configured data timeout (M14).
         data_tcp

@@ -578,7 +578,7 @@ fn ntlm_type2_must_not_corrupt_params_of_other_schemes() {
 #[cfg(feature = "auth-ntlm")]
 #[test]
 fn ntlm_authenticator_produces_type3_from_type2() {
-    use ut_http::auth::ntlm::NtlmAuthenticator;
+    
 
     let challenges = AuthChallenge::from_www_authenticate(&format!("NTLM {}", NTLM_TYPE2_B64));
     let mut dispatcher = AuthDispatcher::new();
@@ -605,7 +605,7 @@ fn ntlm_authenticator_produces_type3_from_type2() {
 #[cfg(feature = "auth-ntlm")]
 #[test]
 fn ntlm_no_challenge_data_emits_type1() {
-    use ut_http::auth::ntlm::NtlmAuthenticator;
+    
 
     let challenge = AuthChallenge {
         scheme: AuthScheme::Ntlm,

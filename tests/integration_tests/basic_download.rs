@@ -289,7 +289,9 @@ fn test_cookie_jar_save_to_writer() {
     let mut output = Vec::new();
     jar.save_to_writer(&mut output, false).unwrap();
     let text = String::from_utf8(output).unwrap();
-    assert!(text.contains("# Netscape HTTP Cookie File"));
+    // Header must match GNU wget's (cookies.c:1385-1387), which writes
+    // "# HTTP Cookie File" — NOT the curl-style "# Netscape HTTP Cookie File".
+    assert!(text.contains("# HTTP Cookie File"));
     assert!(text.contains("name"));
 }
 
