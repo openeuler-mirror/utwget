@@ -2418,20 +2418,49 @@ impl Retriever {
     pub fn save_state(&self) {
         // Save cookies
         if let Some(ref cookie_file) = self.config.cookie.output_file {
-            match fs::OpenOptions::new().create(true).write(true).truncate(true).open(cookie_file) {
-                Ok(file) => {
-                    // Restrict permissions to 0600 (owner-only) to protect
-                    // session auth tokens, matching GNU wget behavior.
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::PermissionsExt;
-                        let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
+            // 0600 must be applied AT OPEN TIME (mode(0o600)): the previous
+            // open-then-chmod sequence left a world/group-readable window
+            // containing session auth tokens (arch M2 — same fix as the
+            // HSTS writer, hsts.rs).
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                match fs::OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(true)
+                    .mode(0o600)
+                    .open(cookie_file)
+                {
+                    Ok(file) => {
+                        if let Err(e) = self.cookie_jar.save_to_writer(
+                            file,
+                            self.config.cookie.keep_session_cookies,
+                        ) {
+                            warn!("failed to save cookies to {}: {}", cookie_file.display(), e);
+                        }
                     }
-                    if let Err(e) = self.cookie_jar.save_to_writer(file, self.config.cookie.keep_session_cookies) {
-                        warn!("failed to save cookies to {}: {}", cookie_file.display(), e);
-                    }
+                    Err(e) => warn!("failed to create cookie file {}: {}", cookie_file.display(), e),
                 }
-                Err(e) => warn!("failed to create cookie file {}: {}", cookie_file.display(), e),
+            }
+            #[cfg(not(unix))]
+            {
+                match fs::OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(true)
+                    .open(cookie_file)
+                {
+                    Ok(file) => {
+                        if let Err(e) = self.cookie_jar.save_to_writer(
+                            file,
+                            self.config.cookie.keep_session_cookies,
+                        ) {
+                            warn!("failed to save cookies to {}: {}", cookie_file.display(), e);
+                        }
+                    }
+                    Err(e) => warn!("failed to create cookie file {}: {}", cookie_file.display(), e),
+                }
             }
         }
 
