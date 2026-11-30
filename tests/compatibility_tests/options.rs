@@ -22,6 +22,7 @@ mod tests {
     // ========== 帮助选项 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_help_long() {
         let ctx = TestContext::new("help").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["--help"]);
@@ -34,6 +35,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_help_short() {
         let ctx = TestContext::new("help_short").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["-h"]);
@@ -45,6 +47,7 @@ mod tests {
     // ========== 版本选项 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_version_long() {
         let ctx = TestContext::new("version").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["--version"]);
@@ -60,6 +63,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_version_short() {
         let ctx = TestContext::new("version_short").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["-V"]);
@@ -71,6 +75,7 @@ mod tests {
     // ========== 输出选项 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_output_file() {
         let ctx = TestContext::new("output").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["-O", "test.txt", "http://example.com/"]);
@@ -81,6 +86,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_output_document() {
         let ctx = TestContext::new("output_doc").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["--output-document=test.txt", "http://example.com/"]);
@@ -90,6 +96,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_directory_prefix() {
         let ctx = TestContext::new("dir_prefix").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["-P", "downloads", "http://example.com/"]);
@@ -101,6 +108,7 @@ mod tests {
     // ========== 日志选项 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_quiet() {
         let ctx = TestContext::new("quiet").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["-q", "http://example.com/"]);
@@ -110,6 +118,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_verbose() {
         let ctx = TestContext::new("verbose").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["-v", "http://example.com/"]);
@@ -119,6 +128,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_debug() {
         let ctx = TestContext::new("debug").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["-d", "http://example.com/"]);
@@ -130,6 +140,7 @@ mod tests {
     // ========== 递归选项 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_recursive() {
         let ctx = TestContext::new("recursive").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["-r", "http://example.com/"]);
@@ -139,6 +150,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_level() {
         let ctx = TestContext::new("level").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["-r", "-l", "2", "http://example.com/"]);
@@ -148,6 +160,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_mirror() {
         let ctx = TestContext::new("mirror").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["-m", "http://example.com/"]);
@@ -159,6 +172,7 @@ mod tests {
     // ========== 超时选项 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_timeout() {
         let ctx = TestContext::new("timeout").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["-T", "30", "http://example.com/"]);
@@ -168,6 +182,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_connect_timeout() {
         let ctx = TestContext::new("connect_timeout").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["--connect-timeout=10", "http://example.com/"]);
@@ -177,6 +192,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_read_timeout() {
         let ctx = TestContext::new("read_timeout").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["--read-timeout=30", "http://example.com/"]);
@@ -188,6 +204,7 @@ mod tests {
     // ========== 重试选项 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_tries() {
         let ctx = TestContext::new("tries").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["-t", "3", "http://example.com/"]);
@@ -197,6 +214,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_retry_connrefused() {
         let ctx = TestContext::new("retry_connrefused").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["--retry-connrefused", "http://example.com/"]);
@@ -208,6 +226,7 @@ mod tests {
     // ========== 认证选项 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_user_password() {
         let ctx = TestContext::new("auth").expect("Failed to create context");
         let comparison = compare_options(&ctx,
@@ -218,6 +237,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_user_password() {
         let ctx = TestContext::new("auth_generic").expect("Failed to create context");
         let comparison = compare_options(&ctx,
@@ -230,6 +250,7 @@ mod tests {
     // ========== 代理选项 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_no_proxy() {
         let ctx = TestContext::new("no_proxy").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["--no-proxy", "http://example.com/"]);
@@ -241,6 +262,7 @@ mod tests {
     // ========== HTTPS 选项 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_no_check_certificate() {
         let ctx = TestContext::new("no_cert").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["--no-check-certificate", "https://example.com/"]);
@@ -250,6 +272,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_secure_protocol() {
         let ctx = TestContext::new("secure_proto").expect("Failed to create context");
         let comparison = compare_options(&ctx,
@@ -262,6 +285,7 @@ mod tests {
     // ========== 复合短选项 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_compound_short_options() {
         let ctx = TestContext::new("compound").expect("Failed to create context");
 
@@ -285,6 +309,7 @@ mod tests {
     // ========== 无效选项测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_invalid_option() {
         let ctx = TestContext::new("invalid").expect("Failed to create context");
         let comparison = compare_options(&ctx, &["--invalid-option"]);
@@ -297,6 +322,7 @@ mod tests {
     // ========== 冲突选项测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_conflicting_options() {
         let ctx = TestContext::new("conflict").expect("Failed to create context");
 

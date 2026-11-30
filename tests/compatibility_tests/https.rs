@@ -27,6 +27,7 @@ mod tests {
     // ========== 基本 HTTPS 下载 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_download() {
         require_network!();
 
@@ -40,6 +41,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_small_file() {
         require_network!();
 
@@ -55,6 +57,7 @@ mod tests {
     // ========== 证书验证测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_no_check_certificate() {
         require_network!();
 
@@ -70,6 +73,7 @@ mod tests {
     // ========== TLS 版本测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_tls12() {
         require_network!();
 
@@ -83,6 +87,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_tls13() {
         require_network!();
 
@@ -99,6 +104,7 @@ mod tests {
     // ========== HSTS 测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_hsts() {
         require_network!();
 
@@ -114,6 +120,7 @@ mod tests {
     // ========== HTTPS 认证测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_basic_auth() {
         require_network!();
 
@@ -130,6 +137,7 @@ mod tests {
     // ========== HTTPS 重定向测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_redirect() {
         require_network!();
 
@@ -145,6 +153,7 @@ mod tests {
     // ========== HTTPS POST 测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_post() {
         require_network!();
 
@@ -160,6 +169,7 @@ mod tests {
     // ========== 大文件下载测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_large_file() {
         require_network!();
 

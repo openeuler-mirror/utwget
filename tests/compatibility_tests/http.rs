@@ -29,6 +29,7 @@ mod tests {
     // ========== 基本下载测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_download_small_file() {
         require_network!();
 
@@ -51,6 +52,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_download_with_output() {
         require_network!();
 
@@ -67,6 +69,7 @@ mod tests {
     // ========== 重定向测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_redirect_follow() {
         require_network!();
 
@@ -82,6 +85,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_redirect_max() {
         require_network!();
 
@@ -100,6 +104,7 @@ mod tests {
     // ========== 认证测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_basic_auth() {
         require_network!();
 
@@ -116,6 +121,7 @@ mod tests {
     // ========== User-Agent 测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_user_agent() {
         require_network!();
 
@@ -132,6 +138,7 @@ mod tests {
     // ========== 超时测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_timeout() {
         require_network!();
 
@@ -149,6 +156,7 @@ mod tests {
     // ========== POST 请求测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_post_data() {
         require_network!();
 
@@ -165,6 +173,7 @@ mod tests {
     // ========== 头部测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_custom_header() {
         require_network!();
 
@@ -181,6 +190,7 @@ mod tests {
     // ========== Cookie 测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_cookies() {
         require_network!();
 
@@ -197,6 +207,7 @@ mod tests {
     // ========== 递归下载测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_recursive_depth_1() {
         require_network!();
 
@@ -214,6 +225,7 @@ mod tests {
     // ========== 断点续传测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_resume() {
         require_network!();
 

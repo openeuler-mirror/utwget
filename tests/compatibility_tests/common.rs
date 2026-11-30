@@ -279,6 +279,7 @@ mod tests {
     use super::*;
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_context_creation() {
         let ctx = TestContext::new("test_context").expect("Failed to create context");
         assert!(ctx.wget_dir.exists());
@@ -286,6 +287,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_wget_version() {
         let ctx = TestContext::new("version").expect("Failed to create context");
         let result = ctx.run_wget(&["--version"]).expect("Failed to run wget");
@@ -294,6 +296,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_utwget_version() {
         let ctx = TestContext::new("version").expect("Failed to create context");
         let result = ctx.run_utwget(&["--version"]).expect("Failed to run utwget");

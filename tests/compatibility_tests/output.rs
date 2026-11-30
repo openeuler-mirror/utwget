@@ -12,6 +12,7 @@ mod tests {
     // ========== 帮助输出格式 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_help_format() {
         let ctx = TestContext::new("help_format").expect("Failed to create context");
 
@@ -62,6 +63,7 @@ mod tests {
     // ========== 版本输出格式 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_version_format() {
         let ctx = TestContext::new("version_format").expect("Failed to create context");
 
@@ -83,6 +85,7 @@ mod tests {
     // ========== 错误输出格式 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_error_format_invalid_url() {
         let ctx = TestContext::new("error_format").expect("Failed to create context");
 
@@ -98,6 +101,7 @@ mod tests {
     }
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_error_format_nonexistent_host() {
         require_network!();
 
@@ -119,6 +123,7 @@ mod tests {
     // ========== 进度输出格式 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_progress_format() {
         require_network!();
 
@@ -141,6 +146,7 @@ mod tests {
     // ========== 服务器响应头格式 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_server_response_format() {
         require_network!();
 
@@ -162,6 +168,7 @@ mod tests {
     // ========== 重定向输出格式 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_redirect_output_format() {
         require_network!();
 
@@ -184,6 +191,7 @@ mod tests {
     // ========== 认证失败输出格式 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_auth_failure_format() {
         require_network!();
 
@@ -207,6 +215,7 @@ mod tests {
     // ========== 保存文件输出格式 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_save_output_format() {
         require_network!();
 
@@ -229,6 +238,7 @@ mod tests {
     // ========== 断点续传输出格式 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_resume_output_format() {
         require_network!();
 
@@ -247,6 +257,7 @@ mod tests {
     // ========== 退出码测试 ==========
 
     #[test]
+#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_exit_codes() {
         require_network!();
 
