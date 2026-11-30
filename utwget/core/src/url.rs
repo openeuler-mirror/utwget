@@ -27,7 +27,7 @@ use std::path::PathBuf;
 /// assert_eq!(url.host, "example.com");
 /// assert_eq!(url.port, 8080);
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedUrl {
     /// The original URL string as provided.
     pub original: String,
@@ -52,7 +52,10 @@ pub struct ParsedUrl {
     /// Optional username for authentication.
     pub user: Option<String>,
     /// Optional password for authentication.
-    pub password: Option<String>,
+    /// URL-embedded password, zeroized on drop (arch 4.5): ParsedUrl is
+    /// cloned freely (recursive workers, registry keys), so a plain String
+    /// would leave credential copies scattered in memory.
+    pub password: Option<zeroize::Zeroizing<String>>,
 }
 
 impl ParsedUrl {
@@ -134,7 +137,7 @@ impl ParsedUrl {
             dir,
             file,
             user,
-            password,
+            password: password.map(zeroize::Zeroizing::new),
         })
     }
 
@@ -867,5 +870,31 @@ mod host_header_tests {
     fn ipv6_https_default_port() {
         let url = ParsedUrl::parse("https://[2001:db8::1]/path").unwrap();
         assert_eq!(url.host_header(), "[2001:db8::1]");
+    }
+}
+
+// Manual Hash: `Zeroizing<String>` does not implement `Hash`, so the
+// derived implementation cannot be used. Must stay consistent with the
+// derived `PartialEq` (all fields, password via `as_str`).
+impl std::hash::Hash for ParsedUrl {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.original.hash(state);
+        self.scheme.hash(state);
+        self.host.hash(state);
+        self.port.hash(state);
+        self.path.hash(state);
+        self.params.hash(state);
+        self.query.hash(state);
+        self.fragment.hash(state);
+        self.dir.hash(state);
+        self.file.hash(state);
+        self.user.hash(state);
+        match &self.password {
+            Some(p) => {
+                state.write_u8(1);
+                p.as_str().hash(state);
+            }
+            None => state.write_u8(0),
+        }
     }
 }

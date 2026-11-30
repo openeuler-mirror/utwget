@@ -77,7 +77,7 @@ fn test_parse_url_with_query_and_fragment() {
 fn test_parse_url_with_user_info() {
     let url = ParsedUrl::parse("https://user:pass@example.com/path").unwrap();
     assert_eq!(url.user.as_deref(), Some("user"));
-    assert_eq!(url.password.as_deref(), Some("pass"));
+    assert_eq!(url.password.as_deref().map(String::as_str), Some("pass"));
     assert_eq!(url.host, "example.com");
 }
 
