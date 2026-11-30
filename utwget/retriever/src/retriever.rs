@@ -1704,6 +1704,12 @@ impl Retriever {
                 // Send request over TLS
                 let serialized = request.serialize().map_err(RetrieveError::Io)?;
                 debug!("HTTPS request over proxy tunnel:\n{}", crate::utils::redact_sensitive_headers(&String::from_utf8_lossy(&serialized)));
+                // Transport::write has write-all semantics by contract:
+                // rustls_impl.rs absorbs the whole buffer via
+                // writer().write_all() and then drains every pending TLS
+                // record (looping on partial TCP writes). Do NOT "fix" this
+                // to io::Write::write_all — Box<dyn Transport> is not
+                // std::io::Write.
                 tls_stream.write(&serialized).map_err(|e| RetrieveError::Protocol(WgetError::ProtocolIo(format!("write error: {}", e))))?;
 
                 let (response, leftover) = {
@@ -1752,6 +1758,7 @@ impl Retriever {
 
                 let serialized = request.serialize().map_err(RetrieveError::Io)?;
                 debug!("HTTPS request:\n{}", crate::utils::redact_sensitive_headers(&String::from_utf8_lossy(&serialized)));
+                // write-all semantics: see the proxy-tunnel call site above.
                 tls_stream.write(&serialized).map_err(|e| RetrieveError::Protocol(WgetError::ProtocolIo(format!("write error: {}", e))))?;
 
                 let (response, leftover) = {
