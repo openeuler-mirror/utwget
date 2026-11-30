@@ -14,6 +14,7 @@ fn test_url_queue_push_and_pop_bfs() {
         depth: 0,
         expect_html: true,
         expect_css: false,
+        inline_requisite: false,
     });
     queue.push(QueueEntry {
         redirect_count: 0,
@@ -22,6 +23,7 @@ fn test_url_queue_push_and_pop_bfs() {
         depth: 0,
         expect_html: true,
         expect_css: false,
+        inline_requisite: false,
     });
     assert_eq!(queue.len(), 2);
     let first = queue.pop().unwrap();
@@ -43,6 +45,7 @@ fn test_url_queue_dedup() {
         depth: 0,
         expect_html: true,
         expect_css: false,
+        inline_requisite: false,
     });
     queue.push(QueueEntry {
         redirect_count: 0,
@@ -51,6 +54,7 @@ fn test_url_queue_dedup() {
         depth: 1,
         expect_html: true,
         expect_css: false,
+        inline_requisite: false,
     });
     assert_eq!(queue.len(), 1);
 }
@@ -67,6 +71,7 @@ fn test_url_queue_dedup_ignores_fragment() {
         depth: 0,
         expect_html: true,
         expect_css: false,
+        inline_requisite: false,
     });
     queue.push(QueueEntry {
         redirect_count: 0,
@@ -75,6 +80,7 @@ fn test_url_queue_dedup_ignores_fragment() {
         depth: 1,
         expect_html: true,
         expect_css: false,
+        inline_requisite: false,
     });
     assert_eq!(queue.len(), 1);
 }
@@ -91,6 +97,7 @@ fn test_url_queue_max_depth_filter() {
         depth: 0,
         expect_html: true,
         expect_css: false,
+        inline_requisite: false,
     });
     queue.push(QueueEntry {
         redirect_count: 0,
@@ -99,6 +106,7 @@ fn test_url_queue_max_depth_filter() {
         depth: 1,
         expect_html: true,
         expect_css: false,
+        inline_requisite: false,
     });
     queue.push(QueueEntry {
         redirect_count: 0,
@@ -107,6 +115,7 @@ fn test_url_queue_max_depth_filter() {
         depth: 2,
         expect_html: true,
         expect_css: false,
+        inline_requisite: false,
     });
     assert_eq!(queue.len(), 2);
 }
@@ -123,6 +132,7 @@ fn test_url_queue_visited_tracking() {
         depth: 0,
         expect_html: true,
         expect_css: false,
+        inline_requisite: false,
     });
     let _ = queue.pop();
     assert!(queue.is_visited("http://example.com/a"));
@@ -150,6 +160,7 @@ fn test_url_queue_clear() {
         depth: 0,
         expect_html: true,
         expect_css: false,
+        inline_requisite: false,
     });
     assert_eq!(queue.len(), 1);
     queue.clear();
