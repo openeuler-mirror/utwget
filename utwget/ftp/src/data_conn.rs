@@ -276,7 +276,23 @@ pub fn enter_epsv(
     if resp.is_positive_completion {
         let parsed = parse_epsv_response(&resp.text)?;
         let addr = match parsed {
-            EpsvAddr::Resolved(a) => a,
+            EpsvAddr::Resolved(a) => {
+                // Bounce-attack awareness for the explicit-address EPSV form
+                // (arch M3): a malicious server can redirect the data
+                // connection to an arbitrary IP:port. Match the PASV path's
+                // stance (wget parity): WARN on control-peer mismatch and
+                // connect anyway — legitimate NAT setups advertise a
+                // different address.
+                if let Ok(peer) = ctrl.peer_addr() {
+                    if peer.ip() != a.ip() {
+                        log::warn!(
+                            "EPSV advertises {} but control connection peer is {} (possible FTP bounce attack); connecting anyway",
+                            a.ip(), peer.ip()
+                        );
+                    }
+                }
+                a
+            }
             EpsvAddr::UseControlPort(port) => {
                 let peer = ctrl.peer_addr().map_err(FtpCommandError::Io)?;
                 let mut sa = peer;
