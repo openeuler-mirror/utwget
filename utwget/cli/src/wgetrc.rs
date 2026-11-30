@@ -109,6 +109,16 @@ impl WgetrcParser {
     /// # Ok::<(), ut_core::error::WgetError>(())
     /// ```
     pub fn parse(path: &Path) -> Result<Vec<WgetrcCommand>, WgetError> {
+        // Size cap (arch L3): a multi-gigabyte config is corrupt or hostile.
+        const MAX_WGETRC_SIZE: u64 = 16 * 1024 * 1024;
+        if let Ok(md) = fs::metadata(path) {
+            if md.len() > MAX_WGETRC_SIZE {
+                return Err(WgetError::Config(ConfigError::FileError {
+                    path: path.to_path_buf(),
+                    reason: format!("config file larger than {} bytes", MAX_WGETRC_SIZE),
+                }));
+            }
+        }
         let file = fs::File::open(path).map_err(|e| {
             WgetError::Config(ConfigError::FileError {
                 path: path.to_path_buf(),
