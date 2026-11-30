@@ -82,8 +82,15 @@ mod tests {
 
         let comparison = compare_https_download(&ctx, url, &["--secure-protocol", "TLSv1.2"]);
 
-        assert!(comparison.both_success(),
-            "Both should succeed with TLS 1.2");
+        // GNU wget 1.21.4 rejects "TLSv1.2" outright — its --secure-protocol
+        // only accepts auto/SSLv2/SSLv3/TLSv1/PFS (exit 2, parse error).
+        // utwget ACCEPTS the value and pins TLS 1.2 (a documented
+        // extension). The correct assertion is therefore: original wget
+        // fails with a parse error, utwget succeeds.
+        assert_eq!(comparison.wget.exit_code, 2,
+            "original wget should reject --secure-protocol=TLSv1.2");
+        assert!(comparison.utwget.success,
+            "utwget should download with --secure-protocol=TLSv1.2");
     }
 
     #[test]
