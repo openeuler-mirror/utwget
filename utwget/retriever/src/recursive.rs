@@ -1180,10 +1180,12 @@ fn fetch_robots_content(retriever: &mut Retriever, robots_url: &str) -> Option<S
         return None;
     }
 
-    let saved_doc = retriever.config_mut().output_document.take();
-    retriever.config_mut().output_document = Some(tmp.clone());
+    // Scoped output-document override (M9): route the sub-fetch to the
+    // temp file, then restore the caller's setting unconditionally
+    // (straight-line code — no early return between set and restore).
+    let saved_doc = retriever.set_output_document(Some(tmp.clone()));
     let result = retriever.retrieve(robots_url);
-    retriever.config_mut().output_document = saved_doc;
+    retriever.set_output_document(saved_doc);
 
     // Size cap (arch L3): robots.txt is network-sourced; a hostile server
     // must not be able to balloon memory with an unbounded file.

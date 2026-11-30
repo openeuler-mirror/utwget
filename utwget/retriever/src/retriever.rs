@@ -2395,16 +2395,28 @@ impl Retriever {
         &self.config
     }
 
-    /// Get a mutable reference to the application configuration.
+    /// Temporarily override `output_document` for an internal sub-fetch
+    /// (the robots.txt temp-file download), returning the previous value.
     ///
     /// The config lives in an `Arc` shared with parallel workers, so the
-    /// first mutation through this method clones the inner value
-    /// (`Arc::make_mut`) — mutations are scoped to THIS retriever and
-    /// never leak into other workers or the parent. Used for scoped
-    /// overrides around internal sub-fetches (e.g. the robots.txt
-    /// temp-file download); callers must restore the previous value.
-    pub fn config_mut(&mut self) -> &mut Config {
-        Arc::make_mut(&mut self.config)
+    /// first mutation clones the inner value (`Arc::make_mut`) — the
+    /// override is scoped to THIS retriever and never leaks into other
+    /// workers. The caller MUST restore the returned value right after
+    /// the sub-fetch:
+    ///
+    /// ```text
+    /// let saved = retriever.set_output_document(Some(tmp));
+    /// let result = retriever.retrieve(url);
+    /// retriever.set_output_document(saved);
+    /// ```
+    ///
+    /// This replaces the former `config_mut()` accessor (架构 M9): a full
+    /// `&mut Config` invited unscoped mutations of the entire tree; the
+    /// only legitimate use was this output-document override, so the API
+    /// now encodes exactly that.
+    pub(crate) fn set_output_document(&mut self, doc: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {
+        let cfg = Arc::make_mut(&mut self.config);
+        std::mem::replace(&mut cfg.output_document, doc)
     }
 
     /// Clone the shared `Arc<Config>` for use in a parallel worker.
