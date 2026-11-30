@@ -22,6 +22,9 @@ pub static SIGINT_COUNT: AtomicUsize = AtomicUsize::new(0);
 /// atomic flags, which is async-signal-safe.
 pub unsafe fn install_signal_handlers() {
     extern "C" fn handle_sigint(_: libc::c_int) {
+        // If the user was mid --ask-password prompt, restore terminal echo
+        // (tcsetattr is async-signal-safe; arch L2).
+        crate::askpass::restore_terminal_echo();
         let count = SIGINT_COUNT.fetch_add(1, Ordering::SeqCst);
         if count == 0 {
             // First Ctrl+C: set flag, main loop will stop current download
@@ -35,10 +38,12 @@ pub unsafe fn install_signal_handlers() {
     }
 
     extern "C" fn handle_sigterm(_: libc::c_int) {
+        crate::askpass::restore_terminal_echo();
         SIGTERM_RECEIVED.store(true, Ordering::SeqCst);
     }
 
     extern "C" fn handle_sighup(_: libc::c_int) {
+        crate::askpass::restore_terminal_echo();
         SIGHUP_RECEIVED.store(true, Ordering::SeqCst);
     }
 

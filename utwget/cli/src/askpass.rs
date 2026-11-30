@@ -3,6 +3,38 @@
 //! Extracted from the monolithic `app.rs` (arch review 3.2): self-contained
 //! credential-input helpers with no App dependencies.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Original terminal attributes while ECHO is disabled for the password
+/// prompt (arch L2). Stored in a leaked Box so the signal handler can
+/// access it without allocation; tcsetattr is async-signal-safe.
+#[cfg(unix)]
+static SAVED_TERMIOS_PTR: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+#[cfg(unix)]
+static ECHO_DISABLED: AtomicBool = AtomicBool::new(false);
+
+/// Restore terminal echo if a password prompt left it disabled.
+///
+/// Safe to call from a signal handler (no allocation; tcsetattr is
+/// async-signal-safe) and from normal code paths (idempotent via the
+/// ECHO_DISABLED flag).
+#[cfg(unix)]
+pub fn restore_terminal_echo() {
+    if ECHO_DISABLED.swap(false, Ordering::SeqCst) {
+        let ptr = SAVED_TERMIOS_PTR.swap(0, Ordering::SeqCst);
+        if ptr != 0 {
+            unsafe {
+                let term = &*(ptr as *const libc::termios);
+                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, term);
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub fn restore_terminal_echo() {}
+
 /// Prompt for password interactively from terminal.
 ///
 /// Disables terminal echo on Unix platforms so the password is not displayed
@@ -27,10 +59,16 @@ pub(crate) fn prompt_password(prompt: &str) -> Option<String> {
         let mut term: libc::termios = unsafe { std::mem::zeroed() };
         // Get current terminal attributes
         if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut term) } == 0 {
-            // Disable echo
+            // Disable echo; stash the original attributes so a SIGINT
+            // during the prompt can restore them (arch L2 — previously the
+            // terminal stayed echo-off after Ctrl+C, leaving the user's
+            // shell unreadable).
             let original_lflag = term.c_lflag;
             term.c_lflag &= !libc::ECHO;
             unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &term) };
+            let saved = Box::leak(Box::new(term));
+            SAVED_TERMIOS_PTR.store(saved as *const libc::termios as usize, Ordering::SeqCst);
+            ECHO_DISABLED.store(true, Ordering::SeqCst);
 
             let mut password = String::new();
             let result = std::io::stdin().read_line(&mut password);
@@ -38,6 +76,7 @@ pub(crate) fn prompt_password(prompt: &str) -> Option<String> {
             // Re-enable echo
             term.c_lflag = original_lflag;
             unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &term) };
+            ECHO_DISABLED.store(false, Ordering::SeqCst);
 
             // Print newline since echo was disabled
             let _ = std::io::stderr().write_all(b"\n");
