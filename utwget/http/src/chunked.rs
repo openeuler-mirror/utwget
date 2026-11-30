@@ -354,3 +354,85 @@ mod chunked_tests {
         assert!(err.to_string().contains("too long"), "unexpected error: {}", err);
     }
 }
+
+#[cfg(test)]
+mod chunked_edge_tests {
+    // Edge-case coverage for the protocol-critical chunked decoder
+    // (arch 4.4: previously only happy-path + oversized-line were tested).
+    use super::ChunkedReader;
+    use std::io::{Cursor, Read};
+
+    #[test]
+    fn chunk_extensions_are_ignored() {
+        // RFC 7230 §4.1.1: chunk-size [ chunk-ext ] — extensions must not
+        // corrupt the size parsing.
+        let data = b"5;name=value\r\nhello\r\n2;x=\"a;b\"\r\nok\r\n0\r\n\r\n";
+        let mut cursor = Cursor::new(&data[..]);
+        let mut reader = ChunkedReader::new(&mut cursor);
+        assert_eq!(reader.read_next_chunk().unwrap().unwrap(), b"hello");
+        assert_eq!(reader.read_next_chunk().unwrap().unwrap(), b"ok");
+        assert!(reader.read_next_chunk().unwrap().is_none());
+    }
+
+    #[test]
+    fn trailers_after_last_chunk_are_consumed() {
+        // Trailer section after the 0-chunk: the decoder must consume it so
+        // the underlying connection is left positioned at the next response
+        // (keep-alive correctness).
+        let data = b"5\r\nhello\r\n0\r\nX-Sum: 5\r\nX-Note: trailing\r\n\r\n";
+        let mut cursor = Cursor::new(&data[..]);
+        let mut reader = ChunkedReader::new(&mut cursor);
+        assert_eq!(reader.read_next_chunk().unwrap().unwrap(), b"hello");
+        assert!(reader.read_next_chunk().unwrap().is_none());
+    }
+
+    #[test]
+    fn case_insensitive_hex_and_uppercase_sizes() {
+        let data = b"1A\r\n0123456789ABCDEFGHIJKLMNOP\r\n0\r\n\r\n";
+        let mut cursor = Cursor::new(&data[..]);
+        let mut reader = ChunkedReader::new(&mut cursor);
+        let chunk = reader.read_next_chunk().unwrap().unwrap();
+        assert_eq!(chunk, b"0123456789ABCDEFGHIJKLMNOP");
+    }
+
+    #[test]
+    fn premature_eof_between_chunks_is_an_error() {
+        // Connection dies mid-body: must error (the caller maps this to a
+        // retryable truncated body), never silently return short data.
+        let data = b"A\r\nshort";
+        let mut cursor = Cursor::new(&data[..]);
+        let mut reader = ChunkedReader::new(&mut cursor);
+        // 0xA = 10 bytes promised, only 5 delivered before EOF: the FIRST
+        // read must error, never return the short payload as if complete.
+        let err = reader.read_next_chunk().unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn missing_crlf_after_chunk_data_is_an_error() {
+        // RFC 7230 §4.1: chunk data MUST be followed by CRLF. Lenient
+        // parsing here would mis-frame the next chunk size.
+        let data = b"5\r\nhelloXX0\r\n\r\n";
+        let mut cursor = Cursor::new(&data[..]);
+        let mut reader = ChunkedReader::new(&mut cursor);
+        assert!(reader.read_next_chunk().is_err());
+    }
+
+    #[test]
+    fn read_to_end_across_many_chunks() {
+        let data = b"4\r\nWiki\r\n5\r\npedia\r\nE\r\n in\r\n\r\nchunks.\r\n0\r\n\r\n";
+        let mut cursor = Cursor::new(&data[..]);
+        let mut reader = ChunkedReader::new(&mut cursor);
+        let mut out = Vec::new();
+        reader.read_to_end(&mut out).unwrap();
+        assert_eq!(out, b"Wikipedia in\r\n\r\nchunks.");
+    }
+
+    #[test]
+    fn invalid_hex_chunk_size_is_an_error() {
+        let data = b"zz\r\nhello\r\n0\r\n\r\n";
+        let mut cursor = Cursor::new(&data[..]);
+        let mut reader = ChunkedReader::new(&mut cursor);
+        assert!(reader.read_next_chunk().is_err());
+    }
+}
