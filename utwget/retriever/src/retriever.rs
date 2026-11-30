@@ -21,6 +21,7 @@ use ut_core::{
 #[cfg(feature = "hsts")]
 use ut_core::HstsStore;
 use ut_http::auth::{AuthChallenge, AuthDispatcher, AuthScheme};
+use ut_http::h2::H2BodyStream;
 use ut_http::request::{build_request, HttpRequest};
 use ut_http::response::{HeaderMap, HttpResponse};
 use ut_net::TlsConnector;
@@ -869,41 +870,39 @@ impl Retriever {
         // falls back to HTTP/1.1.
         #[cfg(feature = "http2")]
         let mut response: HttpResponse = {
-            let mut h2_response: Option<HttpResponse> = None;
-            // HTTP/2 is only attempted for idempotent requests (GET/HEAD):
-            // on late failures (e.g. the 64 MiB in-memory body cap hit
-            // after the request was sent) the code below transparently
-            // re-sends over HTTP/1.1, which would double-execute a POST
-            // (P2-11).
-            let h2_eligible = matches!(
-                req.method,
-                ut_http::request::HttpMethod::Get | ut_http::request::HttpMethod::Head
-            );
-            if h2_eligible && crate::h2_integration::should_use_http2(url, &self.config) {
+            let mut h2_response: Option<(HttpResponse, H2BodyStream)> = None;
+            // HTTP/2 streaming (arch item 2): bodies stream to disk through
+            // H2BodyStream — no in-memory cap, so EVERY method (GET/HEAD/
+            // POST/PUT/DELETE) is eligible. The fallback boundary is exactly
+            // "request not yet sent" (connect errors → HTTP/1.1) vs "sent"
+            // (send errors → terminal): transparently re-running after the
+            // request went out would double-execute non-idempotent methods.
+            if crate::h2_integration::should_use_http2(url, &self.config) {
                 debug!("attempting HTTP/2 for {}", url.display());
                 match crate::h2_integration::H2Retriever::connect(url, &self.config) {
-                    Ok(mut h2_retriever) => match h2_retriever.send_request(&req) {
-                        Ok(r) => {
-                            info!("HTTP/2 response {} for {}", r.status_code, url.display());
-                            h2_response = Some(r);
+                    Ok(mut h2_retriever) => {
+                        match h2_retriever.send_request_streaming(&req) {
+                            Ok((r, reader)) => {
+                                info!("HTTP/2 response {} for {}", r.status_code, url.display());
+                                h2_response = Some((r, reader));
+                            }
+                            // The request went out; a silent HTTP/1.1 retry
+                            // here would double-execute it. Terminal.
+                            Err(e) => {
+                                return Err(e);
+                            }
                         }
-                        Err(e) => {
-                            debug!("HTTP/2 failed, falling back to HTTP/1.1: {}", e);
-                        }
-                    },
+                    }
                     Err(e) => {
                         debug!("HTTP/2 connection failed, falling back to HTTP/1.1: {}", e);
                     }
                 }
             }
             match h2_response {
-                Some(mut r) => {
-                    // HTTP/2 responses already have the body in r.body.
-                    // Use take() instead of clone() to avoid a third copy of
-                    // the body (read_body_limited already copies into Vec,
-                    // and h2_integration.rs copies Bytes→Vec).
-                    let body_data = r.body.take().unwrap_or_default();
-                    self.pending_body_reader = Some((body_data, BodySource::Plain(Box::new(io::Cursor::new(Vec::new())))));
+                Some((r, reader)) => {
+                    // The body streams from the h2 RecvStream — no buffering.
+                    self.pending_body_reader =
+                        Some((Vec::new(), BodySource::Plain(Box::new(reader))));
                     self.pending_return_info = None;
                     self.pending_keep_alive = false;
                     r

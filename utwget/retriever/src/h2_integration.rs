@@ -17,6 +17,7 @@ use log::debug;
 use crate::types::RetrieveError;
 use ut_core::{Config, WgetError};
 use ut_core::url::ParsedUrl;
+use ut_http::h2::H2BodyStream;
 use ut_http::request::HttpRequest;
 use ut_http::response::{HeaderMap, HttpResponse};
 
@@ -142,11 +143,6 @@ pub struct H2Retriever {
     port: u16,
     /// Whether the connection is still considered reusable (no error occurred).
     reusable: bool,
-    /// Maximum response body size in bytes to accumulate in memory. The HTTP/2
-    /// path buffers the entire body, so we cap it to prevent OOM on huge
-    /// downloads (e.g. multi-GB ISOs). The HTTP/1.x path streams to disk and is
-    /// not subject to this limit.
-    max_body_size: usize,
 }
 
 impl H2Retriever {
@@ -176,7 +172,6 @@ impl H2Retriever {
                 host,
                 port,
                 reusable: true,
-                max_body_size: max_body_size_for(config),
             });
         }
 
@@ -219,7 +214,6 @@ impl H2Retriever {
             host: host.to_string(),
             port,
             reusable: true,
-            max_body_size: max_body_size_for(config),
         })
     }
 
@@ -367,7 +361,6 @@ impl H2Retriever {
             host: host.to_string(),
             port,
             reusable: true,
-            max_body_size: max_body_size_for(config),
         })
     }
 
@@ -392,7 +385,10 @@ impl H2Retriever {
     /// # Returns
     ///
     /// The full HTTP response (status, headers, body).
-    pub fn send_request(&mut self, request: &HttpRequest) -> Result<HttpResponse, RetrieveError> {
+    pub fn send_request_streaming(
+        &mut self,
+        request: &HttpRequest,
+    ) -> Result<(HttpResponse, H2BodyStream), RetrieveError> {
         let client = self.client.as_mut().ok_or_else(|| {
             RetrieveError::Protocol(WgetError::Http2("HTTP/2 client not available".into()))
         })?;
@@ -472,48 +468,19 @@ impl H2Retriever {
             headers.insert(name.as_str().to_string(), vs.to_string());
         }
 
-        // Pre-check Content-Length (when present) against the in-memory cap.
-        // The HTTP/2 path buffers the entire body before writing to disk, so for
-        // large downloads we refuse to read the body and return an error. The
-        // caller (retriever.rs) then transparently falls back to the HTTP/1.1
-        // path, which streams the body to disk chunk-by-chunk and has no
-        // memory ceiling. This keeps the H2 fast path for small resources
-        // while still allowing multi-GB downloads (over HTTP/1.1).
-        //
-        // Skip the check for responses that have no body (HEAD, 1xx, 204, 304).
-        let has_no_body = status == 304
-            || status == 204
-            || (100..200).contains(&status)
-            || request.method == ut_http::request::HttpMethod::Head;
-        if !has_no_body {
-            if let Some(cl_str) = headers.get("content-length") {
-                if let Ok(cl) = cl_str.trim().parse::<usize>() {
-                    if cl > self.max_body_size {
-                        self.reusable = false;
-                        return Err(RetrieveError::Protocol(WgetError::Http2(format!(
-                            "HTTP/2 response body is {} bytes (exceeds in-memory cap of {} bytes); falling back to HTTP/1.1 for streaming download",
-                            cl, self.max_body_size
-                        ))));
-                    }
-                }
-            }
-        }
-
-        // Read response body with a size cap to prevent OOM on huge downloads
-        // (HTTP/2 path buffers the entire body, unlike HTTP/1.x which streams
-        // to disk). The Content-Length pre-check above handles the common
-        // large-download case; this read_body_limited is a backstop for
-        // responses without Content-Length (e.g. server-closed stream).
-        let body = client.read_body_limited(&mut response.into_body(), self.max_body_size)
-            .map_err(|e| {
-                self.reusable = false;
-                RetrieveError::Protocol(WgetError::Http2(format!("body read failed: {}", e)))
-            })?;
+        // Streaming hand-off (arch item 2): the body is NOT buffered — the
+        // caller gets an io::Read over the h2 RecvStream and streams it to
+        // disk, so there is no size cap and no post-headers fallback (which
+        // would double-execute non-idempotent requests). The connection may
+        // be returned to the pool after the headers: HTTP/2 multiplexes, the
+        // spawned driver keeps the stream flowing, and H2BodyStream releases
+        // flow-control windows as it consumes.
+        let body_stream = client.body_stream(response.into_body());
 
         let mut resp = HttpResponse::new("2.0".to_string(), status, reason);
         resp.headers = headers;
-        resp.body = Some(body.to_vec());
-        Ok(resp)
+        resp.body = None;
+        Ok((resp, body_stream))
     }
 
     /// Get the target host.
@@ -590,29 +557,3 @@ pub fn should_use_http2(url: &ParsedUrl, config: &Config) -> bool {
 
     true
 }
-
-/// Compute the maximum HTTP/2 response body size to accumulate in memory.
-///
-/// Honors `--quota` if set, otherwise defaults to 512 MiB. The HTTP/2 path
-/// buffers the whole body before writing to disk (unlike HTTP/1.x which
-/// streams), so we cap it to prevent OOM on multi-GB downloads. When the body
-/// exceeds this limit, `read_body_limited` returns an error and the caller
-/// should fall back to HTTP/1.1.
-fn max_body_size_for(config: &Config) -> usize {
-    // The HTTP/2 path buffers the whole body before writing to disk (unlike
-    // HTTP/1.x which streams), so we cap it to bound memory use. Downloads
-    // larger than this cap transparently fall back to HTTP/1.1 streaming via
-    // the Content-Length pre-check in send_request, so users can still
-    // download multi-GB files — they just use HTTP/1.1 for those.
-    //
-    // Default: 64 MiB (covers most web resources; large downloads fall back
-    // to streaming). Honor --quota if set.
-    const DEFAULT_MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
-    if let Some(q) = config.quota {
-        // quota is in bytes; clamp to a reasonable minimum of 1 KiB.
-        q.max(1024) as usize
-    } else {
-        DEFAULT_MAX_BODY_BYTES
-    }
-}
-

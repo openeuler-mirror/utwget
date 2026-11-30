@@ -202,6 +202,11 @@ impl H2Client {
         })
     }
 
+    /// Wrap a response body stream as a blocking [`H2BodyStream`].
+    pub fn body_stream(&self, recv: RecvStream) -> H2BodyStream {
+        H2BodyStream::new(recv, self.runtime)
+    }
+
     /// Check whether the connection is still usable, without sending data.
     ///
     /// Drives `SendRequest::ready()`: it resolves immediately when the
@@ -261,31 +266,6 @@ impl H2Client {
     ///
     /// # Returns
     ///
-    /// The response body as bytes, or an error if the body exceeds `max_bytes`.
-    pub fn read_body_limited(
-        &self,
-        stream: &mut RecvStream,
-        max_bytes: usize,
-    ) -> Result<Bytes, Box<dyn std::error::Error>> {
-        self.runtime.block_on(async {
-            let mut body = Vec::new();
-            while let Some(chunk_result) = stream.data().await {
-                let chunk = chunk_result?;
-                if body.len().saturating_add(chunk.len()) > max_bytes {
-                    return Err(Box::new(std::io::Error::new(
-                        std::io::ErrorKind::Other,
-                        format!(
-                            "HTTP/2 response body exceeds {} byte limit; use HTTP/1.1 for large downloads (or increase --quota)",
-                            max_bytes
-                        ),
-                    ))
-                        as Box<dyn std::error::Error>);
-                }
-                body.extend_from_slice(&chunk);
-            }
-            Ok(Bytes::from(body))
-        })
-    }
 
     /// Read the entire response body.
     ///
@@ -312,3 +292,287 @@ impl H2Client {
     }
 }
 
+/// Streaming reader over an HTTP/2 response body (arch item 2).
+///
+/// Implements `std::io::Read` by driving `RecvStream::poll_data` through
+/// the shared tokio runtime, releasing flow-control capacity for every
+/// consumed frame — forgetting the release deadlocks large downloads.
+/// Frames larger than the caller's buffer are buffered in `pending`.
+pub struct H2BodyStream {
+    recv: RecvStream,
+    runtime: &'static tokio::runtime::Runtime,
+    pending: Option<bytes::Bytes>,
+    eof: bool,
+}
+
+impl H2BodyStream {
+    pub(crate) fn new(recv: RecvStream, runtime: &'static tokio::runtime::Runtime) -> Self {
+        H2BodyStream {
+            recv,
+            runtime,
+            pending: None,
+            eof: false,
+        }
+    }
+}
+
+impl std::io::Read for H2BodyStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        // Serve the unconsumed tail of the previous frame first.
+        if let Some(chunk) = self.pending.as_mut() {
+            let n = buf.len().min(chunk.len());
+            buf[..n].copy_from_slice(&chunk[..n]);
+            if n < chunk.len() {
+                *chunk = chunk.slice(n..);
+            } else {
+                self.pending = None;
+            }
+            return Ok(n);
+        }
+        if self.eof {
+            return Ok(0);
+        }
+        let chunk = self.runtime.block_on(async {
+            use std::future::poll_fn;
+            poll_fn(|cx| self.recv.poll_data(cx)).await
+        });
+        match chunk {
+            Some(Ok(data)) => {
+                // Release the flow-control window for the FULL frame, even
+                // when part of it goes to `pending` — releasing only the
+                // copied part deadlocks the peer on large responses.
+                let _ = self.recv.flow_control().release_capacity(data.len());
+                let n = buf.len().min(data.len());
+                buf[..n].copy_from_slice(&data[..n]);
+                if n < data.len() {
+                    self.pending = Some(data.slice(n..));
+                }
+                Ok(n)
+            }
+            Some(Err(e)) => Err(std::io::Error::other(format!(
+                "HTTP/2 body stream error: {}",
+                e
+            ))),
+            None => {
+                self.eof = true;
+                Ok(0)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod body_stream_tests {
+    // Streaming verification (arch item 2): an in-process h2 server driven
+    // over a tokio duplex pair, exercising the H2BodyStream Read impl —
+    // multi-frame reads, the pending-tail path (frame > caller buffer),
+    // clean EOF, and mid-body connection loss.
+    use super::H2BodyStream;
+    use bytes::Bytes;
+    use std::io::Read;
+
+    fn rt() -> &'static tokio::runtime::Runtime {
+        super::h2_runtime_or_err().unwrap()
+    }
+
+    /// Drive an h2 server task on `server_io` that answers the first
+    /// request with `body` (one send_data, letting h2 frame it) and then
+    /// drops the connection.
+    fn serve_body(
+        server_io: tokio::io::DuplexStream,
+        body: Vec<u8>,
+        abrupt_close: bool,
+        done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        rt().spawn(async move {
+            use std::future::poll_fn;
+            let mut conn = h2::server::handshake(server_io).await.unwrap();
+            let (request, mut respond) = conn.accept().await.unwrap().unwrap();
+            let _ = request.into_parts().0;
+            let response = http::Response::builder()
+                .status(200)
+                .body(())
+                .unwrap();
+            let mut send = respond.send_response(response, false).unwrap();
+            eprintln!("[h2-test-server] headers queued");
+
+            if abrupt_close {
+                // Send half the body, then drop everything WITHOUT END_STREAM:
+                // the client must observe an error, not a clean EOF. Flush
+                // first (drive the connection so queued HEADERS/DATA reach
+                // the wire) — dropping without flushing kills the connection
+                // before the client even sees the headers.
+                let half = body.len() / 2;
+                let _ = send.send_data(Bytes::from(body[..half].to_vec()), false);
+                let flush_deadline = std::time::Instant::now()
+                    + std::time::Duration::from_millis(200);
+                while std::time::Instant::now() < flush_deadline {
+                    // poll_accept stays Pending forever without new requests;
+                    // bound each poll so the deadline check actually runs.
+                    let _ = tokio::time::timeout(
+                        std::time::Duration::from_millis(50),
+                        poll_fn(|cx| conn.poll_accept(cx)),
+                    )
+                    .await;
+                }
+                eprintln!("[h2-test-server] abrupt: half sent, dropping connection");
+                drop(send);
+                drop(conn);
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                while !done.load(std::sync::atomic::Ordering::SeqCst)
+                    && std::time::Instant::now() < deadline
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+                return;
+            }
+
+            // Send the body with the standard reserve/poll_capacity loop.
+            // CRITICAL (this is the bug the debug cycle uncovered): h2 frames
+            // are only WRITTEN while the server `Connection` is polled — the
+            // send loop must drive `conn.poll_accept` concurrently (select!)
+            // or the queued HEADERS/DATA frames never reach the wire and the
+            // client stalls.
+            let mut remaining: &[u8] = &body;
+            loop {
+                if remaining.is_empty() {
+                    break;
+                }
+                send.reserve_capacity(remaining.len());
+                tokio::select! {
+                    granted = poll_fn(|cx| send.poll_capacity(cx)) => {
+                        match granted {
+                            Some(Ok(n)) if n > 0 => {
+                                let n = n.min(remaining.len());
+                                let chunk = Bytes::from(remaining[..n].to_vec());
+                                remaining = &remaining[n..];
+                                let last = remaining.is_empty();
+                                send.send_data(chunk, last).unwrap();
+                            }
+                            _ => return,
+                        }
+                    }
+                    // Flush queued frames while waiting for window space.
+                    _ = poll_fn(|cx| conn.poll_accept(cx)) => {}
+                }
+            }
+            eprintln!("[h2-test-server] body queued");
+
+            // Hold the connection (poll it so queued frames flush) until the
+            // client finished reading: dropping the server duplex half early
+            // makes the client driver's ACK write fail with EPIPE — a duplex
+            // artifact; real TCP half-closes do not behave this way.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !done.load(std::sync::atomic::Ordering::SeqCst)
+                && std::time::Instant::now() < deadline
+            {
+                // Drive the connection so the queued END_STREAM/DATA flush;
+                // bound each poll (poll_accept pends without new requests).
+                let _ = tokio::time::timeout(
+                    std::time::Duration::from_millis(50),
+                    poll_fn(|cx| conn.poll_accept(cx)),
+                )
+                .await;
+            }
+            eprintln!("[h2-test-server] closing");
+        });
+    }
+
+    fn client_recv(
+        client_io: tokio::io::DuplexStream,
+    ) -> (h2::RecvStream, h2::client::SendRequest<Bytes>) {
+        // Mirrors production: the pool keeps the H2Client (and its
+        // SendRequest) alive while the body streams. Dropping the last
+        // SendRequest here would end the connection mid-body.
+        rt().block_on(async move {
+            let (mut send_req, connection) =
+                h2::client::handshake(client_io).await.unwrap();
+            rt().spawn(async move {
+                let _ = connection.await;
+            });
+            eprintln!("[h2-test-client] sending request");
+            let request = http::Request::builder()
+                .method("GET")
+                .uri("https://example.com/")
+                .body(())
+                .unwrap();
+            let (response_future, _) = send_req.send_request(request, true).unwrap();
+            eprintln!("[h2-test-client] awaiting response");
+            let response = response_future.await.unwrap();
+            eprintln!("[h2-test-client] got response");
+            (response.into_body(), send_req)
+        })
+    }
+
+    #[test]
+    fn streams_multi_frame_body() {
+        let expected: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        serve_body(server_io, expected.clone(), false, done.clone());
+        let (recv, send_req) = client_recv(client_io);
+        let mut stream = H2BodyStream::new(recv, rt());
+        let mut out = Vec::new();
+        stream.read_to_end(&mut out).unwrap();
+        assert_eq!(out, expected);
+        drop(send_req);
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[test]
+    fn pending_tail_serves_small_buffers() {
+        // 100KB body, read through a 1KB buffer: frames larger than the
+        // caller's buffer must be buffered in `pending`, not lost.
+        let expected: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        serve_body(server_io, expected.clone(), false, done.clone());
+        let (recv, send_req) = client_recv(client_io);
+        let mut stream = H2BodyStream::new(recv, rt());
+        let mut out = Vec::new();
+        let mut buf = [0u8; 1024];
+        loop {
+            let n = stream.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..n]);
+        }
+        assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn clean_eof_after_full_body() {
+        let (client_io, server_io) = tokio::io::duplex(16 * 1024);
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        serve_body(server_io, b"hello h2".to_vec(), false, done.clone());
+        let (recv, send_req) = client_recv(client_io);
+        let mut stream = H2BodyStream::new(recv, rt());
+        let mut out = Vec::new();
+        stream.read_to_end(&mut out).unwrap();
+        assert_eq!(out, b"hello h2");
+        drop(send_req);
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        // Subsequent reads keep returning clean EOF.
+        let mut buf = [0u8; 8];
+        assert_eq!(stream.read(&mut buf).unwrap(), 0);
+    }
+
+    #[test]
+    fn abrupt_close_is_an_error_not_silent_short_data() {
+        let body: Vec<u8> = vec![7u8; 10_000];
+        let (client_io, server_io) = tokio::io::duplex(16 * 1024);
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        serve_body(server_io, body, true, done.clone());
+        let (recv, send_req) = client_recv(client_io);
+        let mut stream = H2BodyStream::new(recv, rt());
+        let mut out = Vec::new();
+        let result = stream.read_to_end(&mut out);
+        drop(send_req);
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(result.is_err(), "expected an error on abrupt close");
+    }
+}
