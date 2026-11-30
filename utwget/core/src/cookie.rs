@@ -412,8 +412,7 @@ impl CookieJar {
             created: next_creation_stamp(),
         };
 
-        let key = (cookie.domain.clone(), cookie.path.clone(), cookie.name.clone());
-        self.cookies.insert(key, cookie);
+        self.store(cookie);
     }
 
     /// Finds all cookies matching a request.
@@ -518,6 +517,28 @@ impl CookieJar {
     ///
     /// * `cookie` - The cookie to store.
     pub fn store(&mut self, cookie: Cookie) {
+        // Entry cap (arch L4): a hostile server can send unbounded unique
+        // Set-Cookie headers and exhaust memory. 3000 mirrors common
+        // browser limits; eviction is expired-entries first, then the
+        // oldest-created cookie (same ordering the send path uses).
+        const MAX_COOKIES: usize = 3000;
+        if self.cookies.len() >= MAX_COOKIES && !self.cookies.contains_key(&(
+            cookie.domain.clone(),
+            cookie.path.clone(),
+            cookie.name.clone(),
+        )) {
+            self.remove_expired();
+            if self.cookies.len() >= MAX_COOKIES {
+                if let Some(oldest) = self
+                    .cookies
+                    .values()
+                    .min_by_key(|c| c.created)
+                    .map(|c| (c.domain.clone(), c.path.clone(), c.name.clone()))
+                {
+                    self.cookies.remove(&oldest);
+                }
+            }
+        }
         let key = (cookie.domain.clone(), cookie.path.clone(), cookie.name.clone());
         self.cookies.insert(key, cookie);
     }
