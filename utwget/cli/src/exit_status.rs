@@ -60,6 +60,7 @@ impl ExitStatus {
             WgetError::HostNotFound(_)
             | WgetError::ConnectionRefused
             | WgetError::ConnectionTimeout(_)
+            | WgetError::ReadTimeout
             | WgetError::SocketError(_)
             // DNS failures are network failures (arch 6.3-1: previously
             // matched via msg.contains("DNS") on WgetError::Other, which
