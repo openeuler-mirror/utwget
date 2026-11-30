@@ -6,7 +6,7 @@
 //! Provided as an inherent `impl Retriever` block so call sites are
 //! unchanged; `retriever.rs` keeps the HTTP engine.
 
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::Path;
 use std::time::Instant;
@@ -283,13 +283,8 @@ impl Retriever {
                 fs::remove_file(output_path).map_err(RetrieveError::Io)?;
             }
 
-        let file = OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(state.resume_position == 0)
-                .append(state.resume_position > 0)
-                .open(output_path)
-                .map_err(RetrieveError::Io)?;
+        let file = crate::utils::open_output_file(output_path, state.resume_position == 0, state.resume_position > 0)
+            .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
 
             self.progress.begin(&url.display(), file_size, Some(state.resume_position));
             self.progress.reset();
@@ -419,13 +414,8 @@ impl Retriever {
             fs::remove_file(output_path).map_err(RetrieveError::Io)?;
         }
 
-        let file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(state.resume_position == 0)
-            .append(state.resume_position > 0)
-            .open(output_path)
-            .map_err(RetrieveError::Io)?;
+        let file = crate::utils::open_output_file(output_path, state.resume_position == 0, state.resume_position > 0)
+            .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
 
         self.progress.begin(&url.display(), file_size, Some(state.resume_position));
         self.progress.reset();

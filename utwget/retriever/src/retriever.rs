@@ -3,7 +3,7 @@
 //! This module provides the main `Retriever` struct for downloading files
 //! from HTTP, HTTPS, FTP, and FTPS URLs.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
@@ -671,12 +671,8 @@ impl Retriever {
         }
 
         // Open the output file (full download; no resume through a proxy).
-        let file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(output_path)
-            .map_err(RetrieveError::Io)?;
+        let file = crate::utils::open_output_file(output_path, true, false)
+            .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
         let mut rate_writer = apply_rate_limit(file, self.config.limit_rate);
 
         let total_size = if self.config.ignore_length {
@@ -1418,13 +1414,8 @@ impl Retriever {
             Box::new(
                 io::BufWriter::with_capacity(
                     IO_BUFFER_SIZE,
-                    OpenOptions::new()
-                        .create(true)
-                        .write(true)
-                        .truncate(resume_for_open == 0)
-                        .append(resume_for_open > 0)
-                        .open(&output_path)
-                        .map_err(RetrieveError::Io)?,
+                    crate::utils::open_output_file(&output_path, resume_for_open == 0, resume_for_open > 0)
+                        .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, &output_path)))?,
                 )
             )
         };
