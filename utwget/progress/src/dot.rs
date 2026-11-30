@@ -204,19 +204,22 @@ impl ProgressDisplay for DotProgress {
 
         match status {
             FinishStatus::Success { downloaded, .. } => {
-                let _ = stderr.write_all(format!("  {:>12} saved [{}]\n", format_size(downloaded), self.total_downloaded).as_bytes());
+                let _ = stderr.write_all(format!(
+                    "{}\n",
+                    crate::status::dot_success_line(downloaded, self.total_downloaded)
+                ).as_bytes());
             }
             FinishStatus::Error(ref err) => {
-                let _ = stderr.write_all(format!("ERROR: {}\n", err).as_bytes());
+                let _ = stderr.write_all(format!("{}\n", crate::status::dot_error_line(err)).as_bytes());
             }
             FinishStatus::AlreadyExists => {
-                let _ = stderr.write_all(b"File already exists; not retrieving.\n");
+                let _ = stderr.write_all(format!("{}\n", crate::status::dot_already_exists_line()).as_bytes());
             }
             FinishStatus::NotModified => {
-                let _ = stderr.write_all(b"The file is already fully retrieved; nothing to do.\n");
+                let _ = stderr.write_all(format!("{}\n", crate::status::dot_not_modified_line()).as_bytes());
             }
             FinishStatus::Redirected(ref new_url) => {
-                let _ = stderr.write_all(format!("Redirected to: {}\n", new_url).as_bytes());
+                let _ = stderr.write_all(format!("{}\n", crate::status::dot_redirected_line(new_url)).as_bytes());
             }
         }
 

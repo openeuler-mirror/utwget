@@ -1,6 +1,7 @@
 pub mod bar;
 pub mod dot;
 pub mod silent;
+pub mod status;
 pub mod verbose;
 
 pub use ut_core::ProgressStyle;
