@@ -12,6 +12,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use log::{debug, info, warn};
+use ut_core::regex_filter::UrlFilter;
 use ut_core::types::Scheme;
 use ut_core::url::ParsedUrl;
 use ut_core::WgetError;
@@ -92,6 +93,21 @@ impl Retriever {
                 }
                 Ok(0)
             } else if e.is_dir {
+                // 架构 F2：子目录下钻前应用 --include-directories /
+                // --exclude-directories（wget 的 accdir 过滤，
+                // ftp_retrieve_list 经 download_child 检查）。
+                {
+                    let inc = ut_core::regex_filter::IncludeDirectoryFilter::new(
+                        self.config.recursive.include_directories.clone(),
+                    );
+                    let exc = ut_core::regex_filter::ExcludeDirectoryFilter::new(
+                        self.config.recursive.exclude_directories.clone(),
+                    );
+                    if !inc.is_accepted(&child_url, "") || !exc.is_accepted(&child_url, "") {
+                        debug!("FTP directory {} excluded by -I/-X", child_url);
+                        continue;
+                    }
+                }
                 if depth >= 128 {
                     warn!("FTP directory recursion deeper than 128 levels; stopping at {}", child_url);
                     Ok(0)
@@ -257,6 +273,18 @@ impl Retriever {
             // with 550. CWD into the FINAL segment too: the earlier loop
             // only navigated to the parent.
             if url.file.is_empty() || url.path.ends_with('/') {
+                // 架构 F2：非递归模式跳过目录（wget ftp.c "Skipping
+                // directory"，仅记录不下载）；递归时继续 LIST+下钻。
+                if !self.config.recursive.enabled {
+                    let _ = ftps_client.quit();
+                    info!("Skipping directory {} (not recursive)", url.display());
+                    return Ok(RetrieveOutcome::Success(BodyResult {
+                        bytes_read: 0,
+                        elapsed: start.elapsed(),
+                        local_file: None,
+                        content_type: None,
+                    }));
+                }
                 if let Some(last) = path_segments.last() {
                     ftps_client.cwd(last).map_err(RetrieveError::Ftp)?;
                 }
@@ -389,6 +417,17 @@ impl Retriever {
         // branch above; GNU wget ftp_retrieve_list). CWD into the FINAL
         // segment too — the earlier loop only navigated to the parent.
         if url.file.is_empty() || url.path.ends_with('/') {
+            // 架构 F2：非递归跳过目录（同 FTPS 分支）。
+            if !self.config.recursive.enabled {
+                let _ = ftp_client.quit();
+                info!("Skipping directory {} (not recursive)", url.display());
+                return Ok(RetrieveOutcome::Success(BodyResult {
+                    bytes_read: 0,
+                    elapsed: start.elapsed(),
+                    local_file: None,
+                    content_type: None,
+                }));
+            }
             if let Some(last) = path_segments.last() {
                 ftp_client.cwd(last).map_err(RetrieveError::Ftp)?;
             }
