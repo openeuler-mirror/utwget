@@ -220,7 +220,7 @@ impl Retriever {
         progress: Box<dyn ProgressDisplay>,
         pool: TlsConnectionPool,
     ) -> Self {
-        let mut cookie_jar = Self::load_cookie_jar(&config);
+        let cookie_jar = Self::load_cookie_jar(&config);
 
         // Load .netrc if enabled (default: enabled, --no-netrc disables)
         let mut netrc = NetrcDb::new();
