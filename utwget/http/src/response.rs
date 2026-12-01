@@ -80,9 +80,17 @@ impl HttpResponse {
     ///
     /// # Returns
     ///
-    /// `true` if the status code is in the 300-399 range.
+    /// `true` if the status code is one wget follows (300/301/302/303/
+    /// 307/308, http.c:103-107,3847).
+    ///
+    /// 架构 H-4：此前覆盖整个 3xx——异常服务器在 304/305/306 中携带
+    /// Location 时会被当作重定向跟随（304 的缓存语义、305 的代理语义
+    /// 被无视）。
     pub fn is_redirect(&self) -> bool {
-        (300..400).contains(&self.status_code)
+        matches!(
+            self.status_code,
+            300 | 301 | 302 | 303 | 307 | 308
+        )
     }
 
     /// Returns whether the response is a client error (4xx).
@@ -610,3 +618,30 @@ pub fn find_header_end(data: &[u8]) -> Option<usize> {
     earliest
 }
 
+
+#[cfg(test)]
+mod redirect_set_tests {
+    use super::*;
+
+    #[test]
+    fn is_redirect_matches_wget_set() {
+        // 架构 H-4：wget 仅跟随 300/301/302/303/307/308（http.c:103-107）
+        for code in [300, 301, 302, 303, 307, 308] {
+            let r = HttpResponse::new("HTTP/1.1".into(), code, "x".into());
+            assert!(r.is_redirect(), "{} should be redirect", code);
+        }
+        // 304/305/306 不再被当作重定向
+        for code in [304u16, 305, 306, 399] {
+            let r = HttpResponse::new("HTTP/1.1".into(), code, "x".into());
+            assert!(!r.is_redirect(), "{} must NOT be redirect", code);
+        }
+    }
+
+    #[test]
+    fn not_modified_only_304() {
+        let r = HttpResponse::new("HTTP/1.1".into(), 304, "x".into());
+        assert!(r.not_modified());
+        let r = HttpResponse::new("HTTP/1.1".into(), 200, "x".into());
+        assert!(!r.not_modified());
+    }
+}
