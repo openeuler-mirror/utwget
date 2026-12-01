@@ -26,7 +26,23 @@ impl PooledConnection {
     /// Check if the connection is still alive.
     fn is_alive(&self) -> bool {
         match self {
-            PooledConnection::Tcp(stream) => stream.peer_addr().is_ok(),
+            // 架构 H-6：`peer_addr().is_ok()` 只读本地元数据，永远成功，
+            // 探测不到半关闭/RST——死连接被复用后"写入看似成功"，直到
+            // 读取才失败且（P0-4 修复前）不可重试。改为与 TLS 路径
+            // （rustls_impl.rs is_alive）相同的 MSG_PEEK 探测：对端已关
+            // 闭返回 0、连接被重置返回错，都判死；EAGAIN/EWOULDBLOCK
+            // 表示无数据但连接存活。
+            PooledConnection::Tcp(stream) => {
+                use std::io::Read;
+                let mut probe = [0u8; 1];
+                match (&stream).peek(&mut probe) {
+                    Ok(0) => false,                          // 对端关闭（EOF）
+                    Ok(_) => true,                           // 有待读数据，连接存活
+                    Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => false,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => true, // 无数据但存活
+                    Err(_) => false,                         // 其他 I/O 错误视为死亡
+                }
+            }
             PooledConnection::Tls(transport) => transport.is_alive(),
         }
     }
