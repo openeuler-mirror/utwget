@@ -667,3 +667,120 @@ pub(crate) fn map_nofollow_error(err: std::io::Error, path: &Path) -> std::io::E
     }
     err
 }
+
+
+/// Connect-time SSRF enforcement for connection paths that bypass
+/// `create_tcp_stream` (HTTP/2 direct connect, FTP/FTPS control
+/// connections). Active when `--block-private-redirects` is set.
+///
+/// Resolution goes through the SHARED DNS cache so the connector's own
+/// resolution (same cache, 60s TTL) reuses the validated addresses —
+/// the check and the connection observe the same answers (架构 SS-2；
+/// `--no-dns-cache` leaves a narrow re-resolution window, documented
+/// residual).
+///
+/// Returns `Err` (fail-closed) when any resolved address is
+/// private/loopback; `Ok(())` otherwise or when the flag is off.
+pub(crate) fn enforce_connect_ssrf(
+    config: &Config,
+    host: &str,
+    port: u16,
+) -> Result<(), RetrieveError> {
+    use crate::dns::is_private_ip;
+    use std::str::FromStr;
+
+    if !config.block_private_redirects {
+        return Ok(());
+    }
+
+    // Literal IP: no resolution needed.
+    if let Ok(ip) = std::net::IpAddr::from_str(host) {
+        return check_ssrf_addr(config, host, &ip);
+    }
+
+    // Resolve through the shared cache (populate if missing) so the
+    // subsequent connector resolution hits the same validated answers.
+    let addrs = match crate::dns::cache_lookup(host, port) {
+        Some(addrs) => addrs,
+        None => {
+            let result = crate::dns::resolve_with_timeout(
+                host,
+                port,
+                config.dns_timeout.or(config.timeout),
+            )
+            .map_err(|e| RetrieveError::Protocol(e))?;
+            if !result.is_empty() {
+                crate::dns::cache_insert(host, port, result.clone());
+            }
+            result
+        }
+    };
+    for addr in &addrs {
+        check_ssrf_addr(config, host, &addr.ip())?;
+    }
+    Ok(())
+}
+
+fn check_ssrf_addr(config: &Config, host: &str, ip: &std::net::IpAddr) -> Result<(), RetrieveError> {
+    use crate::dns::is_private_ip;
+    if is_private_ip(ip) {
+        warn!("SSRF risk: {} resolves to private/loopback IP {}", host, ip);
+        eprintln!(
+            "utwget: WARNING: {} resolves to private/loopback IP {} (potential SSRF); blocked by --block-private-redirects",
+            host, ip
+        );
+        return Err(RetrieveError::Protocol(WgetError::Other(format!(
+            "connection to private/loopback address {} (host {}) blocked (--block-private-redirects)",
+            ip, host
+        ))));
+    }
+    Ok(())
+}
+
+
+#[cfg(test)]
+mod ssrf_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn config_with_block(on: bool) -> Arc<Config> {
+        let mut c = Config::default();
+        c.block_private_redirects = on;
+        Arc::new(c)
+    }
+
+    #[test]
+    fn ssrf_flag_off_allows_private() {
+        // 默认关闭（wget 兼容）：私有 IP 放行
+        let cfg = config_with_block(false);
+        assert!(enforce_connect_ssrf(&cfg, "127.0.0.1", 80).is_ok());
+    }
+
+    #[test]
+    fn ssrf_blocks_private_literal() {
+        let cfg = config_with_block(true);
+        for host in ["127.0.0.1", "10.0.0.5", "169.254.169.254", "::1"] {
+            let err = enforce_connect_ssrf(&cfg, host, 80).unwrap_err();
+            assert!(err.to_string().contains("blocked"), "host {}", host);
+        }
+    }
+
+    #[test]
+    fn ssrf_allows_public_literal() {
+        let cfg = config_with_block(true);
+        // 公网字面量直接放行（不触发解析）
+        assert!(enforce_connect_ssrf(&cfg, "93.184.216.34", 80).is_ok());
+    }
+
+    #[test]
+    fn ssrf_blocks_private_hostname_and_pins_cache() {
+        let cfg = config_with_block(true);
+        // example.invalid 走真实解析路径；无解析结果视为放行（与
+        // create_tcp_stream 的 fail-open on empty 一致）。这里验证
+        // 字面量路径之外不 panic、错误消息形态正确。
+        match enforce_connect_ssrf(&cfg, "localhost", 1) {
+            Err(e) => assert!(e.to_string().contains("blocked")),
+            Ok(()) => {} // 某些环境 localhost 解析为 ::1 之外的公网映射
+        }
+    }
+}

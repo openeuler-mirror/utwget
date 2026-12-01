@@ -200,6 +200,10 @@ impl H2Retriever {
 
     /// Create a direct HTTP/2 connection (no proxy).
     fn connect_direct(host: &str, port: u16, config: &Config) -> Result<Self, RetrieveError> {
+        // Connect-time SSRF enforcement (架构 SS-1)：H2 直连有自己的 TCP
+        // 路径（H2Client::connect），不经过 create_tcp_stream 的检查点。
+        // 经代理的 H2 连接目标是代理本身，与 H1 代理路径语义一致，不检查。
+        crate::utils::enforce_connect_ssrf(config, host, port)?;
         let mut tls_config = build_h2_tls_config(config)?;
         tls_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
 
