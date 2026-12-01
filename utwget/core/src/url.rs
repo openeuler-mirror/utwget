@@ -172,7 +172,12 @@ impl ParsedUrl {
     pub fn merge(&self, relative: &str) -> Result<Self> {
         let relative = relative.trim();
 
-        if relative.contains("://") {
+        // 架构 H-9：绝对 URI 判定不能用 contains("://")——重定向
+        // Location 为相对引用且 query 中恰好含 "://" 时（如
+        // `/path?a=b://c`）被误判为绝对 URL，ParsedUrl::parse 失败，
+        // 整个下载报错。改用 RFC 3986 §3.1 的 scheme 语法判定：
+        // scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ) "://"。
+        if is_absolute_uri(relative) {
             return ParsedUrl::parse(relative);
         }
 
@@ -897,5 +902,55 @@ impl std::hash::Hash for ParsedUrl {
             }
             None => state.write_u8(0),
         }
+    }
+}
+
+/// RFC 3986 §3.1 absolute-URI check: a valid scheme followed by "//".
+///
+/// 架构 H-9：替代 `contains("://")` ——后者会把 query 中携带 "://"
+/// 子串的相对引用误判为绝对 URI。
+fn is_absolute_uri(s: &str) -> bool {
+    match s.split_once(':') {
+        Some((scheme, rest)) => {
+            !scheme.is_empty()
+                && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+                && rest.starts_with("//")
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod absolute_uri_tests {
+    use super::*;
+
+    #[test]
+    fn is_absolute_uri_rfc3986_scheme() {
+        // H-9：合法 scheme
+        for s in ["http://x/", "https://example.com/p", "FTP://y/", "my-app+v1.2://z"] {
+            assert!(is_absolute_uri(s), "{}", s);
+        }
+        // 相对引用：query/路径中含 "://" 子串不被误判
+        for s in ["/path?a=b://c", "//host/path", "relative/path", "a/b?c=d", "?q=1", "#frag"] {
+            assert!(!is_absolute_uri(s), "{}", s);
+        }
+    }
+
+    #[test]
+    fn merge_with_colon_in_query_is_relative() {
+        // H-9 回归：Location: /path?a=b://c 此前被误判为绝对 URI，
+        // parse 失败导致整个下载报错
+        let base = ParsedUrl::parse("http://example.com/dir/page.html").unwrap();
+        let merged = base.merge("/path?a=b://c").unwrap();
+        assert_eq!(merged.host, "example.com");
+        assert!(merged.path.starts_with("/path"));
+    }
+
+    #[test]
+    fn merge_with_absolute_uri_still_works() {
+        let base = ParsedUrl::parse("http://example.com/dir/page.html").unwrap();
+        let merged = base.merge("http://other.net/x").unwrap();
+        assert_eq!(merged.host, "other.net");
     }
 }
