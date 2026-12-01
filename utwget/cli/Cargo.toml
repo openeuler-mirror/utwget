@@ -8,9 +8,11 @@ description = "CLI entry point for utwget: argument parsing, wgetrc config, appl
 [features]
 default = ["metalink", "hsts", "compression", "http2", "auth-ntlm"]
 metalink = ["ut-metalink"]
-hsts = ["ut-core/hsts"]
+# 特性必须传播到 retriever（hsts/http2 在 retriever 内有 feature 门控
+# 代码路径，架构 M1 后二进制只经由本 crate 编译）。
+hsts = ["ut-core/hsts", "ut-retriever/hsts"]
 compression = ["ut-core/compression"]
-http2 = ["ut-http/http2"]
+http2 = ["ut-http/http2", "ut-retriever/http2"]
 auth-ntlm = ["ut-http/auth-ntlm"]
 
 [dependencies]

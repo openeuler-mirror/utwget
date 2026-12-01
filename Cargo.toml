@@ -36,7 +36,10 @@ flate2 = "1"
 zeroize = "=1.8.1"
 indexmap = "=2.7.1"
 
-# 根级 crate，编译 utwget 二进制
+# 根级 crate，编译 utwget 二进制。
+# 架构 M1：二进制是 utwget-cli 库之上的薄壳（utwget/cli/src/main.rs），
+# 全部依赖经由 utwget-cli 声明——此前同一 CLI 模块树被根包 [[bin]] 与
+# utwget-cli 库各编译一次，依赖表也重复维护。
 [package]
 name = "utwget"
 version.workspace = true
@@ -46,34 +49,22 @@ publish = false
 
 [features]
 default = ["metalink", "hsts", "compression", "http2", "auth-ntlm"]
-metalink = ["ut-metalink"]
-hsts = ["ut-core/hsts", "ut-retriever/hsts"]
-compression = ["ut-core/compression"]
-http2 = ["ut-http/http2", "ut-retriever/http2"]
-auth-ntlm = ["ut-http/auth-ntlm"]
+metalink = ["utwget-cli/metalink"]
+hsts = ["utwget-cli/hsts"]
+compression = ["utwget-cli/compression"]
+http2 = ["utwget-cli/http2"]
+auth-ntlm = ["utwget-cli/auth-ntlm"]
 
 [dependencies]
-ut-core = { path = "utwget/core" }
-ut-retriever = { path = "utwget/retriever" }
-ut-progress = { path = "utwget/progress" }
-ut-html = { path = "utwget/html" }
-ut-metalink = { path = "utwget/metalink", optional = true }
-clap = { version = "=4.4.18", features = ["derive", "wrap_help"] }
-env_logger = "0.11"
-libc = "0.2"
-zeroize = "1.8"
-log = "0.4"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
-num_cpus = "1"
+utwget-cli = { path = "utwget/cli" }
 
 [[bin]]
 name = "utwget"
 path = "utwget/cli/src/main.rs"
 
-[build-dependencies]
-rustc_version_runtime = "0.3"
-
 [dev-dependencies]
+clap = { version = "=4.4.18", features = ["derive", "wrap_help"] }
+env_logger = "0.11"
 ut-core.workspace = true
 ut-net = { path = "utwget/net" }
 ut-progress = { path = "utwget/progress" }
