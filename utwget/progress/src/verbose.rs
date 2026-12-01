@@ -58,6 +58,12 @@ pub struct VerboseProgress {
     finished: bool,
 }
 
+impl Default for VerboseProgress {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl VerboseProgress {
     /// Creates a new `VerboseProgress` instance.
     ///
@@ -170,7 +176,7 @@ impl ProgressDisplay for VerboseProgress {
         let _ = stderr.write_all(format!("--{}--  {}\n", Self::timestamp_str(), url).as_bytes());
 
         if let Some(size) = total_size {
-            let _ = stderr.write_all(format!("Resolving... connecting...\n").as_bytes());
+            let _ = stderr.write_all("Resolving... connecting...\n".to_string().as_bytes());
             let _ = stderr.write_all(format!("length: {} ({}) [{}]\n",
                 size,
                 self.length_str(),
@@ -200,7 +206,6 @@ impl ProgressDisplay for VerboseProgress {
 
         if let Some(total) = self.total_size {
             if downloaded >= total {
-                return;
             }
         }
     }

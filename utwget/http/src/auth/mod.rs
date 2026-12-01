@@ -68,7 +68,9 @@ impl fmt::Display for AuthScheme {
     }
 }
 
-impl AuthScheme {
+impl std::str::FromStr for AuthScheme {
+    type Err = String;
+
     /// Parses an authentication scheme name from a `WWW-Authenticate` header.
     ///
     /// The comparison is case-insensitive per HTTP specifications.
@@ -79,14 +81,14 @@ impl AuthScheme {
     ///
     /// # Returns
     ///
-    /// `Some(AuthScheme)` if the string matches a known scheme, `None` otherwise.
-    pub fn from_str(s: &str) -> Option<Self> {
+    /// `Ok` if the string matches a known scheme (case-insensitive).
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "basic" => Some(AuthScheme::Basic),
-            "digest" => Some(AuthScheme::Digest),
-            "ntlm" => Some(AuthScheme::Ntlm),
-            "bearer" => Some(AuthScheme::Bearer),
-            _ => None,
+            "basic" => Ok(AuthScheme::Basic),
+            "digest" => Ok(AuthScheme::Digest),
+            "ntlm" => Ok(AuthScheme::Ntlm),
+            "bearer" => Ok(AuthScheme::Bearer),
+            other => Err(format!("unknown auth scheme: {}", other)),
         }
     }
 }
@@ -155,7 +157,7 @@ impl AuthChallenge {
             let (scheme_str, rest) = match remainder.find(|c: char| c.is_whitespace()) {
                 Some(idx) => (&remainder[..idx], &remainder[idx..]),
                 None => {
-                    if let Some(scheme) = AuthScheme::from_str(remainder) {
+                    if let Ok(scheme) = remainder.parse::<AuthScheme>() {
                         challenges.push(AuthChallenge {
                             scheme,
                             realm: None, nonce: None, opaque: None,
@@ -168,9 +170,9 @@ impl AuthChallenge {
                 }
             };
 
-            let scheme = match AuthScheme::from_str(scheme_str) {
-                Some(s) => s,
-                None => {
+            let scheme = match scheme_str.parse::<AuthScheme>() {
+                Ok(s) => s,
+                Err(_) => {
                     // Unknown scheme (e.g. Negotiate): skip to next comma
                     // instead of aborting, so subsequent valid challenges are parsed.
                     if let Some(comma_idx) = remainder.find(',') {
@@ -313,7 +315,7 @@ fn parse_auth_params(input: &str) -> (Vec<(String, String)>, &str) {
             }
             let after = if closed {
                 let after = &rest[i..].trim_start();
-                if after.starts_with(',') { &after[1..] } else { after }
+                if let Some(rest2) = after.strip_prefix(',') { rest2 } else { after }
             } else {
                 ""
             };
@@ -325,7 +327,7 @@ fn parse_auth_params(input: &str) -> (Vec<(String, String)>, &str) {
             let val = rest[..token_end].trim().to_string();
             let after = &rest[token_end..];
             let after = after.trim_start();
-            let after = if after.starts_with(',') { &after[1..] } else { after };
+            let after = if let Some(rest2) = after.strip_prefix(',') { rest2 } else { after };
             (val, after)
         };
 
@@ -425,8 +427,8 @@ impl AuthDispatcher {
     ///
     /// A new `AuthDispatcher` with default authenticators registered.
     pub fn new() -> Self {
-        let mut authenticators: Vec<Box<dyn Authenticator>> = Vec::new();
-        authenticators.push(Box::new(basic::BasicAuthenticator));
+        let mut authenticators: Vec<Box<dyn Authenticator>> =
+            vec![Box::new(basic::BasicAuthenticator)];
         #[cfg(feature = "auth-digest")]
         authenticators.push(Box::new(digest::DigestAuthenticator::default()));
         #[cfg(feature = "auth-ntlm")]
@@ -534,6 +536,12 @@ impl AuthDispatcher {
             }
         }
         None
+    }
+}
+
+impl Default for AuthDispatcher {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

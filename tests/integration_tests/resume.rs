@@ -18,8 +18,10 @@ fn test_protocol_state_default_initial() {
 #[test]
 fn test_protocol_state_field_mutations() {
     use ut_retriever::types::ProtocolState;
-    let mut state = ProtocolState::default();
-    state.retry_count = 3;
+    let mut state = ProtocolState {
+        retry_count: 3,
+        ..Default::default()
+    };
     state.redirect_count = 2;
     state.resume_position = 1024;
     state.head_done = true;
@@ -58,8 +60,10 @@ fn test_request_options_default() {
 #[test]
 fn test_request_options_resume_from_position() {
     use ut_retriever::types::RequestOptions;
-    let mut opts = RequestOptions::default();
-    opts.range_start = Some(2048);
+    let opts = RequestOptions {
+        range_start: Some(2048),
+        ..Default::default()
+    };
     assert_eq!(opts.range_start, Some(2048));
 }
 
@@ -75,8 +79,10 @@ fn test_request_options_with_headers() {
 #[test]
 fn test_request_options_post_method() {
     use ut_retriever::types::RequestOptions;
-    let mut opts = RequestOptions::default();
-    opts.method = ut_core::types::HttpMethod::Post;
+    let mut opts = RequestOptions {
+        method: ut_core::types::HttpMethod::Post,
+        ..Default::default()
+    };
     opts.post_data = Some(b"key=value".to_vec());
     assert!(matches!(opts.method, ut_core::types::HttpMethod::Post));
     assert!(opts.post_data.is_some());

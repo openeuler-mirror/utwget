@@ -97,7 +97,7 @@ fn md5_hex(data: &[u8]) -> String {
 fn sha256_hex(data: &[u8]) -> Result<String, AuthError> {
     // SHA-256 must not silently fall back to raw hex on failure,
     // as that would produce wrong Digest auth responses.
-    ut_core::hash::sha256_reader(&mut data.as_ref())
+    ut_core::hash::sha256_reader(&mut &data[..])
         .map_err(|e| AuthError::Io(format!("SHA-256 computation failed: {}", e)))
 }
 
@@ -206,6 +206,9 @@ impl DigestAuthenticator {
     /// # Returns
     ///
     /// The hex-encoded response digest.
+    // 参数面与 RFC 7616 响应计算输入一一对应（10 项），结构体化属于
+    // API 重构，超出 clippy 清理范围（架构 M10）。
+    #[allow(clippy::too_many_arguments)]
     fn compute_response(
         &self,
         algorithm: DigestAlgorithm,
@@ -244,7 +247,13 @@ impl DigestAuthenticator {
     fn generate_cnonce() -> String {
         use rand::Rng;
         let rand_bytes: [u8; 8] = rand::thread_rng().gen();
-        rand_bytes.iter().map(|b| format!("{:02x}", b)).collect()
+        {
+            use std::fmt::Write as _;
+            rand_bytes.iter().fold(String::with_capacity(16), |mut out, b| {
+                let _ = write!(out, "{:02x}", b);
+                out
+            })
+        }
     }
 }
 
@@ -362,7 +371,7 @@ impl Authenticator for DigestAuthenticator {
         }
 
         if use_userhash {
-            parts.push(format!("userhash=true"));
+            parts.push("userhash=true".to_string());
         }
 
         Ok(Some(format!("Digest {}", parts.join(", "))))

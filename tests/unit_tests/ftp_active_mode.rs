@@ -56,7 +56,7 @@ fn ipv6_control_connection_gets_ipv6_listener() {
         let (stream, _) = listener.accept().unwrap();
         stream
     });
-    let ctrl = TcpStream::connect(&ctrl_addr).expect("connect");
+    let ctrl = TcpStream::connect(ctrl_addr).expect("connect");
     let ctrl_local_ip = ctrl.local_addr().unwrap().ip();
 
     let (data_listener, advertise_ip, _port) = bind_active_listener(Some(ctrl_local_ip))

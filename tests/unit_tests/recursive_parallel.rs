@@ -44,7 +44,6 @@ fn active_guard_decrements_on_early_return() {
     fn early_return(counter: &AtomicUsize) {
         let _g = ut_retriever::recursive::test_guard(counter);
         // 'visited' check failing → continue → guard drops here
-        return;
     }
     early_return(&counter);
     assert_eq!(counter.load(Ordering::Relaxed), 0);

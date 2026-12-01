@@ -360,7 +360,7 @@ mod chunked_edge_tests {
     // Edge-case coverage for the protocol-critical chunked decoder
     // (arch 4.4: previously only happy-path + oversized-line were tested).
     use super::ChunkedReader;
-    use std::io::{Cursor, Read};
+    use std::io::Cursor;
 
     #[test]
     fn chunk_extensions_are_ignored() {

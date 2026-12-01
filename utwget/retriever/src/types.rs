@@ -144,6 +144,7 @@ pub struct BodyResult {
 /// Maintains counters and flags that persist across retries, redirects,
 /// and authentication challenges during a single URL retrieval.
 #[derive(Debug, Clone)]
+#[derive(Default)]
 pub struct ProtocolState {
     /// Number of retry attempts made so far.
     pub retry_count: u32,
@@ -161,19 +162,6 @@ pub struct ProtocolState {
     pub auth_finished: bool,
 }
 
-impl Default for ProtocolState {
-    fn default() -> Self {
-        ProtocolState {
-            retry_count: 0,
-            redirect_count: 0,
-            resume_position: 0,
-            head_done: false,
-            last_content_length: None,
-            ntlm_seen: false,
-            auth_finished: false,
-        }
-    }
-}
 
 /// Outcome of a URL retrieval operation.
 ///
@@ -260,8 +248,7 @@ pub fn parse_http_date(s: &str) -> Option<DateTime<Utc>> {
     let s = s.trim();
 
     // Try RFC 7231 format: Tue, 15 Nov 1994 08:12:31 GMT
-    if s.ends_with(" GMT") {
-        let without_gmt = &s[..s.len() - 4];
+    if let Some(without_gmt) = s.strip_suffix(" GMT") {
         let formats = [
             "%a, %d %b %Y %H:%M:%S",
             "%A, %d-%b-%y %H:%M:%S",
@@ -276,8 +263,7 @@ pub fn parse_http_date(s: &str) -> Option<DateTime<Utc>> {
     }
 
     // Try ISO 8601 format with Z suffix
-    if s.ends_with('Z') {
-        let without_z = &s[..s.len() - 1];
+    if let Some(without_z) = s.strip_suffix('Z') {
         let formats = [
             "%Y-%m-%dT%H:%M:%S",
             "%Y-%m-%dT%H:%M:%S%.f",
@@ -414,7 +400,7 @@ pub fn determine_document_flags(ct: Option<&str>, status_code: u16) -> DocumentF
     if content_type_is_css(ct) {
         flags |= DocumentFlags::TEXT_CSS;
     }
-    if status_code >= 200 && status_code < 300 {
+    if (200..300).contains(&status_code) {
         flags |= DocumentFlags::RETRIEVAL_OK;
     }
     flags

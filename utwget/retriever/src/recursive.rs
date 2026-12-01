@@ -194,27 +194,17 @@ impl RecursiveRetriever {
         let max_redirect = self.retriever.config().max_redirect;
         let mut queue = UrlQueue::new(max_depth);
 
-        if self.retriever.config().recursive.spider {
-            queue.push(QueueEntry {
-                url: start_url.to_string(),
-                referer: None,
-                depth: 0,
-                expect_html: true,
-                expect_css: false,
-                redirect_count: 0,
-                inline_requisite: false,
-            });
-        } else {
-            queue.push(QueueEntry {
-                url: start_url.to_string(),
-                referer: None,
-                depth: 0,
-                expect_html: true,
-                expect_css: false,
-                redirect_count: 0,
-                inline_requisite: false,
-            });
-        }
+        // 两个分支的入队内容完全一致（历史遗留的死条件，clippy
+        // if_same_then_else）：起始 URL 总是按 HTML 叶子入队。
+        queue.push(QueueEntry {
+            url: start_url.to_string(),
+            referer: None,
+            depth: 0,
+            expect_html: true,
+            expect_css: false,
+            redirect_count: 0,
+            inline_requisite: false,
+        });
 
         let start_host = parsed.host.clone();
         self.start_url = Some(parsed.clone());
@@ -303,7 +293,7 @@ impl RecursiveRetriever {
                 match self.retriever.retrieve_new_chain_with_retry(&url_str) {
                     Ok(RetrieveOutcome::Success(body_result)) => {
                         any_downloaded = true;
-                        let local = body_result.local_file.as_ref().map(|p| p.as_path());
+                        let local = body_result.local_file.as_deref();
 
                         // Determine whether to descend into children.
                         // GNU wget (recur.c:390-408) allows -p to exceed the
@@ -633,7 +623,7 @@ impl RecursiveRetriever {
                             match retriever.retrieve_new_chain_with_retry(&url_str) {
                                 Ok(RetrieveOutcome::Success(body_result)) => {
                                     any_downloaded.store(true, Ordering::Relaxed);
-                                    let local = body_result.local_file.as_ref().map(|p| p.as_path());
+                                    let local = body_result.local_file.as_deref();
 
                                     // Descend? Mirrors the sequential path:
                                     // at the leaf level, -p still follows
@@ -783,10 +773,12 @@ impl RecursiveRetriever {
         let parsed_url = ParsedUrl::parse(base_url).ok()?;
 
         let base = parsed_url.display();
-        let mut opts = ExtractOptions::default();
-        opts.follow_tags = self.retriever.config().recursive.follow_tags.clone();
-        opts.ignore_tags = self.retriever.config().recursive.ignore_tags.clone();
-        opts.strict_comments = self.retriever.config().recursive.strict_comments;
+        let opts = ExtractOptions {
+            follow_tags: self.retriever.config().recursive.follow_tags.clone(),
+            ignore_tags: self.retriever.config().recursive.ignore_tags.clone(),
+            strict_comments: self.retriever.config().recursive.strict_comments,
+            ..Default::default()
+        };
 
         let content_type = detect_content_type(local_path);
         let results = if content_type_is_html(Some(&content_type)) || entry.expect_html {
@@ -863,16 +855,12 @@ impl RecursiveRetriever {
             }
         };
 
-        if !self.retriever.config().recursive.span_hosts {
-            if child_parsed.host.to_ascii_lowercase() != parent_parsed.host.to_ascii_lowercase() {
-                return;
-            }
+        if !self.retriever.config().recursive.span_hosts && child_parsed.host.to_ascii_lowercase() != parent_parsed.host.to_ascii_lowercase() {
+            return;
         }
 
-        if self.retriever.config().recursive.relative_only {
-            if link.link_type != LinkType::Relative && link.link_type != LinkType::CssImport {
-                return;
-            }
+        if self.retriever.config().recursive.relative_only && link.link_type != LinkType::Relative && link.link_type != LinkType::CssImport {
+            return;
         }
 
         if self.retriever.config().recursive.no_parent {
@@ -892,11 +880,9 @@ impl RecursiveRetriever {
                 let port_ok = child_parsed.scheme != start.scheme
                     || child_parsed.port == start.port;
                 let page_reqs_inline = self.retriever.config().page_requisites && link.inline;
-                if schemes_similar && host_match && port_ok && !page_reqs_inline {
-                    if !is_subdir(&start.dir, &child_parsed.dir, self.retriever.config().ignore_case) {
-                        debug!("--no-parent: {} escapes start dir {}", child_parsed.display(), start.dir);
-                        return;
-                    }
+                if schemes_similar && host_match && port_ok && !page_reqs_inline && !is_subdir(&start.dir, &child_parsed.dir, self.retriever.config().ignore_case) {
+                    debug!("--no-parent: {} escapes start dir {}", child_parsed.display(), start.dir);
+                    return;
                 }
             }
         }
@@ -985,8 +971,8 @@ impl RecursiveRetriever {
         }
 
         // Check path-specific rules
-        let allowed = robot_parser.is_allowed(&host_key, url).unwrap_or(true);
-        allowed
+        
+        robot_parser.is_allowed(&host_key, url).unwrap_or(true)
     }
 
     /// Fetch robots.txt for a host from the network.
@@ -1110,47 +1096,6 @@ fn is_subdir(start_dir: &str, child_dir: &str, ignore_case: bool) -> bool {
         }
     }
     i == b1.len() && (i == b2.len() || b2[i] == b'/')
-}
-
-#[cfg(test)]
-mod no_parent_tests {
-    use super::is_subdir;
-
-    #[test]
-    fn same_directory_is_allowed() {
-        assert!(is_subdir("/a/b/", "/a/b/", false));
-        assert!(is_subdir("/a/b", "/a/b", false));
-    }
-
-    #[test]
-    fn child_subdirectory_is_allowed() {
-        assert!(is_subdir("/a/b/", "/a/b/c/", false));
-        assert!(is_subdir("/a/b/", "/a/b/c/d/", false));
-    }
-
-    #[test]
-    fn parent_directory_is_rejected() {
-        assert!(!is_subdir("/a/b/", "/a/", false));
-        assert!(!is_subdir("/a/b/", "/", false));
-    }
-
-    #[test]
-    fn sibling_directory_is_rejected() {
-        assert!(!is_subdir("/a/b/", "/a/c/", false));
-        assert!(!is_subdir("/a/b/", "/a/bc/", false));
-    }
-
-    #[test]
-    fn root_start_matches_everything() {
-        assert!(is_subdir("", "/anything/here/", false));
-        assert!(is_subdir("/", "/a/b/c/", false));
-    }
-
-    #[test]
-    fn ignore_case_comparison() {
-        assert!(is_subdir("/A/B/", "/a/b/c/", true));
-        assert!(!is_subdir("/A/B/", "/a/c/", true));
-    }
 }
 
 // ============ Static helper functions for parallel recursive download ============
@@ -1297,9 +1242,10 @@ fn check_robots_parallel(
     let host_key = format!("{}:{}", host_lc, parsed.port);
 
     // Double-checked lazy fetch: avoid the network on the hot path.
-    let needs_fetch = match store.lock().unwrap_or_else(|e| e.into_inner()) {
-        s => !s.contains_key(&host_key),
-    };
+    let needs_fetch = !store
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains_key(&host_key);
     if needs_fetch {
         let robots_url =
             format!("{}://{}:{}/robots.txt", parsed.scheme.as_str(), host_lc, parsed.port);
@@ -1338,10 +1284,12 @@ fn extract_links_static(
     let parsed_url = ParsedUrl::parse(base_url).ok()?;
 
     let base = parsed_url.display();
-    let mut opts = ExtractOptions::default();
-    opts.follow_tags = config.recursive.follow_tags.clone();
-    opts.ignore_tags = config.recursive.ignore_tags.clone();
-    opts.strict_comments = config.recursive.strict_comments;
+    let opts = ExtractOptions {
+        follow_tags: config.recursive.follow_tags.clone(),
+        ignore_tags: config.recursive.ignore_tags.clone(),
+        strict_comments: config.recursive.strict_comments,
+        ..Default::default()
+    };
 
     let content_type = detect_content_type(local_path);
     let results = if content_type_is_html(Some(&content_type)) || entry.expect_html {
@@ -1440,14 +1388,12 @@ fn enqueue_child_static(
         let port_ok =
             child_parsed.scheme != start_url.scheme || child_parsed.port == start_url.port;
         let page_reqs_inline = config.page_requisites && link.inline;
-        if schemes_similar && host_match && port_ok && !page_reqs_inline {
-            if !is_subdir(
+        if schemes_similar && host_match && port_ok && !page_reqs_inline && !is_subdir(
                 &start_url.dir,
                 &child_parsed.dir,
                 config.ignore_case,
             ) {
-                return;
-            }
+            return;
         }
     }
 
@@ -1476,4 +1422,45 @@ fn enqueue_child_static(
         // when -p is on (GNU wget dash_p_leaf_HTML, recur.c).
         inline_requisite: config.page_requisites && link.inline,
     });
+}
+
+#[cfg(test)]
+mod no_parent_tests {
+    use super::is_subdir;
+
+    #[test]
+    fn same_directory_is_allowed() {
+        assert!(is_subdir("/a/b/", "/a/b/", false));
+        assert!(is_subdir("/a/b", "/a/b", false));
+    }
+
+    #[test]
+    fn child_subdirectory_is_allowed() {
+        assert!(is_subdir("/a/b/", "/a/b/c/", false));
+        assert!(is_subdir("/a/b/", "/a/b/c/d/", false));
+    }
+
+    #[test]
+    fn parent_directory_is_rejected() {
+        assert!(!is_subdir("/a/b/", "/a/", false));
+        assert!(!is_subdir("/a/b/", "/", false));
+    }
+
+    #[test]
+    fn sibling_directory_is_rejected() {
+        assert!(!is_subdir("/a/b/", "/a/c/", false));
+        assert!(!is_subdir("/a/b/", "/a/bc/", false));
+    }
+
+    #[test]
+    fn root_start_matches_everything() {
+        assert!(is_subdir("", "/anything/here/", false));
+        assert!(is_subdir("/", "/a/b/c/", false));
+    }
+
+    #[test]
+    fn ignore_case_comparison() {
+        assert!(is_subdir("/A/B/", "/a/b/c/", true));
+        assert!(!is_subdir("/A/B/", "/a/c/", true));
+    }
 }

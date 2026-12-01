@@ -1971,7 +1971,7 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
             config.warc.filename = args.warc_file.clone();
         }
         if args.warc_maxsize.is_some() {
-            config.warc.max_size = args.warc_maxsize.as_deref().map(parse_warc_maxsize).flatten();
+            config.warc.max_size = args.warc_maxsize.as_deref().and_then(parse_warc_maxsize);
         }
         config.warc.cdx = args.warc_cdx;
         config.warc.keep_log = args.warc_keep_log;
@@ -2014,10 +2014,12 @@ pub fn apply_args(config: &mut ut_core::Config, args: &Args) {
     // force_noscroll override applies on top of the tty detection (8.3-4).
     let (style, force_override) = parse_progress_style_full(&args.progress);
     config.progress.style = style;
-    if let Some(force) = force_override {
-        config.progress.force_noscroll = force;
-    }
-    config.progress.force_noscroll = !args.show_progress || !io::stdout().is_terminal();
+    // 8.3-4: `bar:force` 等显式 force 参数优先于 tty 探测；未给出时
+    // 默认按 --show-progress 与 tty 状态决定。此前第二行无条件覆盖
+    // if-let 的结果，force 参数实际是死代码（clippy 对测试中恒真
+    // 断言的 overly_complex_bool_expr 报警暴露了这一掩盖）。
+    config.progress.force_noscroll = force_override
+        .unwrap_or(!args.show_progress || !io::stdout().is_terminal());
 
     // Apply --restrict-file-names (comma-separated list of restrictions)
     if let Some(ref rfn) = args.restrict_file_names {

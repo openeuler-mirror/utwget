@@ -95,8 +95,9 @@ impl ParsedUrl {
             .split_once("://")
             .ok_or_else(|| WgetError::UrlParse(format!("missing scheme in URL: {}", input)))?;
 
-        let scheme = Scheme::from_str(scheme_str)
-            .ok_or_else(|| WgetError::UnsupportedScheme(scheme_str.to_string()))?;
+        let scheme = scheme_str
+            .parse::<Scheme>()
+            .map_err(|_| WgetError::UnsupportedScheme(scheme_str.to_string()))?;
 
         let slash_idx = find_unescaped_slash(rest);
         let (authority, after_slash) = if slash_idx == usize::MAX {
@@ -621,7 +622,7 @@ fn parse_host_port(host_port: &str, scheme: Scheme) -> Result<(String, u16)> {
             .ok_or_else(|| WgetError::UrlParse("unclosed IPv6 bracket".to_string()))?;
         let host = &host_port[1..end_bracket];
         let rest = &host_port[end_bracket + 1..];
-        let port = if rest.starts_with(':') { Some(&rest[1..]) } else { None };
+        let port = rest.strip_prefix(':');
         (host, port)
     } else {
         match host_port.rfind(':') {

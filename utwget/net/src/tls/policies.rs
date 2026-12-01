@@ -217,7 +217,7 @@ pub(super) fn parse_cipher_list(ciphers: &str) -> Vec<rustls::SupportedCipherSui
     let mut result: Vec<rustls::SupportedCipherSuite> = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
-    for token in ciphers.split(|c| c == ':' || c == ',') {
+    for token in ciphers.split([':', ',']) {
         let token = token.trim().to_uppercase();
         if token.is_empty() {
             continue;

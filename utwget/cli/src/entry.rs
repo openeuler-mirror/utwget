@@ -106,9 +106,9 @@ fn rearrange_args() -> Vec<String> {
     while i < args.len() {
         let arg = &args[i];
 
-        if arg.starts_with("--") {
+        if let Some(long_form) = arg.strip_prefix("--") {
             // Long option
-            let opt_name = arg[2..].split('=').next().unwrap_or("");
+            let opt_name = long_form.split('=').next().unwrap_or("");
             options.push(arg.clone());
 
             // Check if this option takes a value and wasn't provided with =
@@ -257,17 +257,17 @@ pub fn cli_main() -> ExitCode {
         safe_println!("    +cookies +auth-basic +auth-digest");
 
         // 动态显示可选特性
-        let mut optional_features = Vec::new();
-        #[cfg(feature = "hsts")]
-        optional_features.push("+hsts");
-        #[cfg(feature = "compression")]
-        optional_features.push("+compression");
-        #[cfg(feature = "metalink")]
-        optional_features.push("+metalink");
-        #[cfg(feature = "http2")]
-        optional_features.push("+http2");
-        #[cfg(feature = "auth-ntlm")]
-        optional_features.push("+auth-ntlm");
+        let optional_features: &[&str] = &[
+            (cfg!(feature = "hsts"), "+hsts"),
+            (cfg!(feature = "compression"), "+compression"),
+            (cfg!(feature = "metalink"), "+metalink"),
+            (cfg!(feature = "http2"), "+http2"),
+            (cfg!(feature = "auth-ntlm"), "+auth-ntlm"),
+        ]
+        .iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, name)| *name)
+        .collect::<Vec<_>>();
 
         if !optional_features.is_empty() {
             safe_println!("    {}", optional_features.join(" "));

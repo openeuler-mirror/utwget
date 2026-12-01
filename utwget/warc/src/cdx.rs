@@ -7,6 +7,9 @@ use std::path::Path;
 
 use crate::{Result, WarcError};
 
+/// Dedup maps: (record-id -> (digest, date)), digest -> record-id.
+type CdxDedupMaps = (std::collections::HashMap<String, (String, String)>, std::collections::HashMap<String, String>);
+
 /// CDX header line, matching GNU wget (warc.c:938).
 pub(crate) const CDX_HEADER: &str = " CDX a b a m s k r M V g u\n";
 
@@ -17,7 +20,7 @@ pub(crate) const CDX_HEADER: &str = " CDX a b a m s k r M V g u\n";
 /// redirect - offset filename record_uuid.
 pub(crate) fn parse_cdx_dedup(
     path: &Path,
-) -> Result<(std::collections::HashMap<String, (String, String)>, std::collections::HashMap<String, String>)> {
+) -> Result<CdxDedupMaps> {
     let data = std::fs::read_to_string(path).map_err(WarcError::Io)?;
     let mut table = std::collections::HashMap::new();
     let mut urls = std::collections::HashMap::new();

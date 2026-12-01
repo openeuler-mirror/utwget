@@ -63,6 +63,12 @@ fn config_cache() -> &'static Mutex<std::collections::HashMap<String, Arc<Client
 /// ```
 pub struct RustlsConnector;
 
+impl Default for RustlsConnector {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl RustlsConnector {
     /// Creates a new rustls-based TLS connector.
     ///
@@ -703,7 +709,7 @@ impl Transport for TlsTransport {
             stream.set_nonblocking(true).map_err(TlsError::Io)?;
             let result = crate::transport::poll_fd(fd, interest, timeout);
             let _ = stream.set_nonblocking(false);
-            return result.map_err(TlsError::Io);
+            result.map_err(TlsError::Io)
         }
 
         #[cfg(not(unix))]

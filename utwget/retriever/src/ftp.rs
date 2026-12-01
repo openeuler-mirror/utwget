@@ -372,7 +372,7 @@ impl Retriever {
             }
             let entries = ftp_client
                 .list(None)
-                .map_err(|e| RetrieveError::Ftp(e))?;
+                .map_err(RetrieveError::Ftp)?;
             let _ = ftp_client.quit();
             let local_dir = output_path
                 .parent()
@@ -580,7 +580,7 @@ impl Retriever {
                 ftp.cwd(dir).map_err(RetrieveError::Ftp)?;
             }
             let listing = ftp.list(None)
-                .map_err(|e| RetrieveError::Ftp(e))?;
+                .map_err(RetrieveError::Ftp)?;
             let _ = ftp.quit();
             filter_glob_entries(&listing, glob_pattern, self.config.ignore_case)
         };

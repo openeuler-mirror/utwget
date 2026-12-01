@@ -145,6 +145,12 @@ const CONVERT_SELECTOR: &str = concat!(
     "applet[codebase], base[href]"
 );
 
+impl Default for LinkConverter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl LinkConverter {
     /// Creates a new link converter instance.
     ///

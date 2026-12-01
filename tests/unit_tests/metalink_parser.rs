@@ -197,15 +197,15 @@ fn test_metalink_parse_extended_checksums() {
 
 #[test]
 fn test_checksum_type_from_str_all() {
-    assert_eq!(ChecksumType::from_str("md5"), Some(ChecksumType::Md5));
-    assert_eq!(ChecksumType::from_str("sha-1"), Some(ChecksumType::Sha1));
-    assert_eq!(ChecksumType::from_str("sha1"), Some(ChecksumType::Sha1));
-    assert_eq!(ChecksumType::from_str("sha-224"), Some(ChecksumType::Sha224));
-    assert_eq!(ChecksumType::from_str("sha-256"), Some(ChecksumType::Sha256));
-    assert_eq!(ChecksumType::from_str("sha-384"), Some(ChecksumType::Sha384));
-    assert_eq!(ChecksumType::from_str("sha-512"), Some(ChecksumType::Sha512));
-    assert_eq!(ChecksumType::from_str("SHA-512"), Some(ChecksumType::Sha512));
-    assert_eq!(ChecksumType::from_str("unknown"), None);
+    assert_eq!(("md5").parse::<ChecksumType>().ok(), Some(ChecksumType::Md5));
+    assert_eq!(("sha-1").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha1));
+    assert_eq!(("sha1").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha1));
+    assert_eq!(("sha-224").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha224));
+    assert_eq!(("sha-256").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha256));
+    assert_eq!(("sha-384").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha384));
+    assert_eq!(("sha-512").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha512));
+    assert_eq!(("SHA-512").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha512));
+    assert_eq!(("unknown").parse::<ChecksumType>().ok(), None);
 }
 
 // ============================================================================

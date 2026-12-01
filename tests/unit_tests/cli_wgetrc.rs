@@ -218,8 +218,10 @@ fn test_apply_quiet_on() {
 #[test]
 fn test_apply_quiet_off() {
     let commands = vec![WgetrcCommand::OnOff("quiet".to_string(), false)];
-    let mut config = Config::default();
-    config.quiet = true; // Start with quiet enabled
+    let mut config = Config {
+        quiet: true, // Start with quiet enabled
+        ..Default::default()
+    };
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
     assert!(!config.quiet);
@@ -228,8 +230,10 @@ fn test_apply_quiet_off() {
 #[test]
 fn test_apply_verbose_on() {
     let commands = vec![WgetrcCommand::OnOff("verbose".to_string(), true)];
-    let mut config = Config::default();
-    config.verbose = 0;
+    let mut config = Config {
+        verbose: 0,
+        ..Default::default()
+    };
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
     assert!(config.verbose >= 1);
@@ -238,8 +242,10 @@ fn test_apply_verbose_on() {
 #[test]
 fn test_apply_verbose_off() {
     let commands = vec![WgetrcCommand::OnOff("verbose".to_string(), false)];
-    let mut config = Config::default();
-    config.verbose = 2;
+    let mut config = Config {
+        verbose: 2,
+        ..Default::default()
+    };
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
     assert_eq!(config.verbose, 0);

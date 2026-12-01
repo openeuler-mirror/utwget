@@ -207,8 +207,16 @@ fn progress_bar_force_overrides_noscroll() {
     let mut config = Config::default();
     let args = Args::try_parse_from(["utwget", "--progress=bar:force", "http://x/"]).unwrap();
     utwget_cli::app::apply_args(&mut config, &args);
-    assert!(config.progress.force_noscroll == false || config.progress.force_noscroll == true);
-    // bar:force must explicitly clear the noscroll flag (non-tty draws bar).
+    // 测试进程的 stdout 不是 tty：无 force 时 force_noscroll 应为 true，
+    // bar:force 必须显式覆盖为 false（非 tty 也绘制进度条）。
+    assert!(!config.progress.force_noscroll,
+        "bar:force must override non-tty noscroll detection");
+
+    let mut config2 = Config::default();
+    let args2 = Args::try_parse_from(["utwget", "--progress=bar", "http://x/"]).unwrap();
+    utwget_cli::app::apply_args(&mut config2, &args2);
+    assert!(config2.progress.force_noscroll,
+        "non-tty default should keep noscroll");
     let (style, force) = utwget_cli::app::parse_progress_style_full("bar:force");
     assert!(matches!(style, ut_core::ProgressStyle::Bar));
     assert_eq!(force, Some(false));

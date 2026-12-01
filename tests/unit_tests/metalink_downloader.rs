@@ -75,10 +75,10 @@ fn mirror_fallback_tries_next_on_checksum_failure() {
     // mirror 2 after mirror 1's checksum failure.
     let good = b"good content";
     use sha2::Digest;
+    use std::fmt::Write as _;
     let good_sha = sha2::Sha256::digest(good)
         .iter()
-        .map(|b| format!("{:02x}", b))
-        .collect::<String>();
+        .fold(String::new(), |mut out, b| { let _ = write!(out, "{:02x}", b); out });
 
     let served = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let served2 = served.clone();

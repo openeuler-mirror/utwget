@@ -22,13 +22,19 @@ fn temp_file(content: &[u8], name: &str) -> PathBuf {
 fn sha256_hex(data: &[u8]) -> String {
     use sha2::Digest;
     let h = sha2::Sha256::digest(data);
-    h.iter().map(|b| format!("{:02x}", b)).collect()
+    {
+        use std::fmt::Write as _;
+        h.iter().fold(String::new(), |mut out, b| { let _ = write!(out, "{:02x}", b); out })
+    }
 }
 
 fn md5_hex(data: &[u8]) -> String {
     use md5::Digest;
     let h = md5::Md5::digest(data);
-    h.iter().map(|b| format!("{:02x}", b)).collect()
+    {
+        use std::fmt::Write as _;
+        h.iter().fold(String::new(), |mut out, b| { let _ = write!(out, "{:02x}", b); out })
+    }
 }
 
 #[test]

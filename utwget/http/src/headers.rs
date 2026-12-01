@@ -134,7 +134,7 @@ pub const STRICT_TRANSPORT_SECURITY: &str = "Strict-Transport-Security";
 /// assert_eq!(value, "text/html");
 /// ```
 pub fn parse_header_line(line: &str) -> Option<(String, String)> {
-    let line = line.trim_end_matches(|c| c == '\r' || c == '\n');
+    let line = line.trim_end_matches(['\r', '\n']);
     let colon_idx = line.find(':')?;
     let key = line[..colon_idx].trim().to_string();
     let value = line[colon_idx + 1..].trim().to_string();
@@ -164,7 +164,7 @@ pub fn parse_header_line(line: &str) -> Option<(String, String)> {
 /// assert_eq!(reason, "OK");
 /// ```
 pub fn parse_status_line(line: &str) -> Option<(String, u16, String)> {
-    let line = line.trim_end_matches(|c| c == '\r' || c == '\n');
+    let line = line.trim_end_matches(['\r', '\n']);
     let space_idx = line.find(' ')?;
     let version = line[..space_idx].to_string();
     // Skip any additional whitespace between version and status code

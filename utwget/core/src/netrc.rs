@@ -95,7 +95,7 @@ impl NetrcDb {
                 reader.read_to_string(&mut content)?;
             }
             self.parse(&content);
-            return Ok(());
+            Ok(())
         }
         #[cfg(not(unix))]
         {

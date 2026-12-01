@@ -6,7 +6,7 @@ use base64::Engine;
 
 #[test]
 fn test_auth_dispatcher_basic_scheme() {
-    use ut_http::auth::{AuthDispatcher, AuthChallenge, AuthScheme, Authenticator};
+    use ut_http::auth::{AuthDispatcher, AuthChallenge, AuthScheme};
     use ut_core::types::Credentials;
     let mut dispatcher = AuthDispatcher::new();
     let challenge = AuthChallenge {
@@ -52,7 +52,7 @@ fn test_auth_dispatcher_preemptive_auth() {
 
 #[test]
 fn test_auth_dispatcher_custom_authenticators() {
-    use ut_http::auth::{AuthDispatcher, AuthChallenge, AuthScheme, Authenticator};
+    use ut_http::auth::{AuthDispatcher, AuthChallenge, AuthScheme};
     use ut_http::BasicAuthenticator;
     use ut_core::types::Credentials;
     let mut dispatcher = AuthDispatcher::with_authenticators(vec![
@@ -266,11 +266,11 @@ fn test_parse_www_authenticate_multiple_headers() {
 #[test]
 fn test_auth_scheme_from_str() {
     use ut_http::auth::AuthScheme;
-    assert_eq!(AuthScheme::from_str("basic"), Some(AuthScheme::Basic));
-    assert_eq!(AuthScheme::from_str("Digest"), Some(AuthScheme::Digest));
-    assert_eq!(AuthScheme::from_str("NTLM"), Some(AuthScheme::Ntlm));
-    assert_eq!(AuthScheme::from_str("Bearer"), Some(AuthScheme::Bearer));
-    assert_eq!(AuthScheme::from_str("unknown"), None);
+    assert_eq!(("basic").parse::<AuthScheme>().ok(), Some(AuthScheme::Basic));
+    assert_eq!(("Digest").parse::<AuthScheme>().ok(), Some(AuthScheme::Digest));
+    assert_eq!(("NTLM").parse::<AuthScheme>().ok(), Some(AuthScheme::Ntlm));
+    assert_eq!(("Bearer").parse::<AuthScheme>().ok(), Some(AuthScheme::Bearer));
+    assert_eq!(("unknown").parse::<AuthScheme>().ok(), None);
 }
 
 #[test]

@@ -112,11 +112,11 @@ pub fn parse_complete_response(data: &[u8]) -> Option<(FtpResponse, usize)> {
 
     let classify = |code: u16| -> (bool, bool, bool, bool, bool) {
         (
-            code >= 100 && code < 200,
-            code >= 200 && code < 300,
-            code >= 300 && code < 400,
-            code >= 400 && code < 500,
-            code >= 500 && code < 600,
+            (100..200).contains(&code),
+            (200..300).contains(&code),
+            (300..400).contains(&code),
+            (400..500).contains(&code),
+            (500..600).contains(&code),
         )
     };
 
@@ -294,9 +294,8 @@ impl TlsConnection {
             }
 
             if self.conn.wants_read() {
-                match self.conn.read_tls(&mut self.stream)? {
-                    0 => return Err(io::Error::new(io::ErrorKind::ConnectionReset, "connection closed")),
-                    _ => {}
+                if self.conn.read_tls(&mut self.stream)? == 0 {
+                    return Err(io::Error::new(io::ErrorKind::ConnectionReset, "connection closed"));
                 }
                 continue;
             }
@@ -476,11 +475,11 @@ impl FtpsClient {
     /// Connect using explicit FTPS (connect to port 21, then upgrade with AUTH TLS)
     pub fn connect_explicit(&mut self, host: &str, port: u16) -> Result<FtpResponse, FtpError> {
         // First connect as plain FTP
-        let stream = self.open_tcp(host, port, Duration::from_secs(30))?;
+        let mut stream = self.open_tcp(host, port, Duration::from_secs(30))?;
         stream.set_read_timeout(Some(Duration::from_secs(30))).ok();
 
         // Read welcome message
-        let welcome = self.read_response_from_stream(&stream)?;
+        let welcome = self.read_response_from_stream(&mut stream)?;
 
         if !welcome.is_positive_completion {
             return Err(FtpError::Connect(format!(
@@ -504,14 +503,14 @@ impl FtpsClient {
     /// Handles multi-line FTP responses (RFC 959):
     /// - Intermediate lines start with "NNN-" (code + dash)
     /// - Final line starts with "NNN " (code + space)
-    fn read_response_from_stream(&self, stream: &TcpStream) -> Result<FtpResponse, FtpError> {
+    fn read_response_from_stream(&self, stream: &mut TcpStream) -> Result<FtpResponse, FtpError> {
         // Helper: read one line (terminated by \n) from the TCP stream byte-by-byte
         // to avoid buffering data that belongs to the next response.
-        fn read_line(stream: &TcpStream) -> Result<String, FtpError> {
+        fn read_line(stream: &mut TcpStream) -> Result<String, FtpError> {
             let mut bytes = Vec::new();
             let mut buf = [0u8; 1];
             loop {
-                let n = (&*stream).read(&mut buf).map_err(FtpError::Io)?;
+                let n = stream.read(&mut buf).map_err(FtpError::Io)?;
                 if n == 0 {
                     if bytes.is_empty() {
                         return Err(FtpError::Connect("connection closed".into()));
@@ -529,7 +528,7 @@ impl FtpsClient {
 
         // First line: must contain at least the 3-digit code.
         let first_line = read_line(stream)?;
-        let trimmed = first_line.trim_end_matches(|c| c == '\r' || c == '\n');
+        let trimmed = first_line.trim_end_matches(['\r', '\n']);
         if trimmed.len() < 3 {
             return Err(FtpError::ParseError(format!("response too short: {}", trimmed)));
         }
@@ -540,11 +539,11 @@ impl FtpsClient {
 
         let classify = |code: u16| -> (bool, bool, bool, bool, bool) {
             (
-                code >= 100 && code < 200,
-                code >= 200 && code < 300,
-                code >= 300 && code < 400,
-                code >= 400 && code < 500,
-                code >= 500 && code < 600,
+                (100..200).contains(&code),
+                (200..300).contains(&code),
+                (300..400).contains(&code),
+                (400..500).contains(&code),
+                (500..600).contains(&code),
             )
         };
 
@@ -554,7 +553,7 @@ impl FtpsClient {
             let end_marker = format!("{} ", code);
             loop {
                 let line = read_line(stream)?;
-                let t = line.trim_end_matches(|c| c == '\r' || c == '\n');
+                let t = line.trim_end_matches(['\r', '\n']);
                 log::debug!("FTPS < {}", t);
                 // Final line starts with "<code> "
                 if t.len() >= 4 && t[..4] == end_marker {
@@ -598,11 +597,11 @@ impl FtpsClient {
     }
 
     /// Send command to plain TCP stream
-    fn send_cmd_to_stream(&self, stream: &TcpStream, cmd: &str) -> Result<(), FtpError> {
+    fn send_cmd_to_stream(&self, stream: &mut TcpStream, cmd: &str) -> Result<(), FtpError> {
         let cmd_bytes = format!("{}\r\n", cmd);
-        (&*stream).write_all(cmd_bytes.as_bytes())
+        stream.write_all(cmd_bytes.as_bytes())
             .map_err(FtpError::Io)?;
-        (&*stream).flush()
+        stream.flush()
             .map_err(FtpError::Io)?;
         let log_cmd = if cmd.starts_with("PASS ") { "PASS <redacted>" } else { cmd };
         log::debug!("FTPS > {}", log_cmd);
@@ -612,17 +611,17 @@ impl FtpsClient {
     /// Upgrade plain FTP connection to TLS (AUTH TLS)
     fn upgrade_to_tls(&mut self, host: &str) -> Result<(), FtpError> {
         // Get the raw stream
-        let stream = self.raw_stream.take()
+        let mut stream = self.raw_stream.take()
             .ok_or_else(|| FtpError::Connect("no control connection".into()))?;
 
         // Send AUTH TLS command
-        self.send_cmd_to_stream(&stream, "AUTH TLS")?;
-        let resp = self.read_response_from_stream(&stream)?;
+        self.send_cmd_to_stream(&mut stream, "AUTH TLS")?;
+        let resp = self.read_response_from_stream(&mut stream)?;
 
         if !resp.is_positive_completion {
             // Try AUTH SSL as fallback
-            self.send_cmd_to_stream(&stream, "AUTH SSL")?;
-            let resp2 = self.read_response_from_stream(&stream)?;
+            self.send_cmd_to_stream(&mut stream, "AUTH SSL")?;
+            let resp2 = self.read_response_from_stream(&mut stream)?;
             if !resp2.is_positive_completion {
                 return Err(FtpError::Connect(format!(
                     "server does not support TLS: {} {}", resp2.code, resp2.text
@@ -814,7 +813,6 @@ impl FtpsClient {
                     Err(e) => return Err(FtpError::Io(e)),
                 }
             }
-            drop(reader);
 
             // Try to parse a complete FTP response from the accumulated bytes.
             if let Some((response, consumed)) = parse_complete_response(&data) {
