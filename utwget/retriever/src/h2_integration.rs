@@ -165,14 +165,26 @@ impl H2Retriever {
         let port = url.port;
 
         // Try to reuse a pooled HTTP/2 connection first (multiplexing).
-        if let Some(client) = h2_pool().take(&host, port) {
-            debug!("reusing pooled HTTP/2 connection to {}:{}", host, port);
-            return Ok(H2Retriever {
-                client: Some(client),
-                host,
-                port,
-                reusable: true,
-            });
+        // 架构 H-3：`H2Client::is_healthy` 此前已定义但从未被调用——
+        // 服务器空闲关闭连接后，池中死连接被复用，send_request 失败即
+        // 终端错误（请求未发出也不回退 HTTP/1.1）。取出时先做
+        // poll_ready 健康检查，死连接直接丢弃（不回池）并走新建路径。
+        if let Some(mut client) = h2_pool().take(&host, port) {
+            if client.is_healthy() {
+                debug!("reusing pooled HTTP/2 connection to {}:{}", host, port);
+                return Ok(H2Retriever {
+                    client: Some(client),
+                    host,
+                    port,
+                    reusable: true,
+                });
+            }
+            debug!(
+                "pooled HTTP/2 connection to {}:{} is dead (peer closed); discarding and reconnecting",
+                host, port
+            );
+            // client 在此 drop，不会进入 Drop 的回池路径（reusable 标志
+            // 在 H2Retriever 上，直接丢弃即可）。
         }
 
         // Reuse the same proxy RESOLUTION as the HTTP/1.1 path
@@ -398,13 +410,17 @@ impl H2Retriever {
         })?;
 
         // Convert ut_http request to http crate request
+        // 架构 H-3：PATCH/OPTIONS 此前静默降级为 GET（`_ => GET` 兜底），
+        // 语义完全错误——PATCH 部分更新会被当作读取执行。逐一映射全部
+        // 方法，不存在兜底分支（新增 HttpMethod 变体时编译器报错提醒）。
         let method = match request.method {
             ut_http::request::HttpMethod::Get => http::Method::GET,
             ut_http::request::HttpMethod::Post => http::Method::POST,
             ut_http::request::HttpMethod::Head => http::Method::HEAD,
             ut_http::request::HttpMethod::Put => http::Method::PUT,
             ut_http::request::HttpMethod::Delete => http::Method::DELETE,
-            _ => http::Method::GET,
+            ut_http::request::HttpMethod::Patch => http::Method::PATCH,
+            ut_http::request::HttpMethod::Options => http::Method::OPTIONS,
         };
 
         let uri: http::Uri = format!("https://{}:{}{}", self.host, self.port, request.path)
