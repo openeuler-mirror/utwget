@@ -802,6 +802,34 @@ mod ssrf_tests {
         let cfg = config_with_block(true);
         assert!(ssrf_pinned_host(&cfg, "127.0.0.1", 21).is_err());
     }
+
+    #[test]
+    fn nofollow_creates_nested_dirs() {
+        let base = std::env::temp_dir().join(format!("utwget-nofollow-ok-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dir = base.join("a/b/c");
+        crate::utils::create_dir_all_nofollow(&dir).unwrap();
+        assert!(dir.is_dir());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nofollow_rejects_planted_symlink() {
+        let base = std::env::temp_dir().join(format!("utwget-nofollow-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("host")).unwrap();
+        // 预置符号链接：host/reports -> base/target
+        let target = base.join("target");
+        std::fs::create_dir_all(&target).unwrap();
+        std::os::unix::fs::symlink(&target, base.join("host").join("reports")).unwrap();
+
+        let err = crate::utils::create_dir_all_nofollow(&base.join("host").join("reports").join("sub")).unwrap_err();
+        assert!(err.to_string().contains("symlink"), "got: {}", err);
+        // 目标目录未被写入
+        assert!(std::fs::read_dir(&target).unwrap().count() == 0);
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
 
 
@@ -851,4 +879,71 @@ pub(crate) fn ssrf_pinned_host(
     // 无解析结果：保持主机名（连接阶段按原错误路径失败）。
     Ok(pinned.unwrap_or_else(|| host.to_string()))
 
+}
+
+
+/// Create `dir` and missing parents, refusing to traverse any symlink
+/// component already present in the path (架构 SS-3)。
+///
+/// `fs::create_dir_all` follows intermediate symlinks: on a multi-user
+/// machine, an attacker who pre-creates `out/example.com/reports ->
+/// /home/victim/.ssh` redirects the whole download tree. This walks the
+/// components root→leaf; any existing symlink component is a hard error
+/// (fail-closed) instead of being followed. The check and the create are
+/// not atomic (classic TOCTOU), but they close the pre-planted-link
+/// attack and match the report's recommendation short of full
+/// openat(O_DIRECTORY|O_NOFOLLOW) traversal.
+pub(crate) fn create_dir_all_nofollow(dir: &Path) -> io::Result<()> {
+    use std::path::Component;
+
+    let mut current = std::path::PathBuf::new();
+    let mut components: Vec<std::path::PathBuf> = Vec::new();
+    for comp in dir.components() {
+        match comp {
+            Component::RootDir => current.push(std::path::MAIN_SEPARATOR.to_string()),
+            Component::Prefix(_) => current.push(comp.as_os_str()),
+            other => current.push(other.as_os_str()),
+        }
+        components.push(current.clone());
+    }
+
+    for path in components {
+        match fs::symlink_metadata(&path) {
+            Ok(md) => {
+                if md.file_type().is_symlink() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        format!(
+                            "refusing to traverse symlink in output path: {}",
+                            path.display()
+                        ),
+                    ));
+                }
+                // 已存在的普通目录：继续
+                if !md.is_dir() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        format!("path component is not a directory: {}", path.display()),
+                    ));
+                }
+            }
+            Err(_) => {
+                // 不存在：创建该级（F_OK 竞态窗口见上注释）
+                fs::create_dir(&path).map_err(|e| {
+                    if e.kind() == io::ErrorKind::AlreadyExists {
+                        // 并发创建：复核非符号链接
+                        match fs::symlink_metadata(&path) {
+                            Ok(md) if md.is_dir() && !md.file_type().is_symlink() => {
+                                io::Error::new(io::ErrorKind::AlreadyExists, "concurrent dir creation".to_string())
+                            }
+                            _ => e,
+                        }
+                    } else {
+                        e
+                    }
+                })?;
+            }
+        }
+    }
+    Ok(())
 }
