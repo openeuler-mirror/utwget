@@ -161,6 +161,23 @@ impl MetalinkDownloader {
         // try resources in preference order; on download error OR checksum
         // mismatch, remove the file and move to the next mirror. Only an
         // exhausted list fails the download.
+        // 架构 SS-6：零校验文档显著告警。GNU wget 同样接受无哈希的
+        // metalink（行为对齐），但"完整性无从验证"是用户应当看到的
+        // 安全信号——尤其 --metalink-over-http 场景下，中间人剥离
+        // <hash> 元素后，任一被劫持镜像的内容都会被静默接受。
+        // 保持接受（不阻断），仅告警。
+        if file.hashes.is_empty() && file.pieces.is_empty() {
+            warn!(
+                "metalink file {} declares no checksums and no piece hashes; \
+                 integrity cannot be verified",
+                file.name
+            );
+            eprintln!(
+                "utwget: WARNING: metalink file \"{}\" has no checksums; the download cannot be verified",
+                file.name
+            );
+        }
+
         let resources = self.select_best_resources(&file.resources)?;
         let start = Instant::now();
         let mut last_error: Option<MetalinkError> = None;
