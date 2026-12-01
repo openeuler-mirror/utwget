@@ -354,6 +354,18 @@ pub fn build_request(
             req.header(crate::headers::CONTENT_LENGTH, data.len().to_string());
         }
         req.body = Some(data.clone());
+    } else if matches!(
+        method,
+        ut_core::types::HttpMethod::Post
+            | ut_core::types::HttpMethod::Put
+            | ut_core::types::HttpMethod::Patch
+    ) {
+        // 架构 H-2：无 body 的 POST/PUT/PATCH 显式发送
+        // Content-Length: 0（wget http.c:2010-2015）。缺省时部分服务器
+        // 挂起等待请求体，请求永不完成。
+        if req.get_header("Content-Length").is_none() {
+            req.header(crate::headers::CONTENT_LENGTH, "0");
+        }
     }
 
     for (key, value) in extra_headers {
@@ -400,5 +412,44 @@ mod serialize_tests {
         let bytes = req.serialize().unwrap();
         let text = String::from_utf8(bytes).unwrap();
         assert!(text.starts_with("GET /a%20b HTTP/"), "raw space in request target not encoded");
+    }
+}
+
+#[cfg(test)]
+mod no_body_post_tests {
+    use super::*;
+    use ut_core::config::Config;
+    use ut_core::types::HttpMethod;
+    use ut_core::url::ParsedUrl;
+
+    fn build(method: HttpMethod) -> HttpRequest {
+        let url = ParsedUrl::parse("http://example.com/upload").unwrap();
+        let config = Config::default();
+        build_request(
+            &url, &config, &[], Some(method), None, None, None, None, None, None, false,
+        )
+    }
+
+    #[test]
+    fn post_without_body_sends_content_length_zero() {
+        // 架构 H-2：--method=POST 不带 --post-data 时必须发送
+        // Content-Length: 0（wget http.c:2010-2015），否则部分服务器
+        // 挂起等待请求体。
+        let req = build(HttpMethod::Post);
+        assert_eq!(req.get_header("Content-Length"), Some("0"));
+    }
+
+    #[test]
+    fn put_and_patch_without_body_also_zero() {
+        for m in [HttpMethod::Put, HttpMethod::Patch] {
+            let req = build(m);
+            assert_eq!(req.get_header("Content-Length"), Some("0"), "{:?}", m);
+        }
+    }
+
+    #[test]
+    fn get_without_body_has_no_content_length() {
+        let req = build(HttpMethod::Get);
+        assert_eq!(req.get_header("Content-Length"), None);
     }
 }
