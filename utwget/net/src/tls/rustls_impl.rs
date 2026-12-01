@@ -31,6 +31,17 @@ use super::{TlsConfig, TlsConnector, TlsError, CheckCertMode};
 use crate::transport::{Interest, TcpTransport, Transport};
 use ut_core::SecureProtocol;
 
+// TLS 管道架构决策（架构 M5，2026-09-17 复核）：
+// workspace 存在三处 rustls 封装——ut-net（同步 + Transport 抽象，支持
+// poll 超时/peek/is_alive）、ut-ftp/ftps（同步 + 直连 TcpStream，需要
+// conn.reader()/writer() 的字节级精确控制以满足 FTP 控制通道"逐字节
+// 读响应、不越过头部边界"的语义，并向数据连接注入缓存的 ClientConfig
+// Arc 以实现 --ftps-resume-ssl）、ut-http/h2（tokio-rustls 异步）。
+// TLS **配置**构建已统一走 net::RustlsConnector::build_config 单源；
+// 握手/流封装的差异是结构性的（async/sync 分裂 + FTP 字节级语义 +
+// 会话恢复注入），强行合并需要 net 暴露 Connection 内部或重写 FTP
+// 响应读取，回归风险大于约百行重复的收益。决策：维持三处封装，
+// 仅配置单源。
 /// Process-wide cache of compiled TLS ClientConfig, keyed by config signature.
 ///
 /// Building a ClientConfig is expensive (loads CA certs, parses keys), so we
