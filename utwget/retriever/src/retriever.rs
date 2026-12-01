@@ -919,9 +919,13 @@ impl Retriever {
         //   If the local file already has that many bytes it is complete;
         //   otherwise restart from scratch instead of appending the full
         //   body to the partial file (which would corrupt it).
+        //   架构 H-12：完整性判定用 wget 的 `restval >= contlen` 语义
+        //   （http.c:4030——本地文件不小于远端即视为已完整）；此前用
+        //   严格相等，本地文件比远端大时（远端文件被截断/替换为更小
+        //   版本）会重启下载而非判定完整。
         else if effective_resume_pos > 0 && response.status_code == 200 {
             let remote_len = response.content_length();
-            let complete = remote_len.map(|len| len == effective_resume_pos).unwrap_or(false);
+            let complete = remote_len.map(|len| effective_resume_pos >= len).unwrap_or(false);
             if !complete {
                 warn!(
                     "server ignored Range request, restarting download of {} from scratch",
