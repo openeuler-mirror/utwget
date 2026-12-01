@@ -80,6 +80,14 @@ pub fn safe_filename_with_restrictions(name: &str, os: RestrictOs, ctrl: bool, n
             result.push('_');
             continue;
         }
+        // 架构 SS-10：换行族与 NUL 无论 ctrl 开关一律替换——它们在
+        // 终端/日志中伪造多行记录（文件名注入），且对文件系统本身
+        // 毫无合法用途。其余控制字符仍由 ctrl 开关控制（保留
+        // --restrict-file-names=unix 的既有语义）。
+        if ch == '\n' || ch == '\r' || ch == '\0' {
+            result.push('_');
+            continue;
+        }
         if ctrl && is_control_char(ch) {
             result.push_str(&format!("\\x{:02X}", ch as u8));
             continue;

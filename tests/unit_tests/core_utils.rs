@@ -337,3 +337,44 @@ fn stale_connection_error_is_retryable() {
     let e = ut_core::WgetError::StaleConnection;
     assert!(e.is_retryable(), "StaleConnection must be retryable");
 }
+
+// SS-10: 换行族/NUL 无论 ctrl 开关一律替换（终端多行记录伪造防护）
+#[test]
+fn safe_filename_newline_replaced_even_with_unix_restrictions() {
+    use ut_core::types::{CaseRestriction, RestrictOs};
+    // ctrl=false 模拟 --restrict-file-names=unix（显式关闭控制字符转义）
+    let result = safe_filename_with_restrictions(
+        "bad\nname\rwith\x00nul",
+        RestrictOs::Unix,
+        false,
+        false,
+        CaseRestriction::None,
+    );
+    assert!(!result.contains('\n'));
+    assert!(!result.contains('\r'));
+    assert!(!result.contains('\0'));
+    assert_eq!(result, "bad_name_with_nul");
+}
+
+#[test]
+fn safe_filename_esc_still_governed_by_ctrl_flag() {
+    use ut_core::types::{CaseRestriction, RestrictOs};
+    // ESC（非换行族）在 ctrl=false 时保留既有语义
+    let result = safe_filename_with_restrictions(
+        "a\u{1b}b",
+        RestrictOs::Unix,
+        false,
+        false,
+        CaseRestriction::None,
+    );
+    assert_eq!(result, "a\u{1b}b");
+    // ctrl=true 时转义
+    let result = safe_filename_with_restrictions(
+        "a\u{1b}b",
+        RestrictOs::Unix,
+        true,
+        false,
+        CaseRestriction::None,
+    );
+    assert_eq!(result, "a\\x1Bb");
+}
