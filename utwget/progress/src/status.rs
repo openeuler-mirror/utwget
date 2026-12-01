@@ -8,6 +8,14 @@
 
 use std::time::Duration;
 
+
+/// Filter C0/C1 control characters out of a server-controlled string
+/// before it reaches the terminal (架构 SS-7：ESC/CSI 可污染终端标题
+/// 或伪造输出；URL/reason 等不可信输入统一经此净化)。
+fn sanitize_terminal(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).collect()
+}
+
 /// The "已保存 / saved" line printed after a successful download (bar mode).
 #[allow(clippy::too_many_arguments)]
 pub fn bar_success_line(
@@ -40,7 +48,8 @@ pub fn bar_success_line(
 /// The timestamped error line printed after a failed download (bar mode).
 pub fn bar_error_line(err: &str) -> String {
     let timestamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
-    format!("{} {}", timestamp, err)
+    // err 可能携带服务器可控内容（reason phrase / URL）
+    format!("{} {}", timestamp, sanitize_terminal(err))
 }
 
 /// The "file already exists" note (--no-clobber / -nc skip).
@@ -55,7 +64,7 @@ pub fn not_modified_line() -> String {
 
 /// The "redirected to" note printed when a download follows a redirect.
 pub fn redirected_line(new_url: &str) -> String {
-    ut_core::i18n::translate_with_args("utwget.status_redirected_to", &[("url", new_url.to_string())])
+    ut_core::i18n::translate_with_args("utwget.status_redirected_to", &[("url", sanitize_terminal(new_url))])
 }
 
 // ---- dot-mode lines (plain ASCII, GNU wget dot progress style) ----
@@ -67,7 +76,7 @@ pub fn dot_success_line(downloaded: u64, total_downloaded: u64) -> String {
 
 /// The error line (dot mode).
 pub fn dot_error_line(err: &str) -> String {
-    format!("ERROR: {}", err)
+    format!("ERROR: {}", sanitize_terminal(err))
 }
 
 /// The "file already exists" note (dot mode; plain English, matching the
@@ -83,7 +92,7 @@ pub fn dot_not_modified_line() -> String {
 
 /// The "redirected to" note (dot mode).
 pub fn dot_redirected_line(new_url: &str) -> String {
-    format!("Redirected to: {}", new_url)
+    format!("Redirected to: {}", sanitize_terminal(new_url))
 }
 
 #[cfg(test)]
@@ -112,6 +121,18 @@ mod tests {
             "The file is already fully retrieved; nothing to do."
         );
         assert_eq!(dot_redirected_line("http://x/"), "Redirected to: http://x/");
+    }
+
+    #[test]
+    fn sanitize_terminal_strips_esc_sequences() {
+        assert_eq!(sanitize_terminal("\u{1b}]0;pwned\u{7}"), "]0;pwned");
+        assert_eq!(sanitize_terminal("ok\r\nInjected"), "okInjected");
+        assert_eq!(sanitize_terminal("plain"), "plain");
+    }
+
+    #[test]
+    fn dot_error_line_strips_control_chars() {
+        assert_eq!(dot_error_line("bad\u{1b}[31mstuff"), "ERROR: bad[31mstuff");
     }
 
     #[test]
