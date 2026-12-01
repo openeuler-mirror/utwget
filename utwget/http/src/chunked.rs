@@ -29,8 +29,15 @@
 
 use std::io::{self, Read, Write};
 
-/// Maximum allowed chunk size (1 GB) to prevent OOM from malicious servers.
-const MAX_CHUNK_SIZE: usize = 1024 * 1024 * 1024;
+/// Maximum allowed chunk size (16 MiB) to prevent OOM from malicious servers.
+///
+/// 架构 H-7：原上限 1 GB——恶意/异常服务器发送 `3FFFFFFF` 的
+/// chunk-size 会让 ensure_buffer 在交付前一次性缓冲近 1 GB 内存
+/// （wget 的 fd_read_body 增量处理不整块驻留）。合法服务器几乎总是
+/// 使用 ≤64 KB 的 chunk；16 MiB 已远超正常取值，同时把最坏分配压到
+/// 两个 16 MiB 级（缓冲 + 拷贝）。增量交付（消费即写盘）可作为后续
+/// 优化，本修复先封顶分配上限。
+const MAX_CHUNK_SIZE: usize = 16 * 1024 * 1024;
 
 /// Maximum length of a chunk-size line (including extensions). Guards against
 /// a malicious server sending an endless line with no CRLF to exhaust memory.
@@ -434,5 +441,31 @@ mod chunked_edge_tests {
         let mut cursor = Cursor::new(&data[..]);
         let mut reader = ChunkedReader::new(&mut cursor);
         assert!(reader.read_next_chunk().is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod max_chunk_size_tests {
+    use super::*;
+    #[test]
+    fn oversized_chunk_size_rejected() {
+        // 架构 H-7：16 MiB 上限——0x1000001 = 16MiB+1 必须拒绝
+        let data = b"1000001\r\n";
+        let mut cur = std::io::Cursor::new(&data[..]);
+        let mut r = ChunkedReader::new(&mut cur);
+        let err = r.read_next_chunk().unwrap_err();
+        assert!(err.to_string().contains("chunk size too large"), "got: {}", err);
+    }
+
+    #[test]
+    fn exactly_max_chunk_size_accepted() {
+        // 恰好 16 MiB 合法（但真正读满需要服务器发 16MiB 数据——这里
+        // 只验证 size 解析被接受，进入 ReadData 后 EOF 报 UnexpectedEof）
+        let data = b"1000000\r\nshort";
+        let mut cur = std::io::Cursor::new(&data[..]);
+        let mut r = ChunkedReader::new(&mut cur);
+        let err = r.read_next_chunk().unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
     }
 }
