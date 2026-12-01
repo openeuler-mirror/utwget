@@ -255,11 +255,18 @@ impl RustlsConnector {
         // Build client config based on secure protocol setting
         let suites_ref = custom_cipher_suites.as_deref();
         let crls_ref = if crls.is_empty() { None } else { Some(&crls[..]) };
-        // Parse --pinnedpubkey into SHA-256 hash digests
-        let pinned_pins: Vec<Vec<u8>> = config.pinned_pubkey
-            .as_ref()
-            .map(|s| parse_pinnedpubkey(s))
-            .unwrap_or_default();
+        // Parse --pinnedpubkey into SHA-256 hash digests.
+        // 架构 SS-8：显式提供但无法解析出任何有效 pin → 硬错误，
+        // 绝不静默回退为普通 CA 校验。
+        let pinned_pins: Vec<Vec<u8>> = match config.pinned_pubkey.as_ref() {
+            Some(s) => parse_pinnedpubkey(s).map_err(TlsError::CertError)?,
+            None => Vec::new(),
+        };
+        if config.pinned_pubkey.is_some() && pinned_pins.is_empty() {
+            return Err(TlsError::CertError(
+                "--pinnedpubkey provided but no valid pins could be parsed".into(),
+            ));
+        }
         let pinned_ref = if pinned_pins.is_empty() { None } else { Some(&pinned_pins[..]) };
         let client_config = match config.secure_protocol {
             SecureProtocol::TlsV1_2 => {
