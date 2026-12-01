@@ -383,7 +383,11 @@ pub struct FtpConfig {
     pub passive: bool,
     /// Enable globbing for FTP URLs (--glob)
     pub glob: bool,
-    /// Retrieve symbolic links as files (--retr-symlinks)
+    /// Retrieve symbolic links as files (--retr-symlinks).
+    ///
+    /// 架构 F1：默认 false 对齐 wget（opt.retr_symlinks 默认 0）——
+    /// 此时对 LIST 中的符号链接在本地创建指向目标的 symlink；
+    /// 显式 --retr-symlinks 时把链接当作普通文件下载。
     pub retrieve_symlinks: bool,
     /// Follow FTP links from HTML documents (--follow-ftp)
     pub follow_ftp: bool,
@@ -408,7 +412,7 @@ impl Default for FtpConfig {
             password: None,
             passive: true,
             glob: true,
-            retrieve_symlinks: true,
+            retrieve_symlinks: false,
             follow_ftp: false,
             remove_listing: true,
             htmlify: true,

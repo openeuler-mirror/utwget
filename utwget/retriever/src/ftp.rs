@@ -68,10 +68,28 @@ impl Retriever {
             let child_url = format!("{}://{}:{}{}{}",
                 url.scheme.as_str(), url.host, url.port, encoded,
                 if e.is_dir { "/" } else { "" });
-            let outcome: Result<u64, RetrieveError> = if e.is_symlink {
-                // Symlinks can point anywhere (even outside the tree);
-                // wget only follows them with --retr-symlinks.
-                debug!("skipping FTP symlink {} (no --retr-symlinks)", e.name);
+            let outcome: Result<u64, RetrieveError> = if e.is_symlink
+                && !self.config.ftp.retrieve_symlinks
+            {
+                // 架构 F1：--retr-symlinks 此前从未被读取（no-op）。默认
+                // 行为对齐 wget ftp.c:2319-2338——在本地创建指向目标的
+                // 符号链接（不下载目标内容）；显式 --retr-symlinks 时
+                // 落入下方分支按普通文件下载。
+                match &e.linkto {
+                    Some(linkto) => {
+                        let link_path = local_dir.join(&e.name);
+                        let _ = fs::remove_file(&link_path);
+                        #[cfg(unix)]
+                        {
+                            std::os::unix::fs::symlink(linkto, &link_path).map_err(|err| {
+                                warn!("failed to create symlink {} -> {}: {}", link_path.display(), linkto, err);
+                                RetrieveError::Io(err)
+                            })?;
+                            debug!("created local symlink {} -> {}", link_path.display(), linkto);
+                        }
+                    }
+                    None => debug!("skipping dangling FTP symlink {}", e.name),
+                }
                 Ok(0)
             } else if e.is_dir {
                 if depth >= 128 {
