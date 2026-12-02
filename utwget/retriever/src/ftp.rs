@@ -397,11 +397,18 @@ impl Retriever {
             self.progress.begin(&url.display(), file_size, Some(state.resume_position));
             self.progress.reset();
 
-            let mut rate_writer = apply_rate_limit(file, self.config.limit_rate);
+            let rate_writer = apply_rate_limit(file, self.config.limit_rate);
+            // 架构 F8：FTPS 传输中途更新进度条（同 plain FTP）。
+            let mut progress_writer = crate::protocol::FtpProgressWriter::new(
+                rate_writer,
+                &mut *self.progress,
+                state.resume_position,
+                start,
+            );
             // GNU wget sends REST only when resuming (restval > 0, ftp.c);
             // "REST 0" is a wasted round trip and some servers reject it (M13).
             let resume_arg = if state.resume_position > 0 { Some(state.resume_position) } else { None };
-            let total_bytes = ftps_client.retr(filename, &mut rate_writer, resume_arg)
+            let total_bytes = ftps_client.retr(filename, &mut progress_writer, resume_arg)
                 .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS transfer error: {}", e))))?;
 
             // Apply server timestamp (MDTM) before closing the connection
@@ -577,11 +584,18 @@ impl Retriever {
             }
         }
 
-        let mut rate_writer = apply_rate_limit(file, self.config.limit_rate);
+        let rate_writer = apply_rate_limit(file, self.config.limit_rate);
+        // 架构 F8：传输中途更新进度条（对齐 HTTP 路径）。
+        let mut progress_writer = crate::protocol::FtpProgressWriter::new(
+            rate_writer,
+            &mut *self.progress,
+            state.resume_position,
+            start,
+        );
         let resume_arg = if state.resume_position > 0 { Some(state.resume_position) } else { None };
         // From<FtpError> preserves FileNotFound/CommandFailed/ServerError
         // variants (arch 6.3-10) instead of collapsing into FtpIo("...").
-        let total_bytes = ftp_client.retr(filename, &mut rate_writer, resume_arg)
+        let total_bytes = ftp_client.retr(filename, &mut progress_writer, resume_arg)
             .map_err(RetrieveError::Ftp)?;
 
         // Get server timestamp before closing connection
