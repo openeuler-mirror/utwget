@@ -403,6 +403,9 @@ fn path_matches_rule(path: &str, pattern: &str) -> bool {
 /// Replaces `%XX` sequences with their corresponding characters.
 /// Non-encoded characters are passed through unchanged.
 fn percent_decode(s: &str) -> String {
+    // 架构 B5：对齐 wget 的 DECODE_MAYBE（res.c:416-425）——`%2F`
+    // 不解码为 '/'。robots 的路径前缀以 '/' 分层，若把 %2F 解开，
+    // `Disallow: /a%2Fb` 会被误当作跨层前缀 /a/b 匹配。
     let mut result = Vec::new();
     let bytes = s.as_bytes();
     let mut i = 0;
@@ -412,9 +415,11 @@ fn percent_decode(s: &str) -> String {
                 std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""),
                 16,
             ) {
-                result.push(byte);
-                i += 3;
-                continue;
+                if byte != b'/' {
+                    result.push(byte);
+                    i += 3;
+                    continue;
+                }
             }
         }
         result.push(bytes[i]);

@@ -503,3 +503,19 @@ Disallow: /docu
     assert_eq!(parser.is_allowed("example.com", "http://example.com/document"), Some(false));
     assert_eq!(parser.is_allowed("example.com", "http://example.com/docu?x=1"), Some(false));
 }
+
+// B5：%2F 不解码（res.c DECODE_MAYBE）——Disallow: /a%2Fb 不作为
+// 跨层前缀 /a/b 匹配
+#[test]
+fn test_percent2f_not_decoded() {
+    let content = r#"
+User-agent: *
+Disallow: /a%2Fb
+"#;
+    let mut parser = RobotParser::new("wget");
+    parser.load("example.com", content);
+    // /a/b 与字面量 /a%2Fb 前缀不同 → 放行
+    assert_eq!(parser.is_allowed("example.com", "http://example.com/a/b/c"), Some(true));
+    // 路径中字面出现 %2F 的 URL 匹配
+    assert_eq!(parser.is_allowed("example.com", "http://example.com/a%2Fb/c"), Some(false));
+}
