@@ -161,7 +161,8 @@ impl BarProgress {
         let speed_str = if self.downloaded == 0 || elapsed_secs <= 0.0 {
             "  --.-KB/s".to_string()
         } else if self.report_speed_bytes {
-            format!("{:.0} B/s", speed)
+            // 架构 P-1：bits 模式按比特显示（×8），不再是字节
+            crate::format_speed_bits(speed)
         } else {
             format_speed_with_prefix(speed)
         };

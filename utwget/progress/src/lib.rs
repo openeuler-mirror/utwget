@@ -155,3 +155,26 @@ pub fn create_progress_display_with_bps(
         ProgressStyle::Silent => Box::new(silent::SilentProgress),
     }
 }
+
+
+/// Format a speed in BITS per second (--report-speed=bits, GNU wget):
+/// the byte rate is multiplied by 8 and rendered with bit units
+/// ("b/s", "Kib/s", "Mib/s", ...). 架构 P-1：此前 bits 模式显示的是
+/// 字节（"B/s"），与 wget 相反。
+pub fn format_speed_bits(bytes_per_sec: f64) -> String {
+    const UNITS: &[&str] = &[" b/s", "Kib/s", "Mib/s", "Gib/s", "Tib/s"];
+    const KIBIT: f64 = 1024.0;
+
+    let bits = bytes_per_sec * 8.0;
+    let mut speed = bits;
+    let mut unit_idx = 0;
+    while speed >= KIBIT && unit_idx < UNITS.len() - 1 {
+        speed /= KIBIT;
+        unit_idx += 1;
+    }
+    if unit_idx == UNITS.len() - 1 && speed > 99.99 {
+        speed = 99.99;
+    }
+    let precision = if speed >= 99.95 { 0 } else if speed >= 9.995 { 1 } else { 2 };
+    format!("{:4.*}{}", precision, speed, UNITS[unit_idx])
+}
