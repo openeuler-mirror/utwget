@@ -899,6 +899,12 @@ impl RecursiveRetriever {
             return;
         }
 
+        // 架构 H-tag2：convert_only 链接（form[action]）只转换不下载
+        // （wget html-url.c tag_handle_form 置 ignore_when_downloading=1）。
+        if link.convert_only {
+            return;
+        }
+
         queue.push(QueueEntry {
             url: absolute_url,
             referer: Some(parent_url.to_string()),
@@ -1415,6 +1421,11 @@ fn enqueue_child_static(
     if (child_parsed.scheme == Scheme::Ftp || child_parsed.scheme == Scheme::Ftps)
         && !config.ftp.follow_ftp
     {
+        return;
+    }
+
+    // 架构 H-tag2：同上——convert_only（form[action]）不入队下载。
+    if link.convert_only {
         return;
     }
 

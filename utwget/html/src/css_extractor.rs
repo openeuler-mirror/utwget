@@ -113,6 +113,7 @@ fn extract_urls_recursive(
                         expect_html: false,
                         expect_css: true,
                         meta_disallow_follow: false,
+                    convert_only: false,
                     });
                 }
                 *at_import_found = false;
@@ -134,6 +135,7 @@ fn extract_urls_recursive(
                             expect_html: false,
                             expect_css: true,
                             meta_disallow_follow: false,
+                        convert_only: false,
                         });
                     }
                 }
@@ -158,6 +160,7 @@ fn extract_urls_recursive(
                         expect_html: false,
                         expect_css: true,
                         meta_disallow_follow: false,
+                    convert_only: false,
                     });
                 }
                 *at_import_found = false;

@@ -310,6 +310,7 @@ impl ContentExtractor for HtmlExtractor {
                                     expect_html: false,
                                     expect_css: false,
                                     meta_disallow_follow: *nofollow_clone.lock().unwrap_or_else(|e| e.into_inner()),
+                                convert_only: false,
                                 });
                             }
                         }
@@ -341,6 +342,7 @@ impl ContentExtractor for HtmlExtractor {
                                                 expect_html: true,
                                                 expect_css: false,
                                                 meta_disallow_follow: *nofollow_clone.lock().unwrap_or_else(|e| e.into_inner()),
+                                            convert_only: false,
                                             });
                                         }
                                     }
@@ -361,6 +363,7 @@ impl ContentExtractor for HtmlExtractor {
                                         expect_html: false,
                                         expect_css: false,
                                         meta_disallow_follow: false,
+                                    convert_only: false,
                                     });
                                 }
                             }
@@ -386,6 +389,10 @@ impl ContentExtractor for HtmlExtractor {
                                     let inline = is_inline_tag(tag_str);
                                     let expect_html = matches!(tag_str,
                                         "a" | "area" | "iframe" | "frame" | "embed" | "layer" | "overlay");
+                                    // 架构 H-tag2：wget html-url.c tag_handle_form 对
+                                    // form[action] 置 ignore_when_downloading=1——
+                                    // 只转换不下载。
+                                    let convert_only = tag_str == "form" && attr_name == "action";
                                     let expect_css = tag_str == "link"
                                         && el.get_attribute("rel")
                                             .map(|r| r.eq_ignore_ascii_case("stylesheet"))
@@ -399,6 +406,7 @@ impl ContentExtractor for HtmlExtractor {
                                         expect_html,
                                         expect_css,
                                         meta_disallow_follow: *nofollow_clone.lock().unwrap_or_else(|e| e.into_inner()),
+                                    convert_only,
                                     });
                                 }
                             }
@@ -417,6 +425,7 @@ impl ContentExtractor for HtmlExtractor {
                                         expect_html: false,
                                         expect_css: false,
                                         meta_disallow_follow: *nofollow_clone.lock().unwrap_or_else(|e| e.into_inner()),
+                                    convert_only: false,
                                     });
                                 }
                             }
@@ -437,6 +446,7 @@ impl ContentExtractor for HtmlExtractor {
                                 expect_html: false,
                                 expect_css: true,
                                 meta_disallow_follow: *nofollow_clone2.lock().unwrap_or_else(|e| e.into_inner()),
+                            convert_only: false,
                             });
                         }
                         Ok(())
