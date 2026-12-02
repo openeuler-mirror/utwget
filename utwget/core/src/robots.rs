@@ -389,9 +389,6 @@ fn path_matches_rule(path: &str, pattern: &str) -> bool {
     let decoded_pattern = percent_decode(pattern);
     let path = decoded_path.as_str();
     let pattern = decoded_pattern.as_str();
-    if pattern == "*" {
-        return true; // 架构 B4（另行提交）：wget 视为字面量，永不匹配
-    }
     if path == pattern {
         return true;
     }

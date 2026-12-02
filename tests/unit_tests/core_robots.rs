@@ -212,8 +212,10 @@ Disallow: *
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
 
-    // Wildcard should disallow everything
-    assert_eq!(parser.is_allowed("example.com", "http://example.com/any/path"), Some(false));
+    // 架构 B4：wget 不支持 '*' 通配符——"Disallow: *" 是字面量路径
+    // "*"，对实际 URL 永不匹配（res.c）。此前按 Google 语义视为
+    // 匹配一切，与 wget 相反。
+    assert_eq!(parser.is_allowed("example.com", "http://example.com/any/path"), Some(true));
 }
 
 // ============================================================================
