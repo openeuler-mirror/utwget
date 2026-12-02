@@ -205,7 +205,7 @@ impl App {
                         ExitStatus::Error,
                     );
                     if self.config.verbose >= 1 || self.config.debug {
-                        eprintln!("wget-rs: {}", e);
+                        eprintln!("utwget: {}", e);
                     }
                     continue;
                 }
