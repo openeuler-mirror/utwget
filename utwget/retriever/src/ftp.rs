@@ -395,8 +395,11 @@ impl Retriever {
 
             self.total_downloaded += total_bytes;
             if self.total_downloaded > self.config.quota.unwrap_or(u64::MAX) {
-                log::warn!("quota exceeded ({} bytes downloaded, quota {})",
-                    self.total_downloaded, self.config.quota.unwrap_or(0));
+                // 架构 F7：同上——中止而非仅告警。
+                return Err(RetrieveError::Protocol(WgetError::QuotaExceeded {
+                    downloaded: self.total_downloaded,
+                    quota: self.config.quota.unwrap_or(0),
+                }));
             }
 
             self.registry().register_download(&url.display(), output_path);
@@ -536,8 +539,12 @@ impl Retriever {
 
         self.total_downloaded += total_bytes;
         if self.total_downloaded > self.config.quota.unwrap_or(u64::MAX) {
-            log::warn!("quota exceeded ({} bytes downloaded, quota {})",
-                self.total_downloaded, self.config.quota.unwrap_or(0));
+            // 架构 F7：配额超限中止并返回 QuotaExceeded（wget QUOTEXC
+            // → exit 1），此前仅 warn 后继续。
+            return Err(RetrieveError::Protocol(WgetError::QuotaExceeded {
+                downloaded: self.total_downloaded,
+                quota: self.config.quota.unwrap_or(0),
+            }));
         }
 
         if let Some(mdtm) = mdtm {

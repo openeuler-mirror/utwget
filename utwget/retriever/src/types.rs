@@ -214,7 +214,12 @@ impl From<RetrieveError> for WgetError {
             RetrieveError::Response(w) => w,
             RetrieveError::Io(io_err) => WgetError::SocketError(io_err),
             RetrieveError::Ftp(e) => WgetError::from(e),
-            RetrieveError::Quota => WgetError::Other("quota exceeded".to_string()),
+            // 架构 F7：映射到 QuotaExceeded（此前经 Other 兜底，
+            // exit_status 表中的 QuotaExceeded 分支从未触发）。
+            RetrieveError::Quota => WgetError::QuotaExceeded {
+                downloaded: 0,
+                quota: 0,
+            },
             RetrieveError::NoUrls => WgetError::Other("no URLs to download".to_string()),
         }
     }
