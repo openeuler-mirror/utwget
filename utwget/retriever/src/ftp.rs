@@ -168,10 +168,37 @@ impl Retriever {
     /// # Errors
     ///
     /// Returns `RetrieveError` if connection, login, transfer, or post-processing fails.
+    /// --ftps-fallback-to-ftp（架构 F5）：FTPS 控制通道建立/登录失败时，
+    /// 将整次检索以 plain ftp:// 重试（端口 990→21，凭据保留）。
+    /// 仅覆盖建立阶段——传输中途失败不回退（wget 语义一致）。
+    fn ftps_fallback_to_plain(
+        &mut self,
+        cause: RetrieveError,
+        url: &ParsedUrl,
+        opts: &RequestOptions,
+        state: &mut ProtocolState,
+        output_path: &Path,
+    ) -> Result<RetrieveOutcome, RetrieveError> {
+        if !self.config.ftp.ftps_fallback {
+            return Err(cause);
+        }
+        warn!(
+            "FTPS failed ({}); falling back to plain FTP (--ftps-fallback-to-ftp)",
+            cause
+        );
+        let mut plain = url.clone();
+        plain.scheme = Scheme::Ftp;
+        if url.port == 990 {
+            plain.port = 21;
+        }
+        let mut opts = opts.clone();
+        self.retrieve_ftp(&plain, &mut opts, state, output_path)
+    }
+
     pub(crate) fn retrieve_ftp(
         &mut self,
         url: &ParsedUrl,
-        _opts: &RequestOptions,
+        opts: &mut RequestOptions,
         state: &mut ProtocolState,
         output_path: &Path,
     ) -> Result<RetrieveOutcome, RetrieveError> {
@@ -231,16 +258,22 @@ impl Retriever {
                 // 不经过 create_tcp_stream，需在此补检查。
                 enforce_connect_ssrf(&self.config, &url.host, port)?;
                 // Implicit FTPS: connect with TLS from the start
-                ftps_client.connect_implicit(&url.host, port)
-                    .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e))))?;
+                if let Err(e) = ftps_client.connect_implicit(&url.host, port) {
+                    let err = RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e)));
+                    return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
+                }
             } else {
                 // Explicit FTPS: connect plain, then upgrade with AUTH TLS
-                ftps_client.connect_explicit(&url.host, port)
-                    .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e))))?;
+                if let Err(e) = ftps_client.connect_explicit(&url.host, port) {
+                    let err = RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e)));
+                    return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
+                }
             }
 
-            ftps_client.login(&user, &password)
-                .map_err(|_| RetrieveError::Protocol(WgetError::FtpLoginRefused))?;
+            if ftps_client.login(&user, &password).is_err() {
+                let err = RetrieveError::Protocol(WgetError::FtpLoginRefused);
+                return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
+            }
             ftps_client.type_binary()
                 .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e))))?;
 

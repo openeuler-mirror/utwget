@@ -628,7 +628,7 @@ impl Retriever {
                 if self.config.ftp.glob && ftp_url_has_glob(&effective_url) {
                     self.retrieve_ftp_glob(&effective_url, referer)
                 } else {
-                    self.retrieve_ftp(&effective_url, &opts, state, &output_path)
+                    self.retrieve_ftp(&effective_url, &mut opts, state, &output_path)
                 }
             }
         }
