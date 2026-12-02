@@ -235,8 +235,11 @@ impl BarProgress {
         };
         let bar_width = bar_width.max(5);
 
+        // 架构 P-2：填充长度与百分比用同一分子（initial+downloaded）——
+        // 此前百分比含 -c 续传起点而填充不含，二者在续传时互相矛盾。
+        let effective = self.initial_bytes + self.downloaded;
         let filled = if total > 0 {
-            ((self.downloaded as f64 / total as f64) * bar_width as f64).round() as usize
+            ((effective as f64 / total as f64) * bar_width as f64).round() as usize
         } else {
             bar_width
         };
