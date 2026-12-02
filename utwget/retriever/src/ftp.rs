@@ -543,6 +543,40 @@ impl Retriever {
         self.progress.begin(&url.display(), file_size, Some(state.resume_position));
         self.progress.reset();
 
+        // 架构 F6：FTP 的 -N/--timestamping（wget ftp.c 用 MDTM 比较
+        // 远端修改时间——不新于本地则跳过）。此前 FTP 完全不支持 -N，
+        // --mirror 隐含 -N 导致 FTP 镜像每次全量重下。
+        if self.config.timestamping
+            && self.config.if_modified_since
+            && state.resume_position == 0
+        {
+            let remote_lm = ftp_client.mdtm(filename).ok().flatten();
+            if let Some(lm) = remote_lm {
+                let local_newer = fs::metadata(output_path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| {
+                        chrono::DateTime::<chrono::Utc>::from_timestamp(
+                            d.as_secs() as i64,
+                            d.subsec_nanos(),
+                        )
+                        .unwrap_or_default()
+                    });
+                if let Some(local_t) = local_newer {
+                    if lm <= local_t {
+                        info!(
+                            "remote file {} is not newer than local copy; not retrieving",
+                            url.display()
+                        );
+                        ftp_client.quit().ok();
+                        self.progress.finish(ut_progress::FinishStatus::NotModified);
+                        return Ok(RetrieveOutcome::NotModified);
+                    }
+                }
+            }
+        }
+
         let mut rate_writer = apply_rate_limit(file, self.config.limit_rate);
         let resume_arg = if state.resume_position > 0 { Some(state.resume_position) } else { None };
         // From<FtpError> preserves FileNotFound/CommandFailed/ServerError
