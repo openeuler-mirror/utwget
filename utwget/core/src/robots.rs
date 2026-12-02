@@ -275,20 +275,18 @@ impl RobotParser {
             None => return Some(true),
         };
 
-        let mut longest_match: Option<&RobotRule> = None;
-        let mut longest_len = 0usize;
-
+        // 架构 B1：GNU wget 的 res_match_path（res.c:461-476）按规则
+        // 文件顺序取**第一个**匹配即生效——不是 Google 风格的最长匹配。
+        // 对 "Allow: /tmp" + "Disallow: /tmp/x" 这类组合，两种策略对
+        // /tmp/x 的结论相反。此处对齐 wget：首条匹配决定结果。
         for rule in &group.rules {
-            if path_matches_rule(path, &rule.path) && rule.path.len() > longest_len {
-                longest_len = rule.path.len();
-                longest_match = Some(rule);
+            if path_matches_rule(path, &rule.path) {
+                return Some(rule.allow);
             }
         }
 
-        match longest_match {
-            Some(rule) => Some(rule.allow),
-            None => Some(true),
-        }
+        // 无匹配规则：允许（res.c 默认 allow）。
+        Some(true)
     }
 
     /// Returns the crawl delay for the specified host, if one is defined in the
