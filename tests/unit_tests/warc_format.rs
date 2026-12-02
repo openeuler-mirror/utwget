@@ -531,3 +531,35 @@ fn test_warc_header_strips_crlf_injection() {
     // The target URI value is collapsed to a single line.
     assert!(text.contains("WARC-Target-URI: http://evil/WARC-Injected: forged\r\n"));
 }
+
+
+// W1：finalize_temp_file 的 resource 记录在文件中必须含
+// WARC-Block-Digest（此前摘要只赋回内存对象，文件内缺失）
+#[test]
+fn resource_record_from_temp_file_has_block_digest() {
+    use ut_warc::writer::WarcWriterImpl;
+    let dir = std::env::temp_dir().join(format!("warc_w1_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = dir.join("payload.bin");
+    std::fs::write(&tmp, b"payload-bytes").unwrap();
+
+    let mut w = WarcWriterImpl::new(dir.join("t.warc"), false, true, None, false).unwrap();
+    w.open("t").unwrap();
+    w.finalize_temp_file(
+        &tmp,
+        "http://example.com/f",
+        "application/octet-stream",
+        chrono::Utc::now(),
+        true,
+    )
+    .unwrap();
+    w.close().unwrap();
+
+    let out = std::fs::read_to_string(dir.join("t.warc")).unwrap();
+    if !out.contains("WARC-Payload-Digest:") || !out.contains("WARC-Block-Digest:") {
+        panic!("digests missing; file content:\n{}", out);
+    }
+    assert!(out.contains("WARC-Block-Digest:"));
+    assert!(out.contains("WARC-Payload-Digest:"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
