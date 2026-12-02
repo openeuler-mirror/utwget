@@ -277,6 +277,8 @@ impl LinkConverter {
         let url_to_local_clone = url_to_local.clone();
         let rewritten_a = rewritten_content.clone();
         let count_a = rewrite_count.clone();
+        let skip_count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let skip_a = skip_count.clone();
         let nullify_base = opts.nullify_base;
         let convert_file_only = opts.convert_file_only;
         let base_for_resolve = base_parsed.clone();
@@ -385,6 +387,10 @@ impl LinkConverter {
                                 }
                             }
 
+                            // 架构 C5：真实统计 skipped（此前
+                            // skipped = map 大小 - converted，是凑数）。
+                            skip_a.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+
                             // URL was not downloaded: convert relative URLs to
                             // absolute URLs so links still work online
                             // (CO_CONVERT_TO_COMPLETE, convert.c:353-373).
@@ -438,10 +444,11 @@ impl LinkConverter {
 
         std::fs::write(path, output)?;
 
-        let total_urls = url_to_local.len();
+        // 架构 C5：skipped 用回调内实测计数；total_urls 是映射大小，
+        // 与页面实际出现的链接数无关，不能用来推算。
         Ok(ConvertStats {
             converted: count,
-            skipped: total_urls.saturating_sub(count),
+            skipped: skip_count.load(std::sync::atomic::Ordering::SeqCst),
             already_relative: 0,
         })
     }
