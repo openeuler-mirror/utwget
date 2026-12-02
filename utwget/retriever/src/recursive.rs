@@ -1132,6 +1132,13 @@ fn fetch_robots_content(retriever: &mut Retriever, robots_url: &str) -> Option<S
     let result = retriever.retrieve(robots_url);
     retriever.set_output_document(saved_doc);
 
+    // 架构 C3：robots.txt 的内部抓取经 retrieve() 被注册进下载注册表
+    // （register_download），而临时文件随后即被删除——页面若显式链接
+    // robots.txt，--convert-links 会把该链接转换为指向已删除临时文件
+    // 的相对路径。这里把注册项撤掉（wget 的 robots 抓取走独立的
+    // res_fetch，从不进入 convert 流程）。
+    retriever.registry().remove_download(robots_url);
+
     // Size cap (arch L3): robots.txt is network-sourced; a hostile server
     // must not be able to balloon memory with an unbounded file.
     const MAX_ROBOTS_SIZE: u64 = 16 * 1024 * 1024;
