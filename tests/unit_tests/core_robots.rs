@@ -441,3 +441,49 @@ Disallow: /admin/
     // Fragment should not affect path matching
     assert_eq!(parser.is_allowed("example.com", "http://example.com/admin/page#section"), Some(false));
 }
+
+
+// B2：UA 组匹配对齐 res.c:109-124——"wget" 组恒生效（此前按完整 UA
+// 等值比较而失效，导致按 wget 编写的 robots 被无视而过度抓取）
+#[test]
+fn test_wget_user_agent_group_is_honored() {
+    let content = r#"
+User-agent: *
+Disallow: /all/
+
+User-agent: wget
+Disallow: /wget-only/
+"#;
+    // 完整 UA 字符串（含版本后缀）也应命中 "wget" 组
+    let mut parser = RobotParser::new("Wget/1.21.4");
+    parser.load("example.com", content);
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/wget-only/x"),
+        Some(false),
+        "User-agent: wget group must be honored for UA Wget/1.21.4"
+    );
+    // wget 组未提及的路径不受影响（"*" 组不生效——wget 语义：
+    // 具名组命中后 "*" 组被忽略）
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/all/x"),
+        Some(true)
+    );
+}
+
+#[test]
+fn test_token_match_for_named_robots() {
+    let content = r#"
+User-agent: *
+Disallow: /all/
+
+User-agent: Googlebot
+Disallow: /google-only/
+"#;
+    let mut parser = RobotParser::new("Googlebot/2.1");
+    parser.load("example.com", content);
+    assert_eq!(
+        parser.is_allowed("example.com", "http://example.com/google-only/x"),
+        Some(false),
+        "named group matches by UA token"
+    );
+}

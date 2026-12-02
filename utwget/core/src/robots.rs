@@ -254,10 +254,23 @@ impl RobotParser {
 
         for group in &specs.groups {
             for agent in &group.user_agents {
-                let agent_match = agent == "*" || self.user_agent.eq_ignore_ascii_case(agent);
-                let specificity = if agent == "*" {
+                // 架构 B2：UA 组匹配对齐 wget res.c:109-124——组 agent
+                // 为 "*" 恒匹配；"wget" 组恒生效（utwget 是 wget 重实现，
+                // robots 中常写的 User-agent: wget 规则是为它准备的，
+                // 此前按完整 UA 字符串等值比较导致这些组失效而过度
+                // 抓取）；其余按 token 匹配（UA 按 ' '/'/' 切分后与组
+                // agent 忽略大小写比较，如 UA "Googlebot/1.0" 匹配
+                // 组 "Googlebot"）。
+                let ua_lc = self.user_agent.to_ascii_lowercase();
+                let a_lc = agent.to_ascii_lowercase();
+                let agent_match = a_lc == "*"
+                    || a_lc == "wget"
+                    || ua_lc
+                        .split(|c| c == ' ' || c == '/')
+                        .any(|t| t == a_lc);
+                let specificity = if a_lc == "*" {
                     0
-                } else if self.user_agent.eq_ignore_ascii_case(agent) {
+                } else if agent_match {
                     1
                 } else {
                     -1
