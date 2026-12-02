@@ -387,16 +387,24 @@ impl ContentExtractor for HtmlExtractor {
                                 } else {
                                     let link_type = classify_link(&url);
                                     let inline = is_inline_tag(tag_str);
+                                    // 架构 H-tag3：wget html-url.c
+                                    // tag_handle_link 对 <link>：stylesheet →
+                                    // link_expect_css=1，否则 link_expect_html=1
+                                    //（rel=next/RSS 等 <link> 指向的 HTML 页
+                                    // 此前不再被递归跟随）。icon 等非样式
+                                    // 表的 <link> 同样按可含 HTML 处理。
+                                    let link_is_stylesheet = tag_str == "link"
+                                        && el.get_attribute("rel")
+                                            .map(|r| r.eq_ignore_ascii_case("stylesheet"))
+                                            .unwrap_or(false);
                                     let expect_html = matches!(tag_str,
-                                        "a" | "area" | "iframe" | "frame" | "embed" | "layer" | "overlay");
+                                        "a" | "area" | "iframe" | "frame" | "embed" | "layer" | "overlay")
+                                        || (tag_str == "link" && !link_is_stylesheet);
                                     // 架构 H-tag2：wget html-url.c tag_handle_form 对
                                     // form[action] 置 ignore_when_downloading=1——
                                     // 只转换不下载。
                                     let convert_only = tag_str == "form" && attr_name == "action";
-                                    let expect_css = tag_str == "link"
-                                        && el.get_attribute("rel")
-                                            .map(|r| r.eq_ignore_ascii_case("stylesheet"))
-                                            .unwrap_or(false);
+                                    let expect_css = link_is_stylesheet;
 
                                     results_clone.lock().unwrap_or_else(|e| e.into_inner()).push(UrlPosition {
                                         url,
