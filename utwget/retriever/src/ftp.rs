@@ -70,7 +70,7 @@ impl Retriever {
             let child_url = format!("{}{}{}",
                 ftp_child_authority(url), encoded,
                 if e.is_dir { "/" } else { "" });
-            let outcome: Result<u64, RetrieveError> = if e.is_symlink
+            let outcome: Result<(u64, Option<std::path::PathBuf>), RetrieveError> = if e.is_symlink
                 && !self.config.ftp.retrieve_symlinks
             {
                 // 架构 F1：--retr-symlinks 此前从未被读取（no-op）。默认
@@ -92,7 +92,7 @@ impl Retriever {
                     }
                     None => debug!("skipping dangling FTP symlink {}", e.name),
                 }
-                Ok(0)
+                Ok((0, None))
             } else if e.is_dir {
                 // 架构 F2：子目录下钻前应用 --include-directories /
                 // --exclude-directories（wget 的 accdir 过滤，
@@ -111,23 +111,48 @@ impl Retriever {
                 }
                 if depth >= 128 {
                     warn!("FTP directory recursion deeper than 128 levels; stopping at {}", child_url);
-                    Ok(0)
+                    Ok((0, None))
                 } else {
                     self.retrieve_new_chain_with_retry(&child_url)
                         .map(|o| match o {
-                            RetrieveOutcome::Success(b) => b.bytes_read,
-                            _ => 0,
+                            RetrieveOutcome::Success(b) => (b.bytes_read, b.local_file.clone()),
+                            _ => (0, None),
                         })
                 }
             } else {
                 self.retrieve_new_chain_with_retry(&child_url)
                     .map(|o| match o {
-                        RetrieveOutcome::Success(b) => b.bytes_read,
-                        _ => 0,
+                        RetrieveOutcome::Success(b) => (b.bytes_read, b.local_file.clone()),
+                        _ => (0, None),
                     })
             };
             match outcome {
-                Ok(bytes) => total += bytes,
+                Ok((bytes, local_file)) => {
+                    total += bytes;
+                    // 架构 F12：--preserve-permissions 使用 LIST 解析出的
+                    // 权限串（wget ftp.c:2441-2450 用 f->perms chmod），
+                    // 此前用 default 权限。
+                    if self.config.preserve_permissions {
+                        if let (Some(ref lf), Some(perms_str)) = (local_file.as_ref(), e.perms.as_deref()) {
+                            if let Some(mode) =
+                                ut_ftp::listing::parse_permission_string(perms_str)
+                            {
+                                let rp = crate::xattr::RemotePermissions {
+                                    mode,
+                                    is_dir: false,
+                                    is_symlink: false,
+                                };
+                                if let Err(err) = crate::xattr::apply_permissions(lf, &rp) {
+                                    log::warn!(
+                                        "failed to set permissions on {}: {}",
+                                        lf.display(),
+                                        err
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
                 Err(err) => {
                     warn!("FTP entry '{}' failed: {}", e.name, err);
                     if worst.is_none() {
