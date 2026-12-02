@@ -35,6 +35,9 @@ pub struct App {
     urls_attempted: u32,
     /// Total number of URLs that completed downloading successfully.
     urls_downloaded: u32,
+    /// 架构 #7：递归路径的下载统计（Retriever 实例独立，需单独汇总）。
+    recursive_bytes: u64,
+    recursive_files: u64,
     /// Tracks the worst (highest numeric) exit status across all URLs.
     worst_status: ExitStatus,
 }
@@ -76,6 +79,8 @@ impl App {
             start_time: Instant::now(),
             urls_attempted: 0,
             urls_downloaded: 0,
+            recursive_bytes: 0,
+            recursive_files: 0,
             worst_status: ExitStatus::Success,
         })
     }
@@ -517,6 +522,7 @@ impl App {
         self.urls_downloaded = urls_downloaded.load(Ordering::Relaxed);
         self.worst_status = ExitStatus::from_u8(worst_status.load(Ordering::Relaxed));
 
+
         self.print_summary();
 
         if self.urls_attempted == 0 {
@@ -594,6 +600,16 @@ impl App {
             }
         }
 
+        // 架构 #7：汇总递归下载统计
+        let (rb, rf) = recursive_retriever.stats();
+        self.recursive_bytes += rb;
+        self.recursive_files += rf;
+
+        // 架构 #7：汇总递归下载统计
+        let (rb, rf) = recursive_retriever.stats();
+        self.recursive_bytes += rb;
+        self.recursive_files += rf;
+
         // Perform link conversion if requested
         if self.config.convert_links {
             self.convert_downloaded_links(&recursive_retriever);
@@ -666,6 +682,11 @@ impl App {
                 }
             }
         }
+
+        // 架构 #7：汇总递归下载统计
+        let (rb, rf) = recursive_retriever.stats();
+        self.recursive_bytes += rb;
+        self.recursive_files += rf;
 
         // Perform link conversion if requested
         if self.config.convert_links {
@@ -1331,13 +1352,15 @@ fn inherit_metalink_options(config: &ut_core::Config) -> Vec<String> {
         }
 
         let elapsed = self.start_time.elapsed();
-        let total = self.retriever.total_downloaded();
+        // 架构 #7：递归路径统计与单 URL 路径合并
+        let total = self.retriever.total_downloaded() + self.recursive_bytes;
+        let files = self.urls_downloaded as u64 + self.recursive_files;
 
         if self.config.verbose >= 1 {
             eprintln!("{}", crate::i18n::translate("utwget.progress_finished"));
             eprintln!("{}", crate::i18n::translate_with_args("utwget.progress_downloaded", &[
                 ("bytes", ut_progress::format_size(total)),
-                ("files", self.urls_downloaded.to_string()),
+                ("files", files.to_string()),
             ]));
             eprintln!("{}", crate::i18n::translate_with_args("utwget.progress_time", &[
                 ("duration", ut_progress::format_duration(elapsed)),
