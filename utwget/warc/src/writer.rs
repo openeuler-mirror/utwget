@@ -429,7 +429,16 @@ impl WarcWriterImpl {
     ///
     /// Returns `WarcError::Io` if the new file cannot be created.
     fn rotate(&mut self) -> Result<()> {
-        self.file = None;
+        // 架构 W4：轮转时先把当前文件的 CDX 条目落盘——此前 CDX 仅在
+        // close 时写一次且挂在最后一个文件名下，轮转后早期文件的条目
+        // 全部错记到最后一个 .cdx。
+        if let Some(mut f) = self.file.take() {
+            f.flush().map_err(WarcError::Io)?;
+        }
+        if self.cdx_enabled && !self.cdx_entries.is_empty() {
+            crate::cdx::write_cdx_file(&self.filename, &self.cdx_entries)?;
+            self.cdx_entries.clear();
+        }
         self.open_file()
     }
 
