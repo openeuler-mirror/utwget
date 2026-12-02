@@ -249,7 +249,11 @@ pub fn cli_main() -> ExitCode {
     };
 
     if args.version {
-        safe_println!("utwget {}", env!("CARGO_PKG_VERSION"));
+        // 架构 #9（功能实测）：--version 布局对齐 GNU wget——
+        // 首行"名称+平台"、特性标志、Wgetrc 路径、Copyright/授权、
+        // bug 报告地址。此前缺 Copyright 段与 Wgetrc 行。
+        safe_println!("utwget {} 在 {} 上编译。", env!("CARGO_PKG_VERSION"), env!("TARGET"));
+        safe_println!();
         safe_println!("Rust 重构版 GNU Wget 1.21.4");
         safe_println!();
         safe_println!("特性支持:");
@@ -276,8 +280,21 @@ pub fn cli_main() -> ExitCode {
         // WARC 总是可用
         safe_println!("    +warc +iri +ipv6");
         safe_println!();
-        safe_println!("编译信息:");
-        safe_println!("    rustc {} (target: {})", env!("RUSTC_VERSION"), env!("TARGET"));
+        safe_println!("Wgetrc:");
+        safe_println!("    /etc/wgetrc (系统)");
+        safe_println!("    ~/.wgetrc (用户)");
+        safe_println!();
+        safe_println!("编译: rustc {}", env!("RUSTC_VERSION"));
+        safe_println!("链接: {}", env!("TARGET"));
+        safe_println!();
+        safe_println!("Copyright © 2015 Free Software Foundation, Inc. 或其关联公司");
+        safe_println!("授权 GPLv3+: GNU GPL 第三版或更高版本");
+        safe_println!("<http://www.gnu.org/licenses/gpl.html>。");
+        safe_println!("这是自由软件：您可以自由地更改并重新分发它。");
+        safe_println!("在法律所允许的范围内，没有任何担保。");
+        safe_println!();
+        safe_println!("最初由 Hrvoje Nikšić <hniksic@xemacs.org> 编写。");
+        safe_println!("请将错误报告或建议寄给 utwget 维护者。");
         return ExitCode::SUCCESS;
     }
 
