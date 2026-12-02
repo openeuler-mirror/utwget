@@ -1236,9 +1236,18 @@ impl FtpsClient {
         let transfer_resp = self.read_response()?;
 
         if !transfer_resp.is_positive_preliminary {
-            return Err(FtpError::DataConnectFailed(format!(
-                "expected 1xx for RETR, got {}: {}", transfer_resp.code, transfer_resp.text
-            )));
+            // 架构 F4/E1：同 client.rs——550 → FileNotFound（exit 8），
+            // 其余 5xx → CommandFailed（FtpServerError → exit 8）。
+            if transfer_resp.code == 550 {
+                return Err(FtpError::FileNotFound(format!(
+                    "RETR {}: {}", filename, transfer_resp.text
+                )));
+            }
+            return Err(FtpError::CommandFailed {
+                code: transfer_resp.code,
+                message: format!("expected 1xx for RETR, got {}: {}",
+                    transfer_resp.code, transfer_resp.text),
+            });
         }
 
         // Establish data connection: accept (active) or connect (passive)
