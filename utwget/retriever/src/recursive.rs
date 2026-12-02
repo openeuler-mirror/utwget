@@ -908,7 +908,16 @@ impl RecursiveRetriever {
             }
         };
 
-        if !self.retriever.config().recursive.span_hosts && child_parsed.host.to_ascii_lowercase() != parent_parsed.host.to_ascii_lowercase() {
+        // 架构 R4：wget download_child rule 7（recur.c:724-732）——
+        // span-hosts 检查仅在 child 与 parent 的 scheme "相似"（相同或
+        // http/https 对）时比较 host；不同 scheme（如页面里的 ftp://
+        // 链接）不受 -H 门控，由各自的 follow_ftp 规则处理。此前对
+        // 所有 scheme 生效，无 -H 时误拒跨 scheme 链接。
+        if schemes_are_similar(child_parsed.scheme, parent_parsed.scheme)
+            && !self.retriever.config().recursive.span_hosts
+            && child_parsed.host.to_ascii_lowercase()
+                != parent_parsed.host.to_ascii_lowercase()
+        {
             return;
         }
 
@@ -1424,8 +1433,10 @@ fn enqueue_child_static(
         Err(_) => return,
     };
 
-    // Span hosts check
-    if !config.recursive.span_hosts
+    // Span hosts check（架构 R4：同串行——仅 scheme 相似时比较 host，
+    // wget recur.c:724-732 rule 7）
+    if schemes_are_similar(child_parsed.scheme, parent_parsed.scheme)
+        && !config.recursive.span_hosts
         && child_parsed.host.to_ascii_lowercase() != parent_parsed.host.to_ascii_lowercase()
     {
         return;
