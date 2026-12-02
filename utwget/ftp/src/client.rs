@@ -862,6 +862,54 @@ impl FtpClient {
         Ok(entries)
     }
 
+    /// LIST with the RAW server output preserved (架构 F11)：wget 的
+    /// .listing 写原始 LIST 文本（ftp_get_listing），解析条目用于
+    /// 下载，原始输出供 --no-remove-listing 存档与时间戳解析。
+    pub fn list_raw(&mut self, directory: Option<&str>) -> Result<(String, Vec<FtpEntry>), FtpError> {
+        if let Some(dir) = directory {
+            validate_ftp_input(dir)?;
+        }
+        let mut data_conn = self.open_data_connection()?;
+
+        let cmd = match directory {
+            Some(dir) => format!("LIST {}", dir),
+            None => "LIST".to_string(),
+        };
+        self.send_cmd(&cmd)?;
+
+        let transfer_resp = self.read_response()?;
+        if !transfer_resp.is_positive_preliminary {
+            return Err(FtpError::DataConnectFailed(format!(
+                "expected 1xx for LIST, got {}: {}", transfer_resp.code, transfer_resp.text
+            )));
+        }
+
+        let mut listing_data = Vec::new();
+        let mut buf = [0u8; FTP_IO_BUFFER_SIZE];
+        const MAX_LISTING_SIZE: usize = 64 * 1024 * 1024;
+        loop {
+            let n = data_conn.stream.read(&mut buf).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
+            if n == 0 { break; }
+            listing_data.extend_from_slice(&buf[..n]);
+            if listing_data.len() > MAX_LISTING_SIZE {
+                return Err(FtpError::TransferFailed("LIST response too large (exceeds 64MB)".into()));
+            }
+        }
+
+        let done_resp = self.read_response()?;
+        if !done_resp.is_positive_completion {
+            return Err(FtpError::TransferFailed(format!(
+                "transfer not confirmed: {} {}", done_resp.code, done_resp.text
+            )));
+        }
+
+        drop(data_conn);
+
+        let raw = String::from_utf8_lossy(&listing_data).into_owned();
+        let entries = parse_listing(&raw);
+        Ok((raw, entries))
+    }
+
     /// List the names of files in a directory.
     ///
     /// Sends the NLST command to get a simple list of file names

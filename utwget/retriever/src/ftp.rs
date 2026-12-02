@@ -37,15 +37,15 @@ impl Retriever {
         &mut self,
         url: &ParsedUrl,
         entries: &[ut_ftp::FtpEntry],
+        raw_listing: &str,
         local_dir: &Path,
     ) -> Result<u64, RetrieveError> {
         let listing_path = local_dir.join(".listing");
         {
-            let mut text = String::new();
-            for e in entries {
-                text.push_str(&format!("{}\n", e.name));
-            }
-            fs::write(&listing_path, text).map_err(RetrieveError::Io)?;
+            // 架构 F11：.listing 写原始 LIST 输出（wget ftp_get_listing
+            // 写 LIST 原文）——条目名拼接丢失权限/时间戳/链接目标信息，
+            // 与 wget 的存档格式不兼容。
+            fs::write(&listing_path, raw_listing).map_err(RetrieveError::Io)?;
         }
         // Mark this directory visited BEFORE descending — breaks cycles.
         self.registry().register_download(&url.display(), &listing_path);
@@ -347,8 +347,9 @@ impl Retriever {
                 if let Some(last) = path_segments.last() {
                     ftps_client.cwd(last).map_err(RetrieveError::Ftp)?;
                 }
-                let entries = ftps_client
-                    .list(None)
+                // 架构 F11：保留原始 LIST 输出供 .listing 写入。
+                let (raw_listing, entries) = ftps_client
+                    .list_raw(None)
                     .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP LIST error: {}", e))))?;
                 let _ = ftps_client.quit();
                 let local_dir = output_path
@@ -357,7 +358,7 @@ impl Retriever {
                     .unwrap_or_else(|| std::path::PathBuf::from("."));
                 fs::create_dir_all(&local_dir).map_err(RetrieveError::Io)?;
                 self.ftp_dir_depth.set(self.ftp_dir_depth.get() + 1);
-                let result = self.download_ftp_listing(url, &entries, &local_dir);
+                let result = self.download_ftp_listing(url, &entries, &raw_listing, &local_dir);
                 self.ftp_dir_depth.set(self.ftp_dir_depth.get() - 1);
                 let total = result?;
                 return Ok(RetrieveOutcome::Success(BodyResult {
@@ -500,8 +501,9 @@ impl Retriever {
             if let Some(last) = path_segments.last() {
                 ftp_client.cwd(last).map_err(RetrieveError::Ftp)?;
             }
-            let entries = ftp_client
-                .list(None)
+            // 架构 F11：同上。
+            let (raw_listing, entries) = ftp_client
+                .list_raw(None)
                 .map_err(RetrieveError::Ftp)?;
             let _ = ftp_client.quit();
             let local_dir = output_path
@@ -510,7 +512,7 @@ impl Retriever {
                 .unwrap_or_else(|| std::path::PathBuf::from("."));
             fs::create_dir_all(&local_dir).map_err(RetrieveError::Io)?;
             self.ftp_dir_depth.set(self.ftp_dir_depth.get() + 1);
-            let result = self.download_ftp_listing(url, &entries, &local_dir);
+            let result = self.download_ftp_listing(url, &entries, &raw_listing, &local_dir);
             self.ftp_dir_depth.set(self.ftp_dir_depth.get() - 1);
             let total = result?;
             return Ok(RetrieveOutcome::Success(BodyResult {
