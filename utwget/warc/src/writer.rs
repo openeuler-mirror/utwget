@@ -213,6 +213,8 @@ impl WarcWriterImpl {
     /// # Errors
     ///
     /// Returns `WarcError::Io` if the WARC file cannot be created.
+    // 参数面 = 全部 WARC 选项（1:1 对应 CLI），结构体化属 API 重构。
+    #[allow(clippy::too_many_arguments)]
     pub fn with_options(
         base_path: PathBuf,
         gzip_enabled: bool,
@@ -1016,6 +1018,8 @@ impl WarcWriterImpl {
     /// # Errors
     ///
     /// Returns `WarcError::Io` if reading, writing, or deleting fails.
+    // 参数面 = resource 落盘上下文（架构 W1 拆分保持行为优先）。
+    #[allow(clippy::too_many_arguments)]
     pub fn finalize_temp_file(
         &mut self,
         temp_path: &Path,
@@ -1065,7 +1069,7 @@ impl WarcWriterImpl {
         };
         data_file.rewind().map_err(WarcError::Io)?;
 
-        let mut header = self.make_header(
+        let header = self.make_header(
             WarcRecordType::Resource,
             url,
             content_type,
