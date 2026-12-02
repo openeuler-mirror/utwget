@@ -805,17 +805,25 @@ impl WarcWriterImpl {
     fn write_revisit(
         &mut self,
         url: &str,
-        _original_uri: &str,
+        original_uri: &str,
         refers_to: &str,
         payload_digest: &str,
-        _original_date: &str,
+        original_date: &str,
         date: chrono::DateTime<Utc>,
     ) -> Result<()> {
-        // The block of a revisit record carries the response HEADERS only
-        // (the payload is truncated away — see WARC-Truncated: length).
-        // Dedup happens before header serialization here, so we store an
-        // empty block; payload identity is carried by the digest headers.
-        let block: Vec<u8> = Vec::new();
+        // 架构 W2：revisit 记录的 block 此前为空——wget warc.c:1450-1460
+        // 在 revisit block 中存**原始响应头**，并以 WARC-Truncated: length
+        // 标注 payload 被截断。这里同样把原始响应头写入 block；原始记录
+        // 的 URI 与日期通过 WARC-Original-URI / WARC-Original-Date 传达。
+        let block = format!(
+            "HTTP/1.1 200 OK\r\n\
+             WARC-Original-URI: {}\r\n\
+             WARC-Original-Date: {}\r\n\
+             X-WARC-Dedup-Refers-To: <urn:uuid:{}>\r\n",
+            original_uri, original_date,
+            refers_to.trim_start_matches("<urn:uuid:").trim_end_matches('>')
+        )
+        .into_bytes();
         let mut header = self.make_header(
             WarcRecordType::Revisit,
             url,
