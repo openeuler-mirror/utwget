@@ -1228,6 +1228,21 @@ impl Retriever {
         elapsed: std::time::Duration,
         state: &mut ProtocolState,
     ) -> Result<RetrieveOutcome, RetrieveError> {
+        // 架构 #2（功能实测）：-nv 的 wget 一行式结果
+        // （retr.c:1068: "TIMESTAMP URL:size [..] -> "file" [1]"）。
+        // Silent 进度条不打印 finish 行，这里补上单行摘要。
+        if !self.config.quiet && self.config.verbose == 0 {
+            let total_shown = resp_meta.content_length.unwrap_or(body_bytes_read);
+            let ts = Local::now().format("%Y-%m-%d %H:%M:%S");
+            eprintln!(
+                "{} URL:{} [{}/{}] -> \"{}\" [1]",
+                ts,
+                url.display(),
+                body_bytes_read,
+                total_shown,
+                output_path.display()
+            );
+        }
         self.progress.finish(ut_progress::FinishStatus::Success {
             downloaded: body_bytes_read,
             elapsed,
@@ -1369,8 +1384,10 @@ impl Retriever {
     /// 请求阶段 UI：时间戳行、--debug 请求头打印（脱敏）、DNS 解析与
     /// 连接显示。纯显示，无状态修改。
     fn log_request_phase(&self, url: &ParsedUrl, req: &HttpRequest) {
-        // Always show timestamp and URL (like wget does)
-        if !self.config.quiet {
+        // 架构 #2（功能实测）：-nv（verbose==0）时抑制横幅/DNS/连接
+        // 显示——wget -nv 仅保留每 URL 一行结果（wget 文案 gate:
+        // opt.verbose）。此前这些行只 gate --quiet，-nv 无效。
+        if !self.config.quiet && self.config.verbose > 0 {
             let now = Local::now();
             let display_url = url.display().trim_end_matches('#').to_string();
             eprintln!("--{}--  {}", now.format("%Y-%m-%d %H:%M:%S"), display_url);
@@ -1407,8 +1424,8 @@ impl Retriever {
             eprintln!("---请求头结束---");
         }
 
-        // Always show DNS resolution and connection info
-        if !self.config.quiet {
+        // 架构 #2：DNS/连接显示同样受 -nv 抑制
+        if !self.config.quiet && self.config.verbose > 0 {
             let host = &url.host;
             let port = url.port;
             eprint!("正在解析主机 {} ({})... ", host, host);
@@ -1568,16 +1585,17 @@ impl Retriever {
 
     /// 传输计划显示：Content-Length 摘要与"正在保存至"行。
     fn log_transfer_plan(&self, response: &HttpResponse, output_path: &Path) {
-        // Always show content length
-        if !self.config.quiet {
+        // 架构 #2：-nv（verbose==0）抑制长度/保存行。
+        if !self.config.quiet && self.config.verbose > 0 {
             if let Some(len) = response.content_length() {
                 let human = ut_progress::format_size(len);
                 let ct = response.headers.content_type().unwrap_or("unknown");
                 eprintln!("长度：{} ({}) [{}]", len, human, ct);
             }
 
-            // Always show saving to
-            eprintln!("正在保存至: \"{}\"", output_path.file_name().unwrap_or_default().to_string_lossy());
+            // 保存目标显示完整路径——-O /dev/null 此前显示为 "null"
+            //（file_name 截断）。
+            eprintln!("正在保存至: \"{}\"", output_path.display());
         }
     }
 

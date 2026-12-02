@@ -59,7 +59,8 @@ impl App {
         let config = Arc::new(config);
 
         let is_interactive = io::stdout().is_terminal();
-        let progress = if !config.quiet && !config.recursive.spider {
+        // 架构 #2：-nv（verbose==0）不显示进度条（wget -nv 仅一行结果）。
+        let progress = if !config.quiet && config.verbose != 0 && !config.recursive.spider {
             let style = config.progress.style;
             let force_noscroll = !is_interactive;
             ut_progress::create_progress_display_with_bps(style, force_noscroll, config.report_bps)
