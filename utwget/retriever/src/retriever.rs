@@ -331,6 +331,7 @@ impl Retriever {
                     retriever.config.warc.cdx,
                     retriever.config.warc.tempdir.clone(),
                     retriever.config.warc.user_headers.clone(),
+                    retriever.config.recursive.use_robots,
                 ) {
                     Ok(mut w) => {
                         // --warc-keep-log: write MANIFEST/arguments metadata

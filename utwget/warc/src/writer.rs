@@ -66,6 +66,9 @@ pub struct WarcWriterImpl {
     cdx_entries: Vec<String>,
     base_path: PathBuf,
     user_headers: Vec<String>,
+    /// 架构 W6：--use-robots 状态，写入 warcinfo 的 robots 字段
+    /// （wget warc.c:814 "robots: classic/off"）。
+    use_robots: bool,
     /// The collection UUID for isPartOf (generated once per writer, reused
     /// across all warcinfo records in this WARC set, per ISO 28500).
     collection_id: String,
@@ -183,6 +186,7 @@ impl WarcWriterImpl {
             cdx_enabled,
             None,
             Vec::new(),
+            true,
         )
     }
 
@@ -217,6 +221,7 @@ impl WarcWriterImpl {
         cdx_enabled: bool,
         tempdir: Option<PathBuf>,
         user_headers: Vec<String>,
+        use_robots: bool,
     ) -> Result<Self> {
         let tempdir = tempdir.unwrap_or_else(std::env::temp_dir);
         // Generate the collection UUID once per writer; reused for all
@@ -235,6 +240,7 @@ impl WarcWriterImpl {
             cdx_entries: Vec::new(),
             base_path,
             user_headers,
+            use_robots,
             collection_id,
             last_record_offset: 0,
             dedup_table: std::collections::HashMap::new(),
@@ -307,10 +313,15 @@ impl WarcWriterImpl {
     /// Returns `WarcError::Io` if writing fails.
     fn write_warcinfo(&mut self) -> Result<()> {
         let now = Utc::now();
+        // 架构 W6：补 wget warcinfo 的 robots 字段（warc.c:814——
+        // "robots: classic/off"），software 名对齐 utwget 身份。
         let body = format!(
-            "software: wget-rs/0.1.0\r\n\
+            "software: utwget/{}\r\n\
              format: WARC File Format 1.0\r\n\
+             robots: {}\r\n\
              isPartOf: <urn:uuid:{}>\r\n",
+            env!("CARGO_PKG_VERSION"),
+            if self.use_robots { "classic" } else { "off" },
             self.collection_id
         );
         let mut body_bytes = body.into_bytes();
