@@ -1431,6 +1431,13 @@ impl Retriever {
         if !self.config.quiet && self.config.verbose > 0 {
             let host = &url.host;
             let port = url.port;
+            // 架构 #10（功能实测）：IP 字面量无 DNS 解析——wget 跳过
+            // "正在解析主机"步骤直接显示连接行。
+            if url.host.parse::<std::net::IpAddr>().is_ok() {
+                eprintln!("正在连接 {}|{}|:{}... ", host, host, port);
+                eprintln!("已连接。");
+                return;
+            }
             eprint!("正在解析主机 {} ({})... ", host, host);
             // Resolve through the shared DNS cache (M24): the display path
             // previously called to_socket_addrs() directly, doubling every
