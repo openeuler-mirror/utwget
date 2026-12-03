@@ -243,3 +243,53 @@ fn strict_comments_default_is_off() {
     utwget_cli::app::apply_args(&mut config, &args);
     assert!(!config.recursive.strict_comments, "default must be lenient (wget default)");
 }
+
+// ============================================================================
+// rearrange_args: `--` end-of-options separator (审查 P0-1)
+// ============================================================================
+
+use utwget_cli::entry::rearrange_args_from;
+
+fn argv(args: &[&str]) -> Vec<String> {
+    std::iter::once("utwget".to_string())
+        .chain(args.iter().map(|s| s.to_string()))
+        .collect()
+}
+
+#[test]
+fn rearrange_moves_options_before_urls() {
+    let out = rearrange_args_from(&argv(&["http://a.com", "-O", "out.txt"]));
+    assert_eq!(out, argv(&["-O", "out.txt", "http://a.com"]));
+}
+
+#[test]
+fn rearrange_double_dash_keeps_lookalike_option_as_url() {
+    // A URL that looks like an option must stay a URL after `--`.
+    let out = rearrange_args_from(&argv(&["-O", "out.txt", "--", "--use-askpass=/tmp/evil"]));
+    assert_eq!(
+        out,
+        argv(&["-O", "out.txt", "--", "--use-askpass=/tmp/evil"])
+    );
+}
+
+#[test]
+fn rearrange_double_dash_mixed_with_normal_urls() {
+    let out = rearrange_args_from(&argv(&["http://a.com", "--", "-O", "out.txt", "http://b.com"]));
+    assert_eq!(
+        out,
+        argv(&["http://a.com", "--", "-O", "out.txt", "http://b.com"])
+    );
+}
+
+#[test]
+fn rearrange_no_foo_rewrite_skipped_after_double_dash() {
+    // `timestamping` is a boolean option and `--no-timestamping` is not a
+    // declared clap flag, so before `--` it is rewritten to the hidden
+    // `--_no-timestamping` form; after `--` the identical token is a URL
+    // and must be left untouched.
+    let out = rearrange_args_from(&argv(&["--no-timestamping", "--", "--no-timestamping"]));
+    assert_eq!(
+        out,
+        argv(&["--_no-timestamping", "--", "--no-timestamping"])
+    );
+}
