@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use ut_net::transport::Transport;
-use ut_net::tls::TlsError;
 
 /// Maximum age of an idle connection before it's considered expired (5 minutes).
 const MAX_IDLE_AGE: std::time::Duration = std::time::Duration::from_secs(300);
@@ -19,7 +18,7 @@ enum PooledConnection {
     /// Plain TCP connection.
     Tcp(std::net::TcpStream),
     /// TLS connection wrapped in a trait object.
-    Tls(Box<dyn Transport<Error = TlsError>>),
+    Tls(Box<dyn Transport>),
 }
 
 impl PooledConnection {
@@ -194,7 +193,7 @@ impl TlsConnectionPool {
     }
 
     /// Get a TLS connection from the pool.
-    pub fn get_tls(&self, host: &str, port: u16) -> Option<Box<dyn Transport<Error = TlsError>>> {
+    pub fn get_tls(&self, host: &str, port: u16) -> Option<Box<dyn Transport>> {
         match self.get(host, port, true) {
             Some(PooledConnection::Tls(transport)) => Some(transport),
             _ => None,
@@ -202,7 +201,7 @@ impl TlsConnectionPool {
     }
 
     /// Return a TLS connection to the pool.
-    pub fn put_tls(&self, host: &str, port: u16, conn: Box<dyn Transport<Error = TlsError>>) {
+    pub fn put_tls(&self, host: &str, port: u16, conn: Box<dyn Transport>) {
         self.put(host, port, true, PooledConnection::Tls(conn));
     }
 

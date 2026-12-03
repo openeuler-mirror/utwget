@@ -150,7 +150,7 @@ pub struct FtpFetchResult {
 /// IPv4 and IPv6 connections automatically.
 pub struct FtpClient {
     /// Control connection transport.
-    ctrl: Option<Box<dyn Transport<Error = io::Error>>>,
+    ctrl: Option<Box<dyn Transport>>,
     /// Connected host name.
     host: Option<String>,
     /// Whether to use passive mode for data connections.
@@ -261,7 +261,7 @@ impl FtpClient {
             self.is_ipv6 = true;
         }
 
-        let mut transport: Box<dyn Transport<Error = io::Error>> =
+        let mut transport: Box<dyn Transport> =
             Box::new(BufferedTransport::new(Box::new(stream)));
         let welcome = FtpResponse::read(transport.as_mut())?;
 
@@ -300,10 +300,10 @@ impl FtpClient {
     /// Returns `FtpError::Connect` if the server refuses the connection.
     pub fn connect_with_stream(
         &mut self,
-        stream: Box<dyn Transport<Error = io::Error>>,
+        stream: Box<dyn Transport>,
         host: &str,
     ) -> Result<FtpResponse, FtpError> {
-        let mut transport: Box<dyn Transport<Error = io::Error>> =
+        let mut transport: Box<dyn Transport> =
             Box::new(BufferedTransport::new(stream));
         let welcome = FtpResponse::read(transport.as_mut())?;
 

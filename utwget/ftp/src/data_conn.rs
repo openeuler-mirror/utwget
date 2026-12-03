@@ -27,7 +27,7 @@ pub enum DataConnectionMode {
 /// `ftp.c:1383-1389` behavior.
 pub struct DataConnection {
     /// The underlying transport for data transfer.
-    pub stream: Box<dyn Transport<Error = io::Error>>,
+    pub stream: Box<dyn Transport>,
 }
 
 impl DataConnection {
@@ -36,7 +36,7 @@ impl DataConnection {
     /// # Arguments
     ///
     /// * `stream` - The transport to wrap.
-    pub fn new(stream: Box<dyn Transport<Error = io::Error>>) -> Self {
+    pub fn new(stream: Box<dyn Transport>) -> Self {
         DataConnection { stream }
     }
 
@@ -102,26 +102,25 @@ impl LazyActiveTransport {
 }
 
 impl Transport for LazyActiveTransport {
-    type Error = io::Error;
 
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Self::Error> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, io::Error> {
         let stream = self.ensure_accepted()?;
         stream.read(buf)
     }
 
-    fn write_all(&mut self, buf: &[u8]) -> Result<(), Self::Error> {
+    fn write_all(&mut self, buf: &[u8]) -> Result<(), io::Error> {
         let stream = self.ensure_accepted()?;
         stream.write_all(buf)
     }
 
-    fn flush(&mut self) -> Result<(), Self::Error> {
+    fn flush(&mut self) -> Result<(), io::Error> {
         if let Some(ref mut stream) = self.stream {
             return stream.flush();
         }
         Ok(())
     }
 
-    fn peer_addr(&self) -> Result<std::net::SocketAddr, Self::Error> {
+    fn peer_addr(&self) -> Result<std::net::SocketAddr, io::Error> {
         if let Some(ref stream) = self.stream {
             return stream.peer_addr();
         }
@@ -161,7 +160,7 @@ impl IntoTcpStream for LazyActiveTransport {
 /// Returns `FtpCommandError` if the command fails or the response
 /// cannot be parsed.
 pub fn enter_passive_mode(
-    ctrl: &mut dyn Transport<Error = io::Error>,
+    ctrl: &mut dyn Transport,
     prefer_ipv6: bool,
     data_timeout: Option<std::time::Duration>,
 ) -> Result<DataConnection, FtpCommandError> {
@@ -192,7 +191,7 @@ pub fn enter_passive_mode(
 /// Returns `FtpCommandError` if the command fails or the response
 /// cannot be parsed.
 pub fn enter_pasv(
-    ctrl: &mut dyn Transport<Error = io::Error>,
+    ctrl: &mut dyn Transport,
     data_timeout: Option<std::time::Duration>,
 ) -> Result<DataConnection, FtpCommandError> {
     FtpCommand::send(ctrl, "PASV")?;
@@ -266,7 +265,7 @@ pub fn enter_pasv(
 /// Returns `FtpCommandError` if the command fails or the response
 /// cannot be parsed.
 pub fn enter_epsv(
-    ctrl: &mut dyn Transport<Error = io::Error>,
+    ctrl: &mut dyn Transport,
     data_timeout: Option<std::time::Duration>,
 ) -> Result<DataConnection, FtpCommandError> {
     FtpCommand::send(ctrl, "EPSV")?;
@@ -352,7 +351,7 @@ pub fn bind_active_listener(
 }
 
 pub fn enter_active_mode(
-    ctrl: &mut dyn Transport<Error = io::Error>,
+    ctrl: &mut dyn Transport,
     prefer_ipv6: bool,
 ) -> Result<(), FtpCommandError> {
     if prefer_ipv6 && enter_eprt(ctrl).is_ok() {
@@ -379,7 +378,7 @@ pub fn enter_active_mode(
 /// Returns `FtpCommandError` if the command fails or the local
 /// address is IPv6.
 pub fn enter_port(
-    ctrl: &mut dyn Transport<Error = io::Error>,
+    ctrl: &mut dyn Transport,
 ) -> Result<(), FtpCommandError> {
     let (_listener, ip, port) = bind_for_control(ctrl.local_addr().map(|a| a.ip()))?;
 
@@ -421,7 +420,7 @@ pub fn enter_port(
 ///
 /// Returns `FtpCommandError` if the command fails.
 pub fn enter_eprt(
-    ctrl: &mut dyn Transport<Error = io::Error>,
+    ctrl: &mut dyn Transport,
 ) -> Result<(), FtpCommandError> {
     let (_listener, ip, port) = bind_for_control(ctrl.local_addr().map(|a| a.ip()))?;
 
