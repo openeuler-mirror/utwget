@@ -209,6 +209,7 @@ fn read_der_tlv<'a>(buf: &'a [u8], pos: &mut usize) -> Option<(u8, &'a [u8])> {
     *pos += len;
     Some((tag, value))
 }
+/// Parse an OpenSSL/GnuTLS-style cipher list into rustls cipher suites.
 ///
 /// Supports the following formats (colon or comma separated):
 ///
@@ -216,9 +217,13 @@ fn read_der_tlv<'a>(buf: &'a [u8], pos: &mut usize) -> Option<(u8, &'a [u8])> {
 /// - **OpenSSL short names**: `AES256-GCM-SHA384`
 /// - **Keywords**: `ALL` (all available), `HIGH` (all AES/ChaCha suites)
 ///
-/// Unknown names are silently skipped (with a debug log). The returned list
-/// preserves the order of the input, matching the server's preference.
-pub(super) fn parse_cipher_list(ciphers: &str) -> Vec<rustls::SupportedCipherSuite> {
+/// 未知名称硬报错（对齐 wget：GnuTLS 优先级字符串解析失败即启动失败，
+/// 而不是静默缩减用户显式声明的套件集合——那会给人"已受限"的错觉）。
+/// 全部名称有效但一个都没匹配上（如空串、纯分隔符）同样报错。
+///
+/// The returned list preserves the order of the input, matching the
+/// server's preference.
+pub(super) fn parse_cipher_list(ciphers: &str) -> Result<Vec<rustls::SupportedCipherSuite>, String> {
     use rustls::crypto::ring;
 
     // Build a lookup table mapping various cipher names to rustls suites.
@@ -226,6 +231,7 @@ pub(super) fn parse_cipher_list(ciphers: &str) -> Vec<rustls::SupportedCipherSui
 
     let mut result: Vec<rustls::SupportedCipherSuite> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut unknown: Vec<String> = Vec::new();
 
     for token in ciphers.split([':', ',']) {
         let token = token.trim().to_uppercase();
@@ -280,11 +286,25 @@ pub(super) fn parse_cipher_list(ciphers: &str) -> Vec<rustls::SupportedCipherSui
                 result.push(*suite);
             }
         } else {
-            log::debug!("--ciphers: unknown cipher \"{}\" (skipped)", token);
+            unknown.push(token);
         }
     }
 
-    result
+    if !unknown.is_empty() {
+        return Err(format!(
+            "unknown cipher suite(s): {} (supported: ALL, HIGH, IANA names like \
+             TLS_AES_128_GCM_SHA256, or OpenSSL short names like AES128-GCM-SHA256)",
+            unknown.join(", ")
+        ));
+    }
+    if result.is_empty() {
+        return Err(format!(
+            "--ciphers=\"{}\" matched no cipher suites",
+            ciphers
+        ));
+    }
+
+    Ok(result)
 }
 
 /// Map IANA cipher suite name to OpenSSL short name.
@@ -346,30 +366,33 @@ pub(super) fn load_crls_from_file(path: &std::path::Path) -> Result<Vec<rustls::
 mod cipher_parse_tests {
     // Inline coverage for --ciphers parsing (arch 4.4: net crate had zero
     // tests; rustls_impl's 1,395 lines were only exercised end-to-end).
+    // parse_cipher_list 是 pub(super)，端到端行为由 tests/tls_config_check.rs 覆盖。
     use super::parse_cipher_list;
 
     #[test]
-    fn empty_or_missing_list_yields_no_suites() {
-        assert!(parse_cipher_list("").is_empty());
+    fn empty_list_is_an_error() {
+        assert!(parse_cipher_list("").is_err());
     }
 
     #[test]
     fn iana_names_resolve_to_suites() {
-        let suites = parse_cipher_list("TLS_AES_128_GCM_SHA256");
+        let suites = parse_cipher_list("TLS_AES_128_GCM_SHA256").unwrap();
         assert_eq!(suites.len(), 1);
-        let suites = parse_cipher_list("TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256");
+        let suites = parse_cipher_list("TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256").unwrap();
         assert_eq!(suites.len(), 2);
     }
 
     #[test]
-    fn unknown_names_are_skipped_without_killing_the_rest() {
-        let suites = parse_cipher_list("NOT_A_REAL_SUITE,TLS_AES_128_GCM_SHA256");
-        assert_eq!(suites.len(), 1);
+    fn unknown_names_hard_fail_listing_the_offenders() {
+        let err = parse_cipher_list("NOT_A_REAL_SUITE,TLS_AES_128_GCM_SHA256").unwrap_err();
+        assert!(err.contains("NOT_A_REAL_SUITE"), "{err}");
+        let err = parse_cipher_list("FOO,BAR").unwrap_err();
+        assert!(err.contains("FOO") && err.contains("BAR"), "{err}");
     }
 
     #[test]
     fn whitespace_and_empty_items_are_tolerated() {
-        let suites = parse_cipher_list(" TLS_AES_128_GCM_SHA256 , , ");
+        let suites = parse_cipher_list(" TLS_AES_128_GCM_SHA256 , , ").unwrap();
         assert_eq!(suites.len(), 1);
     }
 }

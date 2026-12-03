@@ -96,6 +96,10 @@ impl ExitStatus {
             WgetError::AuthFailed(_)
             | WgetError::FtpLoginRefused => ExitStatus::ServerAuthFail,
 
+            // 配置类 TLS 错误（--ciphers 无法解析）是用户输入问题，
+            // 属普通失败而非网络/证书语义
+            WgetError::Tls(TlsError::CipherError(_)) => ExitStatus::Error,
+
             WgetError::Http { status: 400..=599, .. }
             | WgetError::FtpServerError(_)
             | WgetError::FtpFileNotFound(_)
