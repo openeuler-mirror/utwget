@@ -1906,6 +1906,13 @@ impl Retriever {
         let host = &url.host;
         let port = url.port;
 
+        // WARC Request record (审查功能5：write_request 此前从未在生产
+        // 路径调用)。每个 HTTP/1.1 交换各写一条，先于对应 Response——
+        // 对 WARC 语义（请求在前）且覆盖重定向跳。H2 无 HTTP/1.1 线上
+        // 格式，不记录。
+        #[cfg(feature = "warc")]
+        self.write_warc_request_record(request, url);
+
         let use_proxy = self.config.proxy.use_proxy && is_url_proxied(url, &self.config);
 
         if use_proxy {
@@ -2492,6 +2499,35 @@ impl Retriever {
     /// * `url` - The URL string.
     /// * `response` - The HTTP response.
     /// * `meta` - The response metadata.
+    ///
+    /// Write a WARC Request record for the outgoing HTTP/1.1 exchange
+    /// (see module docs and the review's feature-completeness item).
+    #[cfg(feature = "warc")]
+    fn write_warc_request_record(&mut self, request: &HttpRequest, url: &ParsedUrl) {
+        if self.warc.is_none() {
+            return;
+        }
+        let wire = match request.serialize() {
+            Ok(w) => w,
+            Err(e) => {
+                warn!("WARC: failed to serialize request: {}", e);
+                return;
+            }
+        };
+        let (header_bytes, body) = split_request_wire(&wire);
+        if let Some(ref mut warc) = self.warc {
+            if let Err(e) = warc.write_request(
+                &url.display(),
+                &request.method.to_string(),
+                header_bytes,
+                body,
+                Utc::now(),
+            ) {
+                warn!("WARC request write failed: {}", e);
+            }
+        }
+    }
+
     #[cfg(feature = "warc")]
     fn write_warc_record(
         &mut self,
@@ -2859,4 +2895,18 @@ impl Retriever {
 /// Key for the basic-auth host memory (P2-2): lowercase "host:port".
 fn basic_auth_host_key(host: &str, port: u16) -> String {
     format!("{}:{}", host.to_ascii_lowercase(), port)
+}
+
+/// Split a serialized HTTP/1.1 request into (headers, body) for a WARC
+/// Request record: the wire is `request line CRLF headers CRLF CRLF body`.
+/// `headers` keeps its terminating CRLF (write_request re-adds the blank
+/// line); `body` is the request payload (empty for GET/HEAD).
+#[cfg(feature = "warc")]
+fn split_request_wire(wire: &[u8]) -> (&[u8], &[u8]) {
+    fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        haystack.windows(needle.len()).position(|w| w == needle)
+    }
+    let line_end = find(wire, b"\r\n").unwrap_or(0);
+    let head_end = find(wire, b"\r\n\r\n").unwrap_or(wire.len());
+    (&wire[line_end + 2..head_end + 2], &wire[(head_end + 4).min(wire.len())..])
 }
