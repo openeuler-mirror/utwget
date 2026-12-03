@@ -2413,7 +2413,13 @@ impl Retriever {
             return;
         }
         for cookie_header in headers.set_cookies() {
-            self.cookie_jar.parse_set_cookie(cookie_header, &url.host, &url.path);
+            // RFC 6265bis §5.5：非安全连接收到的 cookie 不得覆写 Secure cookie
+            self.cookie_jar.parse_set_cookie(
+                cookie_header,
+                &url.host,
+                &url.path,
+                url.scheme.is_secure(),
+            );
         }
     }
 
