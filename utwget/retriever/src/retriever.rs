@@ -99,9 +99,6 @@ pub struct Retriever {
     auth_dispatcher: AuthDispatcher,
     /// Total bytes downloaded across all requests in this session.
     pub(crate) total_downloaded: u64,
-    /// Timestamp when the retriever was created.
-    #[allow(dead_code)]
-    start_time: Instant,
     /// Optional WARC writer for archiving downloaded content.
     #[cfg(feature = "warc")]
     warc: Option<WarcWriterImpl>,
@@ -306,7 +303,6 @@ impl Retriever {
             download_registry: std::sync::Arc::new(std::sync::Mutex::new(DownloadRegistry::new())),
             auth_dispatcher: AuthDispatcher::new(),
             total_downloaded: 0,
-            start_time: Instant::now(),
             #[cfg(feature = "warc")]
             warc: None,
             connection_pool: pool,

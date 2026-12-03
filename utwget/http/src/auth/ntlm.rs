@@ -125,8 +125,9 @@ impl NtlmAuthenticator {
             Vec::new()
         };
 
+        log::debug!("NTLM challenge target: {}", target_name);
+
         Ok(NtlmChallenge {
-            target_name,
             challenge,
             target_info,
         })
@@ -510,9 +511,6 @@ impl Authenticator for NtlmAuthenticator {
 
 /// Parsed NTLM Type 2 challenge data.
 struct NtlmChallenge {
-    /// The target (server) name.
-    #[allow(dead_code)]
-    target_name: String,
     /// The 8-byte server challenge.
     challenge: [u8; 8],
     /// Target info block for NTLMv2.

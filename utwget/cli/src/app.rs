@@ -107,6 +107,8 @@ impl App {
         if self.config.force_html {
             let mut force_html_urls = Vec::new();
             for url in &all_urls {
+            // SIGHUP/SIGUSR1 → reopen the `-o` log file (logrotate support).
+            crate::entry::reopen_log_on_sighup();
                 if !url.contains("://") {
                     let path = PathBuf::from(url.as_str());
                     if path.is_file() {
@@ -415,6 +417,8 @@ impl App {
             let handle = std::thread::Builder::new()
                 .name(format!("dl-worker-{}", worker_id))
                 .spawn(move || loop {
+                    // SIGHUP/SIGUSR1 → reopen the `-o` log file.
+                    crate::entry::reopen_log_on_sighup();
                     // Pull the next URL; the lock is never held during the
                     // download itself, so a panicking worker cannot poison
                     // the queue for its peers.
