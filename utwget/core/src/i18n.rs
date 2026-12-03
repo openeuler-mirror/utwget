@@ -117,6 +117,8 @@ fn get_translation(locale: &str, key: &str) -> Option<&'static str> {
         ("en", "utwget.warning_partial_download", "warning: partial download completed"),
         ("en", "utwget.warning_start_pos_continue", "Specifying both --start-pos and --continue is not recommended; --continue will be disabled."),
         ("zh-CN", "utwget.warning_start_pos_continue", "不建议同时指定 --start-pos 与 --continue，已禁用 --continue。"),
+        ("en", "utwget.error_invalid_header", "Invalid header \"%{header}\"."),
+        ("zh-CN", "utwget.error_invalid_header", "无效的文件头 \"%{header}\"。"),
         ("en", "utwget.status_saved", "%{timestamp} (%{speed}) - saved \"%{url}\" [%{downloaded}/%{total}]"),
         ("en", "utwget.status_saved_to", "Saved to: %{path}"),
         ("en", "utwget.progress_eta", "    eta %{time}"),

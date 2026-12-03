@@ -1601,7 +1601,26 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) {
     // Only override wgetrc-loaded headers when the CLI explicitly passes
     // --header; otherwise keep the headers configured via wgetrc.
     if !args.header.is_empty() {
-        config.http.headers = args.header.clone();
+        // wget init.c cmd_spec_header / check_user_specified_header：
+        // 空值重置头部列表；合法头部必须含 ':' 且冒号前有非空白字符、
+        // 不含空白续行。非法头部报错并 exit 2（WGET_EXIT_PARSE_ERROR，
+        // 实测 wget --header=InvalidNoColon exit 2）。
+        let mut headers: Vec<String> = Vec::new();
+        for h in &args.header {
+            if h.is_empty() {
+                headers.clear();
+                continue;
+            }
+            if !crate::wgetrc::check_user_specified_header(h) {
+                eprintln!("utwget: --header: {}", crate::i18n::translate_with_args(
+                    "utwget.error_invalid_header",
+                    &[("header", h.clone())],
+                ));
+                std::process::exit(2);
+            }
+            headers.push(h.clone());
+        }
+        config.http.headers = headers;
     }
     // Only override user_agent/referer when the CLI flag is present.
     if args.user_agent.is_some() {

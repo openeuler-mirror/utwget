@@ -64,3 +64,45 @@ fn valid_values_are_not_rejected() {
         );
     }
 }
+
+// ============================================================================
+// --header 语法校验（审查功能3）：无冒号/冒号前空白/含换行 → exit 2
+// ============================================================================
+
+#[test]
+fn header_without_colon_is_rejected_with_exit_2() {
+    let out = Command::new(utwget_bin())
+        .args(["--header=InvalidNoColon", "--tries=1", "http://127.0.0.1:1/"])
+        .output()
+        .expect("failed to run utwget");
+    assert_eq!(out.status.code(), Some(2), "wget exits 2 for invalid header");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("InvalidNoColon"), "error must name the header: {stderr}");
+}
+
+#[test]
+fn header_with_space_before_colon_is_rejected() {
+    let out = Command::new(utwget_bin())
+        .args(["--header=Name : v", "--tries=1", "http://127.0.0.1:1/"])
+        .output()
+        .expect("failed to run utwget");
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn header_with_newline_is_rejected() {
+    let out = Command::new(utwget_bin())
+        .args(["--header=X-Test: v\nX-Inject: 1", "--tries=1", "http://127.0.0.1:1/"])
+        .output()
+        .expect("failed to run utwget");
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn well_formed_header_is_accepted() {
+    let out = Command::new(utwget_bin())
+        .args(["--header=X-Test: ok", "--tries=1", "http://127.0.0.1:1/"])
+        .output()
+        .expect("failed to run utwget");
+    assert_ne!(out.status.code(), Some(2), "valid header must not be a config error");
+}
