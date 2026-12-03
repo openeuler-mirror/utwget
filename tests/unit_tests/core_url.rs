@@ -418,3 +418,63 @@ fn to_punycode_passes_ascii_and_ips_through() {
     assert_eq!(to_punycode("127.0.0.1"), "127.0.0.1");
     assert_eq!(to_punycode("::1"), "::1");
 }
+
+// ============================================================================
+// merge() authority reconstruction: IPv6 brackets + userinfo (审查 P0-2)
+// ============================================================================
+
+#[test]
+fn test_merge_absolute_path_with_ipv6_literal_keeps_host() {
+    // 回归：merge() 重建 authority 时不加 []，
+    // parse_host_port 以 rfind(':') 劈开 2001:db8::1 → host "2001:db8:" port 1
+    let base = ParsedUrl::parse("http://[2001:db8::1]/dir/page.html").unwrap();
+    let merged = base.merge("/newpath").unwrap();
+    assert_eq!(merged.host, "2001:db8::1");
+    assert_eq!(merged.port, 80);
+    assert_eq!(merged.path, "/newpath");
+}
+
+#[test]
+fn test_merge_relative_path_with_ipv6_literal_keeps_host() {
+    let base = ParsedUrl::parse("https://[2001:db8::1]/dir/page.html").unwrap();
+    let merged = base.merge("sub/item.bin").unwrap();
+    assert_eq!(merged.host, "2001:db8::1");
+    assert_eq!(merged.port, 443);
+    assert_eq!(merged.path, "/dir/sub/item.bin");
+}
+
+#[test]
+fn test_merge_ipv6_non_default_port_is_preserved() {
+    let base = ParsedUrl::parse("http://[2001:db8::1]:8080/dir/p").unwrap();
+    let merged = base.merge("/x").unwrap();
+    assert_eq!(merged.host, "2001:db8::1");
+    assert_eq!(merged.port, 8080);
+}
+
+#[test]
+fn test_merge_absolute_path_inherits_userinfo() {
+    // RFC 3986 §5.2.2 / wget uri_merge（url.c case 3）：
+    // 相对引用继承 base 的 authority，含 userinfo
+    let base = ParsedUrl::parse("http://alice:secret@example.com/dir/page").unwrap();
+    let merged = base.merge("/x").unwrap();
+    assert_eq!(merged.user.as_deref(), Some("alice"));
+    assert_eq!(merged.password.as_ref().map(|p| p.as_str()), Some("secret"));
+    assert_eq!(merged.host, "example.com");
+    assert_eq!(merged.path, "/x");
+}
+
+#[test]
+fn test_display_with_credentials_reparse_roundtrip_ipv6() {
+    // display_with_credentials() 会回喂 retriever，必须能再次 parse
+    let url = ParsedUrl::parse("http://[2001:db8::1]:8080/a/b").unwrap();
+    let reparsed = ParsedUrl::parse(&url.display_with_credentials()).unwrap();
+    assert_eq!(reparsed.host, "2001:db8::1");
+    assert_eq!(reparsed.port, 8080);
+    assert_eq!(reparsed.path, "/a/b");
+}
+
+#[test]
+fn test_display_ipv6_is_bracketed() {
+    let url = ParsedUrl::parse("http://[2001:db8::1]/a").unwrap();
+    assert_eq!(url.to_string(), "http://[2001:db8::1]/a");
+}
