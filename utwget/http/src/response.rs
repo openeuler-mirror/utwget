@@ -284,6 +284,15 @@ impl HeaderMap {
             .collect()
     }
 
+    /// Returns a mutable reference to the last inserted header pair.
+    ///
+    /// Used by obs-fold continuation handling: RFC 9110 §5.2 folds a
+    /// multi-line field value onto the preceding header line, so the
+    /// parser appends continuation bytes to the most recent header.
+    pub(crate) fn last_mut(&mut self) -> Option<&mut (String, String)> {
+        self.0.last_mut()
+    }
+
     /// Checks if a header exists (case-insensitive).
     ///
     /// # Arguments
@@ -542,6 +551,21 @@ pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
         if line.is_empty() {
             break;
         }
+        // 协议审查 H4：obs-fold 续行处理（RFC 9110 §5.2）。以 SP/HTAB
+        // 开头的行是上一头字段值的折行。此前无冒号续行被 parse_header_line
+        // 静默丢弃（折起的 Content-Disposition / Set-Cookie 丢数据），
+        // 含冒号续行被误解析为独立头。现按 RFC 语义把折行展开为 SP 追加
+        // 到上一头的值上；首头即折行（无上一头可挂）时按非法输入丢弃。
+        if line.starts_with(' ') || line.starts_with('\t') {
+            if let Some((_, prev_value)) = resp.headers.last_mut() {
+                let continuation = line.trim();
+                if !continuation.is_empty() {
+                    prev_value.push(' ');
+                    prev_value.push_str(continuation);
+                }
+            }
+            continue;
+        }
         if let Some((key, value)) = headers::parse_header_line(&line) {
             resp.headers.insert(key, value);
         }
@@ -618,6 +642,54 @@ pub fn find_header_end(data: &[u8]) -> Option<usize> {
     earliest
 }
 
+
+#[cfg(test)]
+mod obs_fold_tests {
+    use super::*;
+
+    /// 协议审查 H4：obs-fold 续行此前被丢弃（无冒号）或误解析为新头
+    /// （含冒号），折起的 Content-Disposition / Set-Cookie 丢数据。
+    #[test]
+    fn folded_header_value_is_unfolded_onto_previous_header() {
+        let raw = concat!(
+            "HTTP/1.1 200 OK\r\n",
+            "Content-Disposition: attachment;\r\n",
+            "   filename=\"report.pdf\"\r\n",
+            "Content-Length: 0\r\n\r\n",
+        );
+        let resp = parse_response_head(raw.as_bytes()).unwrap();
+        assert_eq!(
+            resp.headers.get("Content-Disposition").unwrap(),
+            "attachment; filename=\"report.pdf\""
+        );
+    }
+
+    #[test]
+    fn folded_colon_continuation_is_not_parsed_as_new_header() {
+        // 含冒号的续行（"note: see below"）此前会变成独立头。
+        let raw = concat!(
+            "HTTP/1.1 200 OK\r\n",
+            "X-Summary: totals;\r\n",
+            "\tnote: see below\r\n",
+            "X-Other: v\r\n\r\n",
+        );
+        let resp = parse_response_head(raw.as_bytes()).unwrap();
+        assert_eq!(
+            resp.headers.get("X-Summary").unwrap(),
+            "totals; note: see below"
+        );
+        assert!(resp.headers.get("note").is_none());
+        assert_eq!(resp.headers.get("X-Other").unwrap(), "v");
+    }
+
+    #[test]
+    fn leading_fold_without_previous_header_is_dropped() {
+        let raw = b"HTTP/1.1 200 OK\r\n stale: orphan\r\nX-A: 1\r\n\r\n";
+        let resp = parse_response_head(raw).unwrap();
+        assert!(resp.headers.get("stale").is_none());
+        assert_eq!(resp.headers.get("X-A").unwrap(), "1");
+    }
+}
 
 #[cfg(test)]
 mod redirect_set_tests {
