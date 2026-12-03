@@ -317,13 +317,17 @@ impl HeaderMap {
 
     /// Returns whether the Transfer-Encoding header includes "chunked".
     ///
+    /// 协议审查 H5：TE 可能拆成多个头字段（`Transfer-Encoding: gzip` +
+    /// `Transfer-Encoding: chunked`），`get` 只取第一个会漏判 chunked，
+    /// keep-alive 下帧边界失步。必须检查所有 TE 头的所有令牌。
+    ///
     /// # Returns
     ///
     /// `true` if chunked encoding is specified.
     pub fn is_chunked(&self) -> bool {
-        self.get(headers::TRANSFER_ENCODING)
-            .map(|v| v.split(',').any(|s| s.trim().eq_ignore_ascii_case("chunked")))
-            .unwrap_or(false)
+        self.get_all(headers::TRANSFER_ENCODING)
+            .iter()
+            .any(|v| v.split(',').any(|s| s.trim().eq_ignore_ascii_case("chunked")))
     }
 
     /// Returns whether the Content-Encoding header includes "gzip".
@@ -571,6 +575,20 @@ pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
         }
     }
 
+    // 协议审查 H5：RFC 9112 §6.3 要求多个 Content-Length 字段值完全
+    // 一致，否则存在请求走私/帧错位风险。与 wget 一致仍取首个值解析，
+    // 但值冲突时必须告警——静默失步是 keep-alive 复用下最危险的故障。
+    {
+        let lengths: Vec<&str> = resp.headers.get_all(headers::CONTENT_LENGTH);
+        let distinct: std::collections::HashSet<&str> = lengths.iter().map(|v| v.trim()).collect();
+        if distinct.len() > 1 {
+            log::warn!(
+                "server sent conflicting Content-Length headers ({:?}); using the first",
+                lengths
+            );
+        }
+    }
+
     Some(resp)
 }
 
@@ -688,6 +706,44 @@ mod obs_fold_tests {
         let resp = parse_response_head(raw).unwrap();
         assert!(resp.headers.get("stale").is_none());
         assert_eq!(resp.headers.get("X-A").unwrap(), "1");
+    }
+}
+
+#[cfg(test)]
+mod transfer_encoding_framing_tests {
+    use super::*;
+
+    /// 协议审查 H5：TE 拆成多个头字段时必须识别 chunked——只看第一个
+    /// TE 头会漏判，keep-alive 帧边界失步。
+    #[test]
+    fn chunked_in_second_te_header_is_detected() {
+        let raw = b"HTTP/1.1 200 OK\r\n\
+                    Transfer-Encoding: gzip\r\n\
+                    Transfer-Encoding: chunked\r\n\r\n";
+        let resp = parse_response_head(raw).unwrap();
+        assert!(resp.is_chunked());
+    }
+
+    #[test]
+    fn chunked_token_in_comma_list_is_detected() {
+        let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n";
+        let resp = parse_response_head(raw).unwrap();
+        assert!(resp.is_chunked());
+    }
+
+    #[test]
+    fn non_chunked_transfer_encoding_is_not_chunked() {
+        let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: deflate\r\n\r\n";
+        let resp = parse_response_head(raw).unwrap();
+        assert!(!resp.is_chunked());
+    }
+
+    /// 协议审查 H5：冲突的 Content-Length 仍按 wget 取首个值，但不静默。
+    #[test]
+    fn duplicate_content_length_first_value_wins() {
+        let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 999\r\n\r\nhello";
+        let resp = parse_response_head(raw).unwrap();
+        assert_eq!(resp.content_length(), Some(5));
     }
 }
 
