@@ -114,6 +114,8 @@ pub struct Retriever {
     pending_return_info: Option<ReturnInfo>,
     /// Whether the current pending response allows keep-alive connection reuse.
     pending_keep_alive: bool,
+    /// 架构 #12：当前传输的续传起点，finish 时并入 bar 计数。
+    pending_resume_for_bar: Option<u64>,
     /// IP of the server the most recent connection reached (for
     /// WARC-IP-Address, report 8.1-2). Captured in create_tcp_stream
     /// (&self method → Cell).
@@ -311,6 +313,7 @@ impl Retriever {
             pending_body_reader: None,
             pending_return_info: None,
             pending_keep_alive: false,
+            pending_resume_for_bar: None,
             pending_method: ut_core::types::HttpMethod::Get,
             basic_authed_hosts: std::collections::HashSet::new(),
             redirect_get_method_urls: std::collections::HashSet::new(),
@@ -911,7 +914,7 @@ impl Retriever {
         // 架构 #4（功能实测）：长度/保存行移到错误与重定向分流**之后**——
         // 404 等错误响应不会先打印"长度/正在保存至"再报错（输出流
         // 自相矛盾）；wget 仅在真正要保存时打印（http.c）。
-        self.log_transfer_plan(&response, output_path);
+        self.log_transfer_plan(&response, output_path, state.resume_position);
 
         // Content-Disposition 文件名、目录创建（--no/--force-directories）
         // 与 --unlink：见 resolve_output_location（架构 M3）。
@@ -1015,6 +1018,7 @@ impl Retriever {
         };
 
         self.progress.reset();
+        self.pending_resume_for_bar = Some(effective_resume_pos);
         self.progress.begin_with_output_path(&url.display(), &output_path.to_string_lossy(), total_size, Some(effective_resume_pos));
 
         // --save-headers: prepend the raw response head to the OUTPUT file
@@ -1249,8 +1253,10 @@ impl Retriever {
                 output_path.display()
             );
         }
+        // 架构 #12：finish 的 downloaded 含续传起点（wget 显示
+        // [102400/102400] 全量计数）。
         self.progress.finish(ut_progress::FinishStatus::Success {
-            downloaded: body_bytes_read,
+            downloaded: body_bytes_read + self.pending_resume_for_bar.take().unwrap_or(0),
             elapsed,
         });
 
@@ -1597,13 +1603,20 @@ impl Retriever {
     }
 
     /// 传输计划显示：Content-Length 摘要与"正在保存至"行。
-    fn log_transfer_plan(&self, response: &HttpResponse, output_path: &Path) {
+    fn log_transfer_plan(&self, response: &HttpResponse, output_path: &Path, resume_from: u64) {
         // 架构 #2：-nv（verbose==0）抑制长度/保存行。
         if !self.config.quiet && self.config.verbose > 0 {
             if let Some(len) = response.content_length() {
                 let human = ut_progress::format_size(len);
                 let ct = response.headers.content_type().unwrap_or("unknown");
-                eprintln!("长度：{} ({}) [{}]", len, human, ct);
+                // 架构 #12（功能实测）：-c 续传时显示"剩余 Y"
+                //（wget http.c: "Length: 102400 (100K), 62400 remaining"）。
+                let remaining = resume_from;
+                if remaining > 0 && len > remaining {
+                    eprintln!("长度：{} ({})，剩余 {} [{}]", len, human, len - remaining, ct);
+                } else {
+                    eprintln!("长度：{} ({}) [{}]", len, human, ct);
+                }
             }
 
             // 保存目标显示完整路径——-O /dev/null 此前显示为 "null"
