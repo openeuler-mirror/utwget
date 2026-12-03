@@ -237,13 +237,10 @@ impl App {
                 .retrieve_new_chain_with_retry(&parsed.display_with_credentials());
 
             match result {
-                Ok(RetrieveOutcome::Success(body_result)) => {
+                Ok(RetrieveOutcome::Success(_body_result)) => {
                     self.urls_downloaded += 1;
-                    if let Some(ref file) = body_result.local_file {
-                        if self.config.verbose >= 1 {
-                            eprintln!("{}", crate::i18n::translate_with_args("utwget.status_saved_to", &[("path", file.display().to_string())]));
-                        }
-                    }
+                    // 架构 #13：进度条 finish 已输出"已保存"行——这里
+                    // 的"已保存到"是重复输出，删除（wget 只打印一次）。
                 }
                 Ok(RetrieveOutcome::NotModified) => {
                     if self.config.verbose >= 1 {
