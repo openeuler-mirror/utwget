@@ -132,20 +132,32 @@ impl<'a, T: Read> ChunkedReader<'a, T> {
         Ok(())
     }
 
-    /// Reads a single line terminated by CRLF from the transport.
+    /// Reads a single line from the transport, terminated by CRLF or bare LF.
+    ///
+    /// The canonical terminator is CRLF, but — matching GNU wget's
+    /// `fd_read_line` tolerance of LF-only servers — a bare LF also ends the
+    /// line and any preceding CR is stripped. The terminator bytes themselves
+    /// are not part of the returned line.
     ///
     /// # Returns
     ///
-    /// The line content without the trailing CRLF.
+    /// The line content without the trailing CRLF (or bare LF).
     ///
     /// # Errors
     ///
     /// Returns an error if the transport ends before a complete line is found.
     fn read_line(&mut self) -> io::Result<Vec<u8>> {
         loop {
-            if let Some(pos) = self.buffer.windows(2).position(|w| w == b"\r\n") {
-                let line: Vec<u8> = self.buffer[..pos].to_vec();
-                self.buffer.drain(..pos + 2);
+            if let Some(pos) = self.buffer.iter().position(|&b| b == b'\n') {
+                // Strip the LF; also strip one immediately-preceding CR
+                // (CRLF), keeping the CR only when it is part of the data
+                // of a bare-LF framed line — wget does the same.
+                let mut end = pos;
+                if end > 0 && self.buffer[end - 1] == b'\r' {
+                    end -= 1;
+                }
+                let line: Vec<u8> = self.buffer[..end].to_vec();
+                self.buffer.drain(..pos + 1);
                 return Ok(line);
             }
 
@@ -169,6 +181,16 @@ impl<'a, T: Read> ChunkedReader<'a, T> {
             }
             self.buffer.extend_from_slice(&tmp[..n]);
         }
+    }
+
+    /// Post-delivery bookkeeping for a fully consumed data chunk: shrink the
+    /// buffer if it has grown far beyond current needs (unbounded growth
+    /// guard for varying chunk sizes) and return to the size-line state.
+    fn finish_data_chunk(&mut self) {
+        if self.buffer.capacity() > 256 * 1024 && self.buffer.len() < 64 * 1024 {
+            self.buffer.shrink_to(128 * 1024);
+        }
+        self.state = ChunkState::ReadSize;
     }
 
     /// Parses a chunk size line (hexadecimal number with optional extensions).
@@ -255,25 +277,36 @@ impl<'a, T: Read> ChunkedReader<'a, T> {
                 }
                 ChunkState::ReadData { remaining } => {
                     let remaining = *remaining;
-                    if self.buffer.len() >= remaining + 2 {
-                        // Validate trailing CRLF after chunk data
-                        if self.buffer[remaining] != b'\r' || self.buffer[remaining + 1] != b'\n' {
-                            return Err(io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                "missing CRLF after chunk data",
-                            ));
+                    if self.buffer.len() >= remaining + 1 {
+                        // Validate the terminator after chunk data. Canonical
+                        // form is CRLF; a bare LF is tolerated (the same
+                        // wget fd_read_line compatibility as the size line).
+                        if self.buffer[remaining] == b'\n' {
+                            // Bare-LF terminator: one byte to consume.
+                            let data: Vec<u8> = self.buffer[..remaining].to_vec();
+                            self.buffer.drain(..remaining + 1);
+                            self.finish_data_chunk();
+                            return Ok(Some(data));
                         }
-                        let data: Vec<u8> = self.buffer[..remaining].to_vec();
-                        self.buffer.drain(..remaining + 2);
-
-                        // Shrink buffer if it's much larger than needed to prevent
-                        // unbounded memory growth from varying chunk sizes.
-                        if self.buffer.capacity() > 256 * 1024 && self.buffer.len() < 64 * 1024 {
-                            self.buffer.shrink_to(128 * 1024);
+                        if self.buffer[remaining] == b'\r' {
+                            if self.buffer.len() < remaining + 2 {
+                                self.ensure_buffer(remaining + 2)?;
+                            }
+                            if self.buffer[remaining + 1] != b'\n' {
+                                return Err(io::Error::new(
+                                    io::ErrorKind::InvalidData,
+                                    "missing CRLF after chunk data",
+                                ));
+                            }
+                            let data: Vec<u8> = self.buffer[..remaining].to_vec();
+                            self.buffer.drain(..remaining + 2);
+                            self.finish_data_chunk();
+                            return Ok(Some(data));
                         }
-
-                        self.state = ChunkState::ReadSize;
-                        return Ok(Some(data));
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "missing CRLF after chunk data",
+                        ));
                     }
 
                     let needed = remaining + 2;
@@ -452,6 +485,28 @@ mod chunked_edge_tests {
         let mut cursor = Cursor::new(&data[..]);
         let mut reader = ChunkedReader::new(&mut cursor);
         assert!(reader.read_next_chunk().is_err());
+    }
+
+    /// 协议审查 C2：裸 LF 帧此前被拒（read_line 只认 CRLF），wget 的
+    /// fd_read_line 容忍 LF-only 服务器——罕见服务器兼容性问题。
+    #[test]
+    fn bare_lf_chunk_frames_are_tolerated() {
+        let data = b"5\nhello\n0\n\n";
+        let mut cursor = Cursor::new(&data[..]);
+        let mut reader = ChunkedReader::new(&mut cursor);
+        let mut out = Vec::new();
+        reader.read_to_end(&mut out).unwrap();
+        assert_eq!(out, b"hello");
+    }
+
+    #[test]
+    fn mixed_crlf_and_lf_frames_are_tolerated() {
+        let data = b"4\r\nWiki\n5\npedia\r\n0\r\n\r\n";
+        let mut cursor = Cursor::new(&data[..]);
+        let mut reader = ChunkedReader::new(&mut cursor);
+        let mut out = Vec::new();
+        reader.read_to_end(&mut out).unwrap();
+        assert_eq!(out, b"Wikipedia");
     }
 
     /// 协议审查 C1：RFC 只允许 1*HEXDIG——'+' 号与空白填充此前被
