@@ -269,8 +269,8 @@ impl H2Retriever {
         let connect_req = ut_net::proxy::build_connect_request(
             host,
             port,
-            config.proxy.proxy_user.as_deref().or(proxy.user.as_deref()),
-            config.proxy.proxy_password.as_deref().map(|p| p.as_str()).or(proxy.password.as_deref()),
+            config.proxy.proxy_user.as_deref().or(proxy.user.as_ref().map(|s| s.as_str())),
+            config.proxy.proxy_password.as_deref().map(|p| p.as_str()).or(proxy.password.as_ref().map(|s| s.as_str())),
         );
         debug!("CONNECT request: {}", crate::utils::redact_sensitive_headers(connect_req.trim()));
         stream.write_all(connect_req.as_bytes())

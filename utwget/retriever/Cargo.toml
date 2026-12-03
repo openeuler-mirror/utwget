@@ -24,6 +24,7 @@ ut-warc = { path = "../warc", optional = true }
 ut-metalink = { path = "../metalink", optional = true }
 base64 = "0.22"
 chrono = "0.4"
+zeroize = { workspace = true }
 bitflags = "2"
 log = "0.4"
 thiserror = "2"
