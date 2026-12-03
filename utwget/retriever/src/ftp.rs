@@ -45,7 +45,12 @@ impl Retriever {
             // 架构 F11：.listing 写原始 LIST 输出（wget ftp_get_listing
             // 写 LIST 原文）——条目名拼接丢失权限/时间戳/链接目标信息，
             // 与 wget 的存档格式不兼容。
-            fs::write(&listing_path, raw_listing).map_err(RetrieveError::Io)?;
+            // 审查安全5：.listing 经 O_NOFOLLOW 打开——预埋的
+            // `.listing -> ~/.bashrc` 符号链接直接 fail-closed，不再
+            // 跟随写穿（与 HTTP 输出路径的加固语义对齐）。
+            let mut f = crate::utils::open_output_file(&listing_path, true, false)
+                .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, &listing_path)))?;
+            std::io::Write::write_all(&mut f, raw_listing.as_bytes()).map_err(RetrieveError::Io)?;
         }
         // Mark this directory visited BEFORE descending — breaks cycles.
         self.registry().register_download(&url.display(), &listing_path);
@@ -362,7 +367,7 @@ impl Retriever {
                     .parent()
                     .map(|p| p.to_path_buf())
                     .unwrap_or_else(|| std::path::PathBuf::from("."));
-                fs::create_dir_all(&local_dir).map_err(RetrieveError::Io)?;
+                crate::utils::create_dir_all_nofollow(&local_dir).map_err(RetrieveError::Io)?;
                 self.ftp_dir_depth.set(self.ftp_dir_depth.get() + 1);
                 let result = self.download_ftp_listing(url, &entries, &raw_listing, &local_dir);
                 self.ftp_dir_depth.set(self.ftp_dir_depth.get() - 1);
@@ -388,7 +393,7 @@ impl Retriever {
                             )));
                         }
                     } else {
-                        fs::create_dir_all(parent).map_err(RetrieveError::Io)?;
+                        crate::utils::create_dir_all_nofollow(parent).map_err(RetrieveError::Io)?;
                     }
                 }
             }
@@ -516,7 +521,7 @@ impl Retriever {
                 .parent()
                 .map(|p| p.to_path_buf())
                 .unwrap_or_else(|| std::path::PathBuf::from("."));
-            fs::create_dir_all(&local_dir).map_err(RetrieveError::Io)?;
+            crate::utils::create_dir_all_nofollow(&local_dir).map_err(RetrieveError::Io)?;
             self.ftp_dir_depth.set(self.ftp_dir_depth.get() + 1);
             let result = self.download_ftp_listing(url, &entries, &raw_listing, &local_dir);
             self.ftp_dir_depth.set(self.ftp_dir_depth.get() - 1);
@@ -542,7 +547,7 @@ impl Retriever {
                         )));
                     }
                 } else {
-                    fs::create_dir_all(parent).map_err(RetrieveError::Io)?;
+                    crate::utils::create_dir_all_nofollow(parent).map_err(RetrieveError::Io)?;
                 }
             }
         }
