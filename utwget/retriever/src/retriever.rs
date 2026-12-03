@@ -1876,8 +1876,19 @@ impl Retriever {
                 redirect_url.display_with_credentials(),
             ));
         }
-        // 3xx 但无 Location：按非重定向继续处理（原控制流落在主流程）。
-        Ok(RetrieveOutcome::Redirected(url.display()))
+        // 协议审查 R2：3xx 但无 Location——此前返回 Redirected(原
+        // URL)，一旦未来调用点漏掉 location().is_some() 前置检查就会
+        // 同 URL 循环重取直至 max-redirect（潜在死循环）。wget 的行为
+        // 是报 "ERROR: Redirection (%d) without location." 并按
+        // WRONGCODE 终态处理（http.c:4502-4505，exit 8）。对齐：
+        // 返回带状态码的 Http 错误，不再构造自引用重定向。
+        Err(RetrieveError::Response(WgetError::Http {
+            status: response.status_code,
+            message: format!(
+                "redirection ({}) without location",
+                response.status_code
+            ),
+        }))
     }
 
 
