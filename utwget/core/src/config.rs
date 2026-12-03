@@ -25,6 +25,12 @@ use std::time::Duration;
 /// let config = Config::default();
 /// assert_eq!(config.tries, 20);
 /// ```
+/// Default `User-Agent` value (GNU wget identity). Single source of truth:
+/// the config default and every `.unwrap_or(...)` fallback derive from this
+/// const so the version string cannot drift between call sites
+/// （审查架构5：此前 4 处硬编码 + config 默认值各写一份）。
+pub const DEFAULT_USER_AGENT: &str = "Wget/1.21.4";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
