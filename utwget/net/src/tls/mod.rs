@@ -121,8 +121,9 @@ pub struct TlsConfig {
 
     /// Public key hash(es) to pin (--pinnedpubkey).
     ///
-    /// Currently not implemented (fail-closed in App::new). Reserved for
-    /// future implementation.
+    /// `sha256//<base64>` pins and/or PEM/DER public key (or certificate)
+    /// file paths (see `policies::parse_pinnedpubkey`). Fail-closed on
+    /// unparseable input (arch SS-8).
     pub pinned_pubkey: Option<String>,
 
     pub cert_type: ut_core::types::KeyFileType,

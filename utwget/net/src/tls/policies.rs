@@ -94,16 +94,23 @@ impl ServerCertVerifier for PinnedPubKeyVerifier {
 
 /// Parse a --pinnedpubkey string into a list of SHA-256 hash digests.
 ///
-/// Format: `sha256//<base64>` (matching curl/wget). Multiple pins
-/// separated by `;`.
+/// Supported forms (curl/wget semantics), multiple entries separated by `;`:
+///
+/// - `sha256//<base64>` — literal SPKI SHA-256 pin
+/// - `file://<path>` or a bare path — PEM/DER file containing a public key
+///   (SPKI) or a certificate (the SPKI is extracted and hashed)
 ///
 /// 架构 SS-8：用户显式提供了 pinnedpubkey 却解析出 0 个有效 pin 时
 /// 返回 `Err`——静默回退普通 CA 校验会让用户误以为 pin 生效
 /// （如 `sha256://` 的拼写错误此前只 warn 后跳过）。
+/// 文件形式（审查功能完整性7）：此前仅支持 sha256// 字面形式。
 pub(super) fn parse_pinnedpubkey(s: &str) -> Result<Vec<Vec<u8>>, String> {
     let mut pins = Vec::new();
     for entry in s.split(';') {
         let entry = entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
         if let Some(rest) = entry.strip_prefix("sha256//") {
             // base64 standard (with padding) or URL-safe
             let hash = base64_decode(rest);
@@ -116,13 +123,88 @@ pub(super) fn parse_pinnedpubkey(s: &str) -> Result<Vec<Vec<u8>>, String> {
                 ));
             }
         } else {
-            return Err(format!(
-                "--pinnedpubkey: unsupported format '{}' (only sha256// is supported)",
-                entry
-            ));
+            // wget/curl: PEM/DER public key or certificate file
+            let path = entry.strip_prefix("file://").unwrap_or(entry);
+            pins.push(spki_hash_from_file(path)?);
         }
     }
+    if pins.is_empty() {
+        return Err("--pinnedpubkey: no pins provided".to_string());
+    }
     Ok(pins)
+}
+
+/// Load a PEM/DER file and return the SHA-256 digest of its SubjectPublicKeyInfo.
+///
+/// - PEM `PUBLIC KEY` block: the body IS the SPKI DER.
+/// - PEM `CERTIFICATE` block: the SPKI is extracted from the certificate.
+/// - DER file: tried as a certificate first, else hashed as a raw SPKI.
+fn spki_hash_from_file(path: &str) -> Result<Vec<u8>, String> {
+    use sha2::{Digest, Sha256};
+
+    let data = std::fs::read(path)
+        .map_err(|e| format!("--pinnedpubkey: cannot read '{}': {}", path, e))?;
+
+    let spki: Option<Vec<u8>> = if data.starts_with(b"-----BEGIN") {
+        let text = String::from_utf8_lossy(&data);
+        let mut result = None;
+        for (label, der) in pem_blocks(&text) {
+            match label.as_str() {
+                "PUBLIC KEY" => {
+                    result = Some(der);
+                    break;
+                }
+                "CERTIFICATE" => {
+                    result = extract_spki(&der).map(|s| s.to_vec());
+                    break;
+                }
+                _ => continue,
+            }
+        }
+        result
+    } else {
+        // DER: tried as a certificate first, else accepted as a raw SPKI
+        // (must at least be a well-formed DER SEQUENCE — garbage fails
+        // closed).
+        extract_spki(&data)
+            .map(|s| s.to_vec())
+            .or_else(|| {
+                if data.first() == Some(&0x30) && data.len() > 2 {
+                    Some(data.clone())
+                } else {
+                    None
+                }
+            })
+    };
+
+    let spki = spki
+        .ok_or_else(|| format!("--pinnedpubkey: no public key found in '{}'", path))?;
+    let mut hasher = Sha256::new();
+    hasher.update(&spki);
+    Ok(hasher.finalize().to_vec())
+}
+
+/// Split a PEM document into (label, der) blocks.
+fn pem_blocks(text: &str) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        let line = line.trim();
+        if let Some(label) = line
+            .strip_prefix("-----BEGIN ")
+            .and_then(|l| l.strip_suffix("-----"))
+        {
+            let mut body = String::new();
+            for l in lines.by_ref() {
+                if l.trim().starts_with("-----END") {
+                    break;
+                }
+                body.push_str(l.trim());
+            }
+            out.push((label.trim().to_string(), base64_decode(&body)));
+        }
+    }
+    out
 }
 
 /// Base64 decoder supporting both standard and URL-safe alphabets.
