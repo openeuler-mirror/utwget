@@ -6,6 +6,7 @@
 //! request 与 response 记录，且 request 载荷为 HTTP/1.1 请求行。
 
 use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -84,6 +85,45 @@ fn warc_contains_request_record() {
     assert!(
         warc_text.contains(&format!("GET http://127.0.0.1:{port}/req HTTP/1.1")),
         "request payload must carry the HTTP/1.1 request line"
+    );
+
+    let _ = std::fs::remove_dir_all(&out_dir);
+}
+
+// ============================================================================
+// --warc-keep-log 必须归档实际日志（审查功能6）
+// ============================================================================
+
+#[test]
+fn warc_keep_log_archives_actual_log() {
+    use std::process::Command;
+    let out_dir = std::env::temp_dir()
+        .join(format!("utwget-warc-keeplog-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out_dir);
+    std::fs::create_dir_all(&out_dir).unwrap();
+    let warc_path = out_dir.join("keep.warc");
+
+    let out = Command::new(PathBuf::from(env!("CARGO_BIN_EXE_utwget")))
+        .args([
+            "--tries=1",
+            "--timeout=2",
+            &format!("--warc-file={}", warc_path.display()),
+            "--warc-keep-log",
+            "http://127.0.0.1:1/keeplog",
+        ])
+        .output()
+        .expect("failed to run utwget");
+    let _ = out;
+
+    let warc_bytes = std::fs::read(&warc_path).expect("WARC file must exist");
+    let warc_text = String::from_utf8_lossy(&warc_bytes);
+    assert!(
+        warc_text.contains("metadata://gnu.org/software/wget/warc/wget.log"),
+        "actual log record (wget.log) missing from WARC"
+    );
+    assert!(
+        warc_text.contains("INFO"),
+        "captured log must contain INFO-level diagnostics"
     );
 
     let _ = std::fs::remove_dir_all(&out_dir);
