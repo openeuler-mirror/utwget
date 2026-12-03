@@ -473,9 +473,12 @@ impl ProgressDisplay for BarProgress {
                 eprintln!();
                 eprintln!("{}", crate::status::already_exists_line());
             }
-            FinishStatus::NotModified => {
+            FinishStatus::NotModified(custom) => {
                 eprintln!();
-                eprintln!("{}", crate::status::not_modified_line());
+                match custom {
+                    Some(text) => eprintln!("{}", text),
+                    None => eprintln!("{}", crate::status::not_modified_line()),
+                }
             }
             FinishStatus::Redirected(ref new_url) => {
                 eprintln!();

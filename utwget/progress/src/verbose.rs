@@ -255,7 +255,7 @@ impl ProgressDisplay for VerboseProgress {
             FinishStatus::AlreadyExists => {
                 let _ = stderr.write_all(b"Server file no newer than local file -- not retrieving.\n");
             }
-            FinishStatus::NotModified => {
+            FinishStatus::NotModified(_) => {
                 let _ = stderr.write_all(b"The file is already fully retrieved; nothing to do.\n");
             }
             FinishStatus::Redirected(ref new_url) => {

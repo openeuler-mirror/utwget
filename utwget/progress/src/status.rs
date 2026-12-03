@@ -58,9 +58,27 @@ pub fn already_exists_line() -> String {
     ut_core::i18n::translate("utwget.status_already_exists")
 }
 
-/// The "already fully retrieved" note (-N timestamping skip).
+/// The "already fully retrieved" note (304 Not Modified path).
 pub fn not_modified_line() -> String {
     ut_core::i18n::translate("utwget.status_fully_retrieved")
+}
+
+/// 架构 #11（功能实测）：-N 时间戳跳过文案——wget
+/// "Server file no newer than local file %s -- not retrieving."
+///（zh_CN.po: 远程文件比本地文件 %s 更老 -- 不获取。）。
+pub fn timestamp_skip_line(local_path: &std::path::Path) -> String {
+    let zh = std::env::var("LANG")
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .starts_with("zh");
+    if zh {
+        format!("远程文件比本地文件 {} 更老 -- 不获取。", local_path.display())
+    } else {
+        format!(
+            "Server file no newer than local file {} -- not retrieving.",
+            local_path.display()
+        )
+    }
 }
 
 /// The "redirected to" note printed when a download follows a redirect.

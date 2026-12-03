@@ -808,7 +808,7 @@ impl Retriever {
         // keep-alive 纪律小 body 排空后连接可复用。
         if response.not_modified() {
             self.discard_pending_body(&response, 64 * 1024);
-            self.progress.finish(ut_progress::FinishStatus::NotModified);
+            self.progress.finish(ut_progress::FinishStatus::NotModified(None));
             return Ok(RetrieveOutcome::NotModified);
         }
 
@@ -873,7 +873,10 @@ impl Retriever {
                             output_path.display()
                         );
                         self.discard_pending_body(&response, 64 * 1024);
-                        self.progress.finish(ut_progress::FinishStatus::NotModified);
+                        // 架构 #11：-N 跳过用 wget 专属文案（含本地路径）
+                        self.progress.finish(ut_progress::FinishStatus::NotModified(
+                            Some(ut_progress::status::timestamp_skip_line(output_path)),
+                        ));
                         return Ok(RetrieveOutcome::NotModified);
                     }
                 }
@@ -928,7 +931,7 @@ impl Retriever {
             // 416: the local file already covers the requested range —
             // drain the (small) body and keep the connection alive.
             self.discard_pending_body(&response, 64 * 1024);
-            self.progress.finish(ut_progress::FinishStatus::NotModified);
+            self.progress.finish(ut_progress::FinishStatus::NotModified(None));
             let result = BodyResult {
                 bytes_read: 0,
                 elapsed: start.elapsed(),
