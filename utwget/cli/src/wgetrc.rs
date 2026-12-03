@@ -307,6 +307,16 @@ impl WgetrcParser {
                     reason: "invalid path".to_string(),
                 })?);
             }
+            "preferred_location" | "preferred-location" => {
+                config.metalink.preferred_location = Some(value.to_string());
+            }
+            "preferred_protocols" | "preferred-protocols" => {
+                config.metalink.preferred_protocols = value
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+            }
             "output_file" | "output-file" => {
                 config.output_file = Some(value.parse::<std::path::PathBuf>().map_err(|_| ConfigError::InvalidValue {
                     option: key.to_string(),
@@ -654,6 +664,7 @@ impl WgetrcParser {
     /// - And many more...
     pub fn apply_onoff(key: &str, flag: bool, config: &mut ut_core::Config) -> Result<(), ConfigError> {
         let key = key.to_ascii_lowercase();
+        let key = normalize_wgetrc_key(&key);
 
         match Self::apply_onoff_key(&key, flag, config) {
             // 架构 #5：同 apply_set——连字符/下划线等价。
@@ -1096,6 +1107,7 @@ fn normalize_wgetrc_key(key: &str) -> String {
         "defaultpage" => "default-page".to_string(),
         "deleteafter" => "delete-after".to_string(),
         "dirprefix" | "dir_prefix" => "directory_prefix".to_string(),
+        "dnscache" => "dns_cache".to_string(),
         "dnstimeout" => "dns-timeout".to_string(),
         "excludedirectories" => "exclude-directories".to_string(),
         "excludedomains" => "exclude-domains".to_string(),
@@ -1122,10 +1134,14 @@ fn normalize_wgetrc_key(key: &str) -> String {
         "ignorelength" => "ignore-length".to_string(),
         "ignoretags" => "ignore-tags".to_string(),
         "includedirectories" => "include-directories".to_string(),
+        "httpkeepalive" => "http_keep_alive".to_string(),
         "input" => "input-file".to_string(),
         "inputmetalink" => "input-metalink".to_string(),
         "appendoutput" => "append-output".to_string(),
         "outputfile" => "output-file".to_string(),
+        // wget 弃用别名（init.c: `login`/`passwd` 是 ftp-user/-password 的旧名）
+        "login" => "ftp-user".to_string(),
+        "logfile" => "output-file".to_string(),
         "keepsessioncookies" => "keep-session-cookies".to_string(),
         "limitrate" => "limit-rate".to_string(),
         "loadcookies" => "load-cookies".to_string(),
@@ -1138,15 +1154,20 @@ fn normalize_wgetrc_key(key: &str) -> String {
         "noproxy" => "no-proxy".to_string(),
         "numtries" => "tries".to_string(),
         "outputdocument" => "output-document".to_string(),
+        "passiveftp" => "passive_ftp".to_string(),
         "pagerequisites" => "page-requisites".to_string(),
         "postdata" => "post-data".to_string(),
         "postfile" => "post-file".to_string(),
         "preferfamily" => "prefer-family".to_string(),
+        "preferredlocation" => "preferred-location".to_string(),
+        "preferredprotocols" => "preferred-protocols".to_string(),
         "preservepermissions" => "preserve-permissions".to_string(),
         "privatekey" => "private-key".to_string(),
         "privatekeytype" => "private-key-type".to_string(),
         "protocoldirectories" => "protocol-directories".to_string(),
         "proxypasswd" => "proxy-password".to_string(),
+        // wget 弃用别名
+        "passwd" => "ftp-password".to_string(),
         "proxypassword" => "proxy-password".to_string(),
         "proxyuser" => "proxy-user".to_string(),
         "randomwait" => "random-wait".to_string(),

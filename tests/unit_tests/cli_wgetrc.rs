@@ -867,3 +867,72 @@ fn test_wgetrc_command_debug() {
     assert!(debug_str.contains("quiet"));
     assert!(debug_str.contains("true"));
 }
+
+// ============================================================================
+// wgetrc 短名/弃用别名（审查功能完整性：dnscache/passiveftp/
+// httpkeepalive/logfile 等此前被拒收，根因是 normalize_wgetrc_key
+// 不认连字符短名）
+// ============================================================================
+
+#[test]
+fn wgetrc_dnscache_short_name_is_accepted() {
+    let commands = vec![WgetrcCommand::OnOff("dnscache".to_string(), false)];
+    let mut config = Config::default();
+    WgetrcParser::apply(&commands, &mut config).unwrap();
+    assert!(config.no_dns_cache, "dnscache = off must disable the DNS cache");
+}
+
+#[test]
+fn wgetrc_passiveftp_short_name_is_accepted() {
+    let commands = vec![WgetrcCommand::OnOff("passiveftp".to_string(), false)];
+    let mut config = Config::default();
+    WgetrcParser::apply(&commands, &mut config).unwrap();
+    assert!(!config.ftp.passive, "passiveftp = off must switch to active mode");
+}
+
+#[test]
+fn wgetrc_httpkeepalive_short_name_is_accepted() {
+    let commands = vec![WgetrcCommand::OnOff("httpkeepalive".to_string(), false)];
+    let mut config = Config::default();
+    WgetrcParser::apply(&commands, &mut config).unwrap();
+    assert!(!config.http.keep_alive, "httpkeepalive = off must disable keep-alive");
+}
+
+#[test]
+fn wgetrc_logfile_maps_to_output_file() {
+    let commands = vec![WgetrcCommand::Set(
+        "logfile".to_string(),
+        "/tmp/utwget-test.log".to_string(),
+    )];
+    let mut config = Config::default();
+    WgetrcParser::apply(&commands, &mut config).unwrap();
+    assert_eq!(
+        config.output_file.as_deref(),
+        Some(std::path::Path::new("/tmp/utwget-test.log")),
+        "logfile must map to -o (output_file)"
+    );
+}
+
+#[test]
+fn wgetrc_login_passwd_deprecated_ftp_aliases() {
+    let commands = vec![
+        WgetrcCommand::Set("login".to_string(), "ftpuser".to_string()),
+        WgetrcCommand::Set("passwd".to_string(), "ftppass".to_string()),
+    ];
+    let mut config = Config::default();
+    WgetrcParser::apply(&commands, &mut config).unwrap();
+    assert_eq!(config.ftp.user.as_deref(), Some("ftpuser"));
+    assert_eq!(config.ftp.password.as_ref().map(|p| p.as_str()), Some("ftppass"));
+}
+
+#[test]
+fn wgetrc_preferredlocation_and_protocols() {
+    let commands = vec![
+        WgetrcCommand::Set("preferredlocation".to_string(), "EU".to_string()),
+        WgetrcCommand::Set("preferredprotocols".to_string(), "https, ftp".to_string()),
+    ];
+    let mut config = Config::default();
+    WgetrcParser::apply(&commands, &mut config).unwrap();
+    assert_eq!(config.metalink.preferred_location.as_deref(), Some("EU"));
+    assert_eq!(config.metalink.preferred_protocols, vec!["https", "ftp"]);
+}
