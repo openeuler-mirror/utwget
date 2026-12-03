@@ -486,6 +486,41 @@ fn bind_for_control(
 ///
 /// The response format is: `227 Entering Passive Mode (h1,h2,h3,h4,p1,p2)`
 /// where the IP is h1.h2.h3.h4 and the port is p1*256 + p2.
+/// Parse the data port from an EPSV response body (RFC 2428 §3):
+/// the parenthesized field is `proto|sport|addr|port` — for the common
+/// `|||port|` form the first two fields are empty. The port is always the
+/// fourth delimitation field.
+///
+/// Moved here from ftps.rs (审查架构1：PASV/EPSV 解析此前存在
+/// ftps.rs / data_conn.rs 双实现)。
+pub fn parse_epsv_port(text: &str) -> Result<u16, FtpCommandError> {
+    let start = text
+        .find('(')
+        .ok_or_else(|| FtpCommandError::MalformedResponse(format!("invalid EPSV: {}", text)))?;
+    let end = text
+        .find(')')
+        .ok_or_else(|| FtpCommandError::MalformedResponse(format!("invalid EPSV: {}", text)))?;
+    if start + 1 >= end {
+        return Err(FtpCommandError::MalformedResponse(format!(
+            "invalid EPSV: {}",
+            text
+        )));
+    }
+    let inner = &text[start + 1..end];
+    let parts: Vec<&str> = inner.split('|').collect();
+    if parts.len() >= 4 {
+        if let Ok(port) = parts[3].trim().parse::<u16>() {
+            if port != 0 {
+                return Ok(port);
+            }
+        }
+    }
+    Err(FtpCommandError::MalformedResponse(format!(
+        "invalid EPSV: {}",
+        text
+    )))
+}
+
 pub fn parse_pasv_response(text: &str) -> Result<SocketAddr, FtpCommandError> {
     let text = text.trim();
     // RFC 959 recommends the (h1,h2,h3,h4,p1,p2) form in parentheses, but

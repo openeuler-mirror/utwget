@@ -209,31 +209,9 @@ pub fn validate_pasv_ip(
     }
 }
 
-/// Parse the data port from an EPSV response body (RFC 2428 §3):
-/// the parenthesized field is `proto|sport|addr|port` — for the common
-/// `|||port|` form the first two fields are empty. The port is always the
-/// fourth delimitation field.
-pub fn parse_epsv_port(text: &str) -> Result<u16, FtpError> {
-    let start = text
-        .find('(')
-        .ok_or_else(|| FtpError::ParseError(format!("invalid EPSV: {}", text)))?;
-    let end = text
-        .find(')')
-        .ok_or_else(|| FtpError::ParseError(format!("invalid EPSV: {}", text)))?;
-    if start + 1 >= end {
-        return Err(FtpError::ParseError(format!("invalid EPSV: {}", text)));
-    }
-    let inner = &text[start + 1..end];
-    let parts: Vec<&str> = inner.split('|').collect();
-    if parts.len() >= 4 {
-        if let Ok(port) = parts[3].trim().parse::<u16>() {
-            if port != 0 {
-                return Ok(port);
-            }
-        }
-    }
-    Err(FtpError::ParseError(format!("invalid EPSV: {}", text)))
-}
+/// Injected TCP connector for direct connections: shared DNS-cache /
+/// family-filter / SSRF pipeline provided by the retriever.
+pub type TcpConnector = std::sync::Arc<dyn Fn(&str, u16) -> std::io::Result<TcpStream> + Send + Sync>;
 
 /// FTPS client supporting FTP over TLS/SSL
 pub struct FtpsClient {
@@ -260,6 +238,11 @@ pub struct FtpsClient {
     /// requires the SAME ClientConfig Arc so its session cache remembers
     /// the server's tickets from the control handshake.
     tls_config_cache: Option<Arc<ClientConfig>>,
+    /// Optional injected TCP connector for DIRECT connections. When set
+    /// (retriever passes its shared DNS-cache/family-filter/SSRF/connect-
+    /// timeout pipeline), `open_tcp` routes direct connections through it
+    /// instead of a bare `TcpStream::connect`.
+    tcp_connector: Option<TcpConnector>,
     /// Data-connection timeout. Defaults to 60s; overridden via
     /// `with_timeout` from --timeout/--read-timeout (M14: was hardcoded
     /// 60s regardless of configuration).
@@ -358,6 +341,7 @@ impl FtpsClient {
             http_proxy: None,
             pending_response_bytes: Vec::new(),
             tls_config_cache: None,
+            tcp_connector: None,
             data_timeout: Duration::from_secs(60),
         }
     }
@@ -377,6 +361,7 @@ impl FtpsClient {
             http_proxy: None,
             pending_response_bytes: Vec::new(),
             tls_config_cache: None,
+            tcp_connector: None,
             data_timeout: Duration::from_secs(60),
         }
     }
@@ -397,6 +382,19 @@ impl FtpsClient {
             user,
             password,
         });
+        self
+    }
+
+    /// Inject a TCP connector for DIRECT (non-proxy) connections.
+    ///
+    /// 审查（架构详评 1）：FTPS 直连此前走裸 `TcpStream::connect`，
+    /// 绕过 retriever 的 DNS 缓存 / --force-ipv4v6 / 连接期 SSRF 检查。
+    /// retriever 注入其共享连接管线后，FTPS 与 HTTP/plain-FTP 同源。
+    pub fn with_tcp_connector(
+        mut self,
+        connector: TcpConnector,
+    ) -> Self {
+        self.tcp_connector = Some(connector);
         self
     }
 
@@ -424,9 +422,29 @@ impl FtpsClient {
                 p.password.as_deref(),
             )
             .map_err(|e| FtpError::Connect(e.to_string()))
+        } else if let Some(connector) = &self.tcp_connector {
+            // Injected connector: shared DNS cache, address-family filter,
+            // connect-time SSRF and timeouts (mirror the plain-FTP path).
+            connector(host, port).map_err(|e| FtpError::Connect(e.to_string()))
         } else {
-            TcpStream::connect(format!("{}:{}", host, port))
-                .map_err(|e| FtpError::Connect(e.to_string()))
+            // Fallback: honor `timeout` — the previous code ignored the
+            // parameter entirely here (审查架构1：直连分支 timeout 失效).
+            use std::net::ToSocketAddrs;
+            let addrs: Vec<std::net::SocketAddr> = (host, port)
+                .to_socket_addrs()
+                .map_err(|e| FtpError::Connect(e.to_string()))?
+                .collect();
+            let mut last: Option<std::io::Error> = None;
+            for addr in addrs {
+                match TcpStream::connect_timeout(&addr, timeout) {
+                    Ok(s) => return Ok(s),
+                    Err(e) => last = Some(e),
+                }
+            }
+            Err(FtpError::Connect(
+                last.map(|e| e.to_string())
+                    .unwrap_or_else(|| "connection failed".to_string()),
+            ))
         }
     }
 
@@ -1028,7 +1046,8 @@ impl FtpsClient {
         if self.send_cmd("EPSV").is_ok() {
             let resp = self.read_response()?;
             if resp.is_positive_completion {
-                let port = parse_epsv_port(resp.text.trim())?;
+                let port = crate::data_conn::parse_epsv_port(resp.text.trim())
+                    .map_err(|e| FtpError::ParseError(e.to_string()))?;
                 // EPSV returns only a port; the data server is the control
                 // connection's peer (RFC 2428 §3).
                 let host = self
@@ -1060,26 +1079,14 @@ impl FtpsClient {
             )));
         }
 
-        // Parse PASV response: (h1,h2,h3,h4,p1,p2)
+        // Parse PASV response via the SHARED parser (data_conn.rs): paren +
+        // parenless forms, strict 6-number check — previously FTPS kept a
+        // second, paren-only copy (审查架构1：PASV/EPSV 双实现).
         let text = resp.text.trim();
-        let start = text.find('(').ok_or_else(|| FtpError::ParseError(format!("invalid PASV: {}", text)))?;
-        let end = text.find(')').ok_or_else(|| FtpError::ParseError(format!("invalid PASV: {}", text)))?;
-        if start + 1 >= end {
-            return Err(FtpError::ParseError(format!("invalid PASV: {}", text)));
-        }
-        let nums: Vec<u8> = text[start + 1..end]
-            .split(',')
-            .map(|s| s.trim().parse::<u8>().map_err(|_| {
-                FtpError::ParseError(format!("invalid PASV number: {}", s.trim()))
-            }))
-            .collect::<Result<_, _>>()?;
-
-        if nums.len() != 6 {
-            return Err(FtpError::ParseError(format!("invalid PASV: {}", text)));
-        }
-
-        let host = format!("{}.{}.{}.{}", nums[0], nums[1], nums[2], nums[3]);
-        let port = ((nums[4] as u16) << 8) | (nums[5] as u16);
+        let addr = crate::data_conn::parse_pasv_response(text)
+            .map_err(|e| FtpError::ParseError(e.to_string()))?;
+        let host = addr.ip().to_string();
+        let port = addr.port();
 
         // FTP bounce attack protection: validate that the PASV-returned IP
         // matches the control connection's peer IP. A malicious server could
@@ -1455,25 +1462,4 @@ impl Drop for FtpsClient {
 }
 
 
-#[cfg(test)]
-mod epsv_tests {
-    use super::*;
 
-    #[test]
-    fn parse_epsv_port_standard_form() {
-        assert_eq!(parse_epsv_port("Entering Extended Passive Mode (|||6446|)").unwrap(), 6446);
-    }
-
-    #[test]
-    fn parse_epsv_port_extended_form() {
-        // RFC 2428 alternate form with address fields.
-        assert_eq!(parse_epsv_port("(2|1|132.235.1.2|6446|)").unwrap(), 6446);
-    }
-
-    #[test]
-    fn parse_epsv_port_rejects_garbage() {
-        assert!(parse_epsv_port("no parens").is_err());
-        assert!(parse_epsv_port("(|||abc|)").is_err());
-        assert!(parse_epsv_port("(|||0|)").is_err());
-    }
-}
