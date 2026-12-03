@@ -72,13 +72,23 @@ pub(crate) fn stream_response_body<R: Read, W: Write>(
 ) -> Result<BodyReadResult, RetrieveError> {
     let start = std::time::Instant::now();
 
-    // 204 No Content and 205 Reset Content have no body by definition
-    // (RFC 7230 §3.3.3 / RFC 2616 §4.3; wget skips the body for 204 at
-    // http.c:3831-3835). Without this special case the code below falls
-    // through to read_until_eof on a keep-alive connection — the server
-    // sends nothing, so the download stalls until --read-timeout
-    // (default 900s) fires (P0-4).
-    if response.status_code == 204 || response.status_code == 205 {
+    // 204 No Content, 205 Reset Content and 304 Not Modified have no body
+    // by definition (RFC 9110 §9.3.3/§15.4: "A 304 response cannot contain
+    // content"; RFC 7230 §3.3.3 / RFC 2616 §4.3; wget skips the body for
+    // 204 at http.c:3831-3835 and treats 304 as header-only). Without this
+    // special case the code below falls through to read_until_eof on a
+    // keep-alive connection — the server sends nothing, so the download
+    // stalls until --read-timeout (default 900s) fires (P0-4).
+    //
+    // 协议审查 H2：304 对此尤其致命——CDN 惯于在 304 中回显原资源的
+    // Content-Length（RFC 允许 304 携带 CL 表示缓存实体尺寸，但 body
+    // 仍然为空）。此前 CL≤64KB 时 discard_pending_body 会按 CL 尝试
+    // 排空不存在的 body，每个条件请求（-N/--mirror）都阻塞至
+    // --read-timeout 后断连。304 与 204/205 一样按纯头处理。
+    if response.status_code == 204
+        || response.status_code == 205
+        || response.status_code == 304
+    {
         return Ok(BodyReadResult {
             bytes: 0,
             connection_reusable: true,
@@ -266,4 +276,63 @@ fn read_one_response_head<R: Read>(
     // (arch 3.3.4: the two were near-identical copies).
     let mut buf = Vec::new();
     read_one_response_head_with_prefix(reader, &mut buf)
+}
+
+#[cfg(test)]
+mod header_only_status_tests {
+    use super::*;
+    use std::io::Cursor;
+    use ut_http::response::parse_response_head;
+    use ut_progress::SilentProgress;
+
+    fn head(status: u16, extra: &str) -> ut_http::response::HttpResponse {
+        let raw = format!("HTTP/1.1 {}\r\n{}\r\n", status, extra);
+        parse_response_head(raw.as_bytes()).unwrap()
+    }
+
+    /// 协议审查 H2：304 即便回显 Content-Length 也必须按纯头处理——
+    /// RFC 9110 规定 304 无 body；不特判时 keep-alive 下每个条件
+    /// 请求（-N/--mirror）阻塞至 --read-timeout（默认 900s）。
+    #[test]
+    fn not_modified_with_content_length_is_header_only() {
+        let resp = head(304, "Content-Length: 100\r\nETag: \"abc\"\r\n");
+        // body 端无任何字节：若未特判，CL 分支会一直读到 read-timeout。
+        let mut src = Cursor::new(Vec::<u8>::new());
+        let mut sink = Vec::new();
+        let result = stream_response_body(
+            &mut src, &mut sink, &resp, &mut SilentProgress, 0, false,
+        )
+        .unwrap();
+        assert_eq!(result.bytes, 0);
+        assert!(result.connection_reusable);
+        assert!(sink.is_empty());
+    }
+
+    #[test]
+    fn no_content_with_content_length_is_header_only() {
+        let resp = head(204, "Content-Length: 42\r\n");
+        let mut src = Cursor::new(Vec::<u8>::new());
+        let mut sink = Vec::new();
+        let result = stream_response_body(
+            &mut src, &mut sink, &resp, &mut SilentProgress, 0, false,
+        )
+        .unwrap();
+        assert_eq!(result.bytes, 0);
+        assert!(result.connection_reusable);
+    }
+
+    #[test]
+    fn chunked_304_is_header_only() {
+        // 服务器异常地在 304 上带 Transfer-Encoding: chunked：同样不
+        // 进入 chunked 读取，连接按"头后即边界"复用。
+        let resp = head(304, "Transfer-Encoding: chunked\r\n");
+        let mut src = Cursor::new(b"0\r\n\r\n".to_vec());
+        let mut sink = Vec::new();
+        let result = stream_response_body(
+            &mut src, &mut sink, &resp, &mut SilentProgress, 0, false,
+        )
+        .unwrap();
+        assert_eq!(result.bytes, 0);
+        assert!(result.connection_reusable);
+    }
 }
