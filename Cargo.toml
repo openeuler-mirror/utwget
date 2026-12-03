@@ -48,7 +48,9 @@ license.workspace = true
 publish = false
 
 [features]
-default = ["metalink", "hsts", "compression", "http2", "auth-ntlm"]
+# http2 不在 default：无 ALPN 协商前 force-flag-only 的 H2 不应默认
+# 编译（审查架构6）。启用：--features http2（配合 --http2 使用）。
+default = ["metalink", "hsts", "compression", "auth-ntlm"]
 metalink = ["utwget-cli/metalink"]
 hsts = ["utwget-cli/hsts"]
 compression = ["utwget-cli/compression"]
