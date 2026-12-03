@@ -61,6 +61,36 @@ pub(crate) fn redact_sensitive_headers(text: &str) -> String {
     out
 }
 
+/// Redact the secret value of a `Set-Cookie` header for response-side
+/// logging (`-S` / `--debug`): keep the cookie NAME and its attributes
+/// (Path/Expires/Secure — useful for debugging), redact only the value:
+///
+/// `SID=abc123; Path=/; Secure` → `SID=<redacted>; Path=/; Secure`
+///
+/// A valueless cookie (deletion form `SID=`) carries no secret and is kept
+/// as-is. A valueless header without `=` is redacted entirely.
+///
+/// 审查（安全详评）：此前 `-S`/`--debug` 原文打印响应头，会话令牌随
+/// `Set-Cookie` 泄漏到终端/粘贴日志；请求侧早已掩码，响应侧对齐。
+pub fn redact_set_cookie_value(value: &str) -> String {
+    match value.split_once('=') {
+        Some((name, rest)) => {
+            let (val, attrs) = match rest.find(';') {
+                Some(i) => (&rest[..i], &rest[i..]),
+                None => (rest, ""),
+            };
+            if val.is_empty() {
+                // 删除型 cookie：SID=; Expires=... — 空值无秘密可言，
+                // 原样保留（含属性）
+                format!("{}={}{}", name.trim(), val, attrs)
+            } else {
+                format!("{}=<redacted>{}", name.trim(), attrs)
+            }
+        }
+        None => "<redacted>".to_string(),
+    }
+}
+
 /// Information about a proxy server.
 pub(crate) struct ProxyInfo {
     /// Proxy hostname.

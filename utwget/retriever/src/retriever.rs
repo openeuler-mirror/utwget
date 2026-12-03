@@ -1564,12 +1564,21 @@ impl Retriever {
 
     /// 响应阶段 UI：--debug 响应头打印与 --server-response 头打印
     /// （LOG_ALWAYS 语义，绕过 --quiet；http.c:881/3491）。
+    ///
+    /// 审查（安全详评）：Set-Cookie 的值是会话令牌，-S/--debug 输出常被
+    /// 粘贴进 issue/日志系统——只掩码值，保留 cookie 名与属性以便排障
+    /// （请求侧早已掩码，此处对齐）。
     fn log_response_phase(&self, response: &HttpResponse) {
         if self.config.debug {
             eprintln!("---响应头---");
             eprintln!("{} {} {}", response.version, response.status_code, response.reason);
             for (key, value) in response.headers.iter() {
-                eprintln!("{}: {}", key, value);
+                let display = if key.eq_ignore_ascii_case("set-cookie") {
+                    crate::utils::redact_set_cookie_value(value)
+                } else {
+                    value.clone()
+                };
+                eprintln!("{}: {}", key, display);
             }
             eprintln!("---响应头结束---");
         }
@@ -1586,7 +1595,12 @@ impl Retriever {
         if self.config.server_response {
             eprintln!("  {} {} {}", response.version, response.status_code, response.reason);
             for (key, value) in response.headers.iter() {
-                eprintln!("  {}: {}", key, value);
+                let display = if key.eq_ignore_ascii_case("set-cookie") {
+                    crate::utils::redact_set_cookie_value(value)
+                } else {
+                    value.clone()
+                };
+                eprintln!("  {}: {}", key, display);
             }
         }
     }

@@ -38,7 +38,7 @@ pub use recursive::{RecursiveRetriever, RecursiveExitStatus};
 pub use spider::Spider;
 pub use xattr::{FileMetadata, set_xattr, get_xattr, RemotePermissions, apply_permissions};
 pub use tls_pool::TlsConnectionPool;
-pub use utils::no_proxy_matches;
+pub use utils::{no_proxy_matches, redact_set_cookie_value};
 
 #[cfg(feature = "http2")]
 pub use h2_integration::{H2Retriever, should_use_http2};
