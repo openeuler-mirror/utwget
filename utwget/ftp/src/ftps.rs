@@ -401,9 +401,12 @@ impl FtpsClient {
     /// Establish a TCP connection to `host:port`, going through the HTTP
     /// CONNECT proxy when one is configured.
     ///
-    /// The CONNECT response is consumed by `connect_via_proxy` byte
-    /// exactly up to the header terminator, so no TLS handshake bytes are
-    /// ever lost to the tunnel setup.
+    /// The CONNECT response head is consumed by `connect_via_proxy` with
+    /// byte-level reads; any bytes the proxy pushed PAST the head
+    /// terminator are returned and treated as a protocol violation here —
+    /// starting the TLS/FTP session out of sync would corrupt the whole
+    /// transfer (review bug#11: the old BufReader implementation silently
+    /// DROPPED those bytes instead, desyncing the TLS handshake).
     fn open_tcp(
         &self,
         host: &str,
@@ -411,7 +414,7 @@ impl FtpsClient {
         timeout: Duration,
     ) -> Result<TcpStream, FtpError> {
         if let Some(p) = &self.http_proxy {
-            ut_net::proxy::connect_via_proxy(
+            let (stream, leftover) = ut_net::proxy::connect_via_proxy(
                 &p.host,
                 p.port,
                 host,
@@ -421,7 +424,15 @@ impl FtpsClient {
                 p.user.as_deref(),
                 p.password.as_deref(),
             )
-            .map_err(|e| FtpError::Connect(e.to_string()))
+            .map_err(|e| FtpError::Connect(e.to_string()))?;
+            if !leftover.is_empty() {
+                return Err(FtpError::Connect(format!(
+                    "proxy tunnel returned {} unexpected byte(s) after the CONNECT response; \
+                     refusing to start the session out of sync",
+                    leftover.len()
+                )));
+            }
+            Ok(stream)
         } else if let Some(connector) = &self.tcp_connector {
             // Injected connector: shared DNS cache, address-family filter,
             // connect-time SSRF and timeouts (mirror the plain-FTP path).

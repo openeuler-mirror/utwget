@@ -17,7 +17,7 @@
 //! 4. The proxy responds with `200 Connection Established` on success
 //! 5. The TCP stream can then be used for TLS handshake or plain data
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
@@ -40,14 +40,21 @@ use std::time::Duration;
 ///
 /// # Returns
 ///
-/// A `TcpStream` connected through the proxy on success.
+/// A `(TcpStream, Vec<u8>)` pair: the stream connected through the proxy,
+/// plus any bytes the proxy sent PAST the response-head terminator. The
+/// tunnel is a raw byte pipe to the target, so leftover bytes must not be
+/// silently dropped — they desync the following TLS handshake or FTP
+/// session (review bug#11: the old `BufReader::read_line` implementation
+/// buffered such bytes internally and discarded them on drop). Callers
+/// should treat non-empty leftovers as a protocol violation and fail
+/// closed.
 ///
 /// # Errors
 ///
 /// Returns a `ProxyError` if:
 /// - DNS resolution of the proxy fails
 /// - Connection to the proxy fails
-/// - The proxy returns an invalid response
+/// - The proxy returns an invalid response or an oversized head
 /// - The proxy rejects the CONNECT request (non-200 status)
 /// - An I/O error occurs during the handshake
 ///
@@ -56,7 +63,7 @@ use std::time::Duration;
 /// ```ignore
 /// use std::time::Duration;
 ///
-/// let stream = connect_via_proxy(
+/// let (stream, leftover) = connect_via_proxy(
 ///     "proxy.example.com",
 ///     8080,
 ///     "target.example.com",
@@ -66,6 +73,7 @@ use std::time::Duration;
 ///     Some("user"),
 ///     Some("pass"),
 /// )?;
+/// assert!(leftover.is_empty());
 /// ```
 // 参数面镜像 GNU wget 的代理连接上下文（host/port/target/timeout/凭据），
 // 结构体化属于 API 重构，超出 clippy 清理范围（架构 M10）。
@@ -79,7 +87,7 @@ pub fn connect_via_proxy(
     read_timeout: Duration,
     proxy_user: Option<&str>,
     proxy_password: Option<&str>,
-) -> Result<TcpStream, ProxyError> {
+) -> Result<(TcpStream, Vec<u8>), ProxyError> {
     let proxy_addr = format!("{}:{}", proxy_host, proxy_port);
     let mut stream = connect_with_timeout(&proxy_addr, connect_timeout)?;
 
@@ -121,49 +129,125 @@ pub fn connect_via_proxy(
         .map_err(ProxyError::Io)?;
     stream.flush().map_err(ProxyError::Io)?;
 
-    // Read response
-    let mut reader = BufReader::new(&mut stream);
-    let mut response_line = String::new();
-    reader
-        .read_line(&mut response_line)
-        .map_err(ProxyError::Io)?;
+    // Read the response head with BYTE-LEVEL reads and hard caps (review
+    // bug#11). The previous `BufReader::read_line` loop had no line-length
+    // bound (a hostile proxy could drip bytes into unbounded memory) and —
+    // worse — left bytes past the head terminator inside the BufReader's
+    // internal buffer, which were silently dropped when the reader was
+    // dropped, desyncing the TLS handshake that follows. Here the head is
+    // read into a bounded buffer and everything past the terminator is
+    // returned to the caller.
+    const MAX_HEAD_BYTES: usize = 64 * 1024;
 
-    let status_code = parse_proxy_status(&response_line)?;
+    let mut buf: Vec<u8> = Vec::with_capacity(1024);
+    let head_end = loop {
+        if let Some(end) = head_terminator_end(&buf) {
+            break end;
+        }
+        if buf.len() > MAX_HEAD_BYTES {
+            return Err(ProxyError::InvalidResponse(format!(
+                "proxy response head exceeds {} bytes",
+                MAX_HEAD_BYTES
+            )));
+        }
+        let mut chunk = [0u8; 1024];
+        let n = stream.read(&mut chunk).map_err(ProxyError::Io)?;
+        if n == 0 {
+            return Err(ProxyError::InvalidResponse(
+                "proxy closed the connection before the response head completed".into(),
+            ));
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    };
+
+    let (head, rest) = buf.split_at(head_end);
+    let status_line_end = head
+        .iter()
+        .position(|&b| b == b'\n')
+        .map(|i| i + 1)
+        .ok_or_else(|| ProxyError::InvalidResponse("proxy response has no status line".into()))?;
+    let status_line = String::from_utf8_lossy(&head[..status_line_end]).to_string();
+    let status_code = parse_proxy_status(&status_line)?;
 
     // Check for successful connection
     if status_code != 200 {
-        let mut body = String::new();
-        reader.read_line(&mut body).ok();
-        reader.read_line(&mut body).ok();
-        reader.read_to_string(&mut body).ok();
+        // Drain a bounded amount of the error body for diagnostics.
+        let mut body_bytes = rest.to_vec();
+        let mut tmp = [0u8; 1024];
+        while body_bytes.len() < MAX_HEAD_BYTES {
+            match stream.read(&mut tmp) {
+                Ok(0) => break,
+                Ok(n) => body_bytes.extend_from_slice(&tmp[..n]),
+                Err(_) => break,
+            }
+        }
         return Err(ProxyError::ProxyRejected {
             status: status_code,
-            response: response_line.trim().to_string(),
-            body: body.trim().to_string(),
+            response: status_line.trim().to_string(),
+            body: String::from_utf8_lossy(&body_bytes).trim().to_string(),
         });
-    }
-
-    // Consume remaining headers until empty line or EOF (limit to 100 headers)
-    let mut header_count = 0u32;
-    loop {
-        let mut line = String::new();
-        let n = reader.read_line(&mut line).map_err(ProxyError::Io)?;
-        if n == 0 || line == "\r\n" || line.is_empty() {
-            break;
-        }
-        header_count += 1;
-        if header_count > 100 {
-            return Err(ProxyError::InvalidResponse(
-                "too many proxy response headers".into()
-            ));
-        }
     }
 
     stream
         .set_read_timeout(Some(read_timeout))
         .map_err(ProxyError::Io)?;
 
-    Ok(stream)
+    // Capture bytes that have ALREADY arrived past the head terminator
+    // (early push). The head-terminator read races against the proxy's
+    // push: data flushed immediately after the head may land in the
+    // socket buffer a hair later than our return. A short non-blocking
+    // drain grabs whatever is already in flight; anything that arrives
+    // later still surfaces as garbage at TLS/FTP layer use, which the
+    // caller must treat as a violation.
+    let leftover = drain_pending(&mut stream, rest.to_vec())?;
+
+    Ok((stream, leftover))
+}
+
+/// Drain bytes already buffered in the socket without blocking: switch to
+/// non-blocking mode, read until `WouldBlock`/EOF, restore the original
+/// mode. `seed` (bytes read past the head terminator with the blocking
+/// reads above) seeds the leftover buffer.
+fn drain_pending(stream: &mut TcpStream, seed: Vec<u8>) -> Result<Vec<u8>, ProxyError> {
+    use std::io::ErrorKind;
+    const MAX_LEFTOVER: usize = 64 * 1024;
+
+    // The stream is always in blocking mode here (this module never sets
+    // non-blocking before this point), so restore that mode when done.
+    stream.set_nonblocking(true).map_err(ProxyError::Io)?;
+    let mut leftover = seed;
+    let mut tmp = [0u8; 4096];
+    loop {
+        if leftover.len() >= MAX_LEFTOVER {
+            break;
+        }
+        match stream.read(&mut tmp) {
+            Ok(0) => break,
+            Ok(n) => leftover.extend_from_slice(&tmp[..n]),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+            Err(e) => {
+                stream.set_nonblocking(false).ok();
+                return Err(ProxyError::Io(e));
+            }
+        }
+    }
+    stream.set_nonblocking(false).map_err(ProxyError::Io)?;
+    Ok(leftover)
+}
+
+/// Locate the end of an HTTP response head: the earliest occurrence of
+/// `"\r\n\r\n"` (strict) or `"\n\n"` (lenient, bare-LF proxies), returning
+/// the exclusive end index (including the terminator bytes).
+fn head_terminator_end(buf: &[u8]) -> Option<usize> {
+    let mut best: Option<usize> = None;
+    if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+        best = Some(i + 4);
+    }
+    if let Some(i) = buf.windows(2).position(|w| w == b"\n\n") {
+        let end = i + 2;
+        best = Some(best.map_or(end, |e: usize| e.min(end)));
+    }
+    best
 }
 
 /// Build the CONNECT request line+headers for a proxy tunnel.
