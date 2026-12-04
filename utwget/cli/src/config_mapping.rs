@@ -1,0 +1,1020 @@
+//! CLI → Config 映射（审查 §3.3：从 app.rs 上帝模块拆出的第二种职责）。
+//!
+//! 本模块把命令行参数（与部分 `--execute` 命令）映射到 `ut_core::Config`。
+//! 与 app.rs 的关系：app.rs 只保留 App 下载编排与链接改写；配置映射的
+//! 全部职责在此。调用方（entry.rs / 测试）经由 `crate::app::…` 的
+//! re-export 路径访问，路径保持稳定。
+//!
+//! 错误处理（审查 §3.3）：非法取值一律返回 `Err(String)`，由 cli_main
+//! 统一打印并 exit(2)——库层不再散布 `std::process::exit`（exit 跳过
+//! Drop，Zeroizing 密码不清零，且不可测试）。
+
+use std::io::{self, IsTerminal};
+use std::time::Duration;
+
+use ut_core::error::WgetError;
+
+use crate::args::Args;
+use crate::askpass::{prompt_password, resolve_askpass, run_askpass};
+
+/// Build a fully-resolved `ut_core::Config` from the parsed command-line arguments.
+///
+/// Maps every CLI flag, option, and sub-option to the corresponding field on the
+/// configuration object. This includes HTTP, FTP, TLS, proxy, recursive, WARC,
+/// Metalink, progress, and miscellaneous settings.
+///
+/// # Arguments
+/// Safely converts an f64 seconds value to Duration.
+/// Returns None for negative, NaN, or infinite values instead of panicking.
+fn safe_duration_f64(secs: f64) -> Option<Duration> {
+    if secs.is_finite() && secs >= 0.0 {
+        Some(Duration::from_secs_f64(secs))
+    } else {
+        eprintln!("warning: ignoring invalid duration value: {}", secs);
+        None
+    }
+}
+
+/// Parse a WARC max-size value with wget-compatible suffixes.
+///
+/// Accepts plain byte counts and values with K/M/G/T suffixes (e.g.
+/// "100K", "2.5G"). The special value "inf" means unlimited, which
+/// wget represents as 0.
+fn parse_warc_maxsize(s: &str) -> Option<u64> {
+    if s.trim().eq_ignore_ascii_case("inf") {
+        return Some(0);
+    }
+    ut_core::utils::parse_size_string(s)
+}
+
+/// * `args` — The parsed command-line arguments.
+///
+/// # Returns
+/// A `ut_core::Config` populated with all user-specified options and defaults.
+///
+/// Used by integration tests in `tests/integration_tests/`; the library
+/// itself builds configs via `main.rs`, so this is allowed-dead externally.
+#[allow(dead_code)]
+pub fn build_config(args: &Args) -> ut_core::Config {
+    let mut config = ut_core::Config::default();
+    // 测试辅助：CLI 参数由测试代码构造，非法取值属于测试 bug，
+    // panic 是正确的失败方式。
+    apply_args(&mut config, args).expect("build_config: invalid CLI arguments");
+    config
+}
+
+/// Apply command-line arguments to an existing configuration.
+///
+/// This function overrides config values with command-line arguments.
+/// It should be called AFTER loading wgetrc files, so that command-line
+/// arguments take precedence over wgetrc settings.
+/// Validates `--regex-type` values.
+///
+/// "posix" (the `regex` crate) is the only supported engine; "pcre"
+/// errors out instead of being silently ignored (report 9.1-2).
+pub fn validate_regex_type(config: &ut_core::Config) -> Result<(), WgetError> {
+    match config.recursive.regex_type.as_deref() {
+        None | Some("posix") => Ok(()),
+        Some("pcre") | Some("pcre2") => Err(WgetError::Other(
+            "--regex-type=pcre is not supported (only posix)".into(),
+        )),
+        Some(other) => Err(WgetError::Other(format!(
+            "invalid --regex-type '{}' (expected posix or pcre)",
+            other
+        ))),
+    }
+}
+
+pub fn apply_args(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
+    // 主题化子步骤（审查架构3：apply_args 原为 702 行单函数）。
+    // 各子函数按切片顺序调用，切片间为语句边界，语义与拆分前逐行等价。
+    apply_basic_download_options(config, args)?;
+    apply_http_and_iri_options(config, args)?;
+    apply_tls_and_ftp_options(config, args)?;
+    apply_recursive_options(config, args)?;
+    apply_network_options(config, args)?;
+    apply_warc_options(config, args)?;
+    apply_metalink_options(config, args)?;
+    apply_no_foo_negations(config, args)?;
+    Ok(())
+}
+/// 输出/日志、重试、下载控制（-c/-nc/--backups）、配额与限速、
+/// 凭据与 --askpass/--use-askpass、请求头/UA/Referer。
+fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
+    if args.quiet {
+        config.quiet = true;
+        config.verbose = 0;
+    } else if args.verbose {
+        config.verbose = 1;
+    } else if args.no_verbose {
+        config.verbose = 0;
+    }
+
+    // GNU wget main.c:1630-1631: if verbose is still the sentinel -1
+    // (neither --verbose nor --quiet nor --no-verbose was given on the
+    // CLI, and wgetrc didn't set it), resolve to !quiet (default verbose).
+    if config.verbose == -1 {
+        config.verbose = if config.quiet { 0 } else { 1 };
+    }
+
+    // Only override wgetrc when the CLI flag is explicitly true.
+    // For clap bool fields with ArgAction::SetTrue (default), false means
+    // the flag was not given → preserve wgetrc value. --no-FOO flags
+    // are handled separately below.
+    if args.debug { config.debug = true; }
+    if args.server_response { config.server_response = true; }
+    if args.background { config.background = true; }
+    // Only override wgetrc values when the CLI explicitly provides a value;
+    // otherwise preserve the value loaded from wgetrc (GNU wget init.c
+    // semantics: command-line overrides wgetrc, but absent CLI flags leave
+    // wgetrc intact). For Option<T> fields, args.* is None when the flag
+    // was not given, so we use .or() to keep the existing config value.
+    if args.output_file.is_some() {
+        config.output_file = args.output_file.clone();
+    }
+    if args.append_output.is_some() {
+        config.append_output = args.append_output.clone();
+    }
+    config.tries = args.tries;
+    config.retry_connrefused = args.retry_connrefused;
+    config.retry_on_host_error = args.retry_on_host_error;
+    config.retry_on_http_error = args.retry_on_http_error.clone();
+
+    if args.output_document.is_some() {
+        config.output_document = args.output_document.clone();
+    }
+    if args.input_file.is_some() {
+        config.input_filename = args.input_file.clone();
+    }
+    if args.force_html { config.force_html = true; }
+    if args.directory_prefix.is_some() {
+        config.dir_prefix = args.directory_prefix.clone();
+    }
+    if args.no_clobber { config.noclobber = true; }
+    if args.unlink { config.unlink = true; }
+    if args.backups.is_some() {
+        config.backups = args.backups;
+    }
+    if args.continue_download { config.continue_download = true; }
+    if args.start_pos.is_some() {
+        config.start_position = args.start_pos;
+        // GNU wget main.c:1773-1780: 同时指定 --start-pos 与 --continue
+        // 时打印警告并禁用 --continue（start-pos 优先）。
+        if args.continue_download {
+            eprintln!("{}", crate::i18n::translate("utwget.warning_start_pos_continue"));
+            config.continue_download = false;
+        }
+    }
+    if args.timestamping { config.timestamping = true; }
+
+    if args.no_if_modified_since {
+        config.if_modified_since = false;
+    }
+    if args.no_use_server_timestamps {
+        config.use_server_timestamps = false;
+    }
+
+    if let Some(s) = &args.quota {
+        config.quota = ut_core::utils::parse_size_string(s);
+    }
+    if let Some(s) = &args.limit_rate {
+        config.limit_rate = ut_core::utils::parse_size_string(s);
+    }
+
+    if let Some(d) = args.wait {
+        config.wait = safe_duration_f64(d);
+    }
+    if let Some(d) = args.wait_retry {
+        config.wait_retry = safe_duration_f64(d);
+    }
+    if args.random_wait { config.random_wait = true; }
+    if args.delete_after { config.delete_after = true; }
+    if args.content_disposition { config.content_disposition = true; }
+    if args.auth_no_challenge { config.auth_without_challenge = true; }
+    config.concurrent_downloads = args.concurrency;
+
+    if args.no_netrc {
+        config.use_netrc = false;
+    }
+
+    config.http.user = args.http_user.clone().or(args.user.clone()).or(config.http.user.take());
+    let http_password = args
+        .http_password
+        .clone()
+        .or(args.password.clone())
+        .or_else(|| config.http.password.take().map(|p| p.as_str().to_string()))
+        .map(ut_core::types::Secret::new);
+    config.http.password = http_password;
+
+    // Handle --ask-password: prompt for password interactively
+    if args.ask_password && config.http.password.is_none() {
+        if let Some(ref user) = config.http.user {
+            config.http.password = prompt_password(&format!("Password for {}: ", user)).map(ut_core::types::Secret::new);
+        } else {
+            config.http.password = prompt_password("Password: ").map(ut_core::types::Secret::new);
+        }
+    }
+
+    // Handle --use-askpass: use an external program to obtain the password.
+    // The askpass facility is only engaged when the user passes --use-askpass
+    // (optionally with an explicit command). GNU wget does NOT consult the
+    // WGET_ASKPASS/SSH_ASKPASS environment variables unless --use-askpass is
+    // given, so we gate the whole path on the flag's presence.
+    if config.http.password.is_none() && args.use_askpass.is_some() {
+        if let Some(program) = resolve_askpass(args.use_askpass.as_deref()) {
+            let prompt = match config.http.user {
+                Some(ref user) => format!("Password for {}: ", user),
+                None => "Password: ".to_string(),
+            };
+            config.http.password = run_askpass(&program, &prompt).map(ut_core::types::Secret::new);
+        }
+    }
+
+    // Only override wgetrc-loaded headers when the CLI explicitly passes
+    // --header; otherwise keep the headers configured via wgetrc.
+    if !args.header.is_empty() {
+        // wget init.c cmd_spec_header / check_user_specified_header：
+        // 空值重置头部列表；合法头部必须含 ':' 且冒号前有非空白字符、
+        // 不含空白续行。非法头部报错并 exit 2（WGET_EXIT_PARSE_ERROR，
+        // 实测 wget --header=InvalidNoColon exit 2）。
+        let mut headers: Vec<String> = Vec::new();
+        for h in &args.header {
+            if h.is_empty() {
+                headers.clear();
+                continue;
+            }
+            if !crate::wgetrc::check_user_specified_header(h) {
+                return Err(crate::i18n::translate_with_args(
+                    "utwget.error_invalid_header",
+                    &[("header", h.clone())],
+                ));
+            }
+            headers.push(h.clone());
+        }
+        config.http.headers = headers;
+    }
+    // Only override user_agent/referer when the CLI flag is present.
+    if args.user_agent.is_some() {
+        config.http.user_agent = args.user_agent.clone();
+    }
+    if args.referer.is_some() {
+        config.http.referer = args.referer.clone();
+    }
+    config.http.save_headers = args.save_headers;
+
+    Ok(())
+}
+/// IRI、HTTP 头/方法/body、keep-alive 与缓存等 HTTP 语义选项。
+fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
+    // IRI configuration
+    if args.no_iri {
+        config.iri.enabled = false;
+    }
+    if let Some(ref enc) = args.local_encoding {
+        config.iri.locale = Some(enc.clone());
+    }
+    if let Some(ref enc) = args.remote_encoding {
+        config.iri.remote_encoding = Some(enc.clone());
+    }
+
+    config.http.save_headers = args.save_headers;
+    config.http.content_on_error = args.content_on_error;
+    config.http.https_only = args.https_only;
+    config.http.force_http2 = args.http2;
+    config.http.force_http1_1 = args.http1_1;
+
+    if args.no_http_keep_alive || args.http_keep_alive {
+        if args.no_http_keep_alive { config.http.keep_alive = false; }
+        if args.http_keep_alive { config.http.keep_alive = true; }
+    }
+
+    // --no-cache: send Cache-Control: no-cache + Pragma: no-cache
+    // Positive forms of default-on flags (--cache etc.) are no-ops vs the
+    // default but are wired for explicitness and future-proofing
+    // (report 9.1-6: declared-but-unread fields).
+    if args.cache {
+        config.http.no_cache = false;
+    }
+    if args.no_cache {
+        config.http.no_cache = true;
+    }
+
+    if let Some(ref method) = args.method {
+        if let Ok(m) = method.parse() {
+            config.http.method = Some(m);
+        }
+    }
+
+    // --post-data / --post-file and --body-data / --body-file validation
+    // and auto-method-setting, mirroring GNU wget main.c:1833-1893.
+    //
+    // post_data/post_file are mutually exclusive with each other and with
+    // --method. They auto-set method=POST and feed the body.
+    // body_data/body_file are mutually exclusive with each other and require
+    // --method to be set explicitly.
+    let has_post = args.post_data.is_some() || args.post_file.is_some();
+    let has_body = args.body_data.is_some() || args.body_file.is_some();
+
+    if has_post {
+        if args.post_data.is_some() && args.post_file.is_some() {
+            return Err("不能同时指定 --post-data 和 --post-file".into());
+        }
+        if config.http.method.is_some() {
+            return Err(
+                "不能同时使用 --post-data/--post-file 和 --method。\
+                 --method 通过 --body-data 和 --body-file 选项发送数据"
+                    .into(),
+            );
+        }
+        // Auto-set method=POST (main.c:1879)
+        config.http.method = Some(ut_core::types::HttpMethod::Post);
+    }
+
+    if has_body {
+        if config.http.method.is_none() {
+            return Err(
+                "必须通过 --method=HTTP方法 指定方法才能使用 --body-data 或 --body-file"
+                    .into(),
+            );
+        }
+        if args.body_data.is_some() && args.body_file.is_some() {
+            return Err("不能同时指定 --body-data 和 --body-file".into());
+        }
+    }
+
+    if let Some(ref post_data) = args.post_data {
+        config.http.post_data = Some(post_data.as_bytes().to_vec());
+    }
+    if let Some(ref post_file) = args.post_file {
+        config.http.post_file = Some(post_file.clone());
+    }
+    if let Some(ref body_data) = args.body_data {
+        config.http.body_data = Some(body_data.as_bytes().to_vec());
+    }
+    if let Some(ref body_file) = args.body_file {
+        config.http.body_file = Some(body_file.clone());
+    }
+
+    if let Some(ref page) = args.default_page {
+        config.http.default_page = page.clone();
+    }
+
+    config.ftp.user = args.ftp_user.clone().or(args.user.clone()).or(config.ftp.user.take());
+    let ftp_password = args
+        .ftp_password
+        .clone()
+        .or(args.password.clone())
+        .or_else(|| config.ftp.password.take().map(|p| p.as_str().to_string()))
+        .map(ut_core::types::Secret::new);
+    config.ftp.password = ftp_password;
+
+    if args.no_passive_ftp {
+        config.ftp.passive = false;
+    }
+    if args.no_glob {
+        config.ftp.glob = false;
+    }
+    if args.retr_symlinks {
+        config.ftp.retrieve_symlinks = true;
+    }
+    if args.no_remove_listing {
+        config.ftp.remove_listing = false;
+    }
+    if args.follow_ftp {
+        config.ftp.follow_ftp = true;
+    }
+
+    Ok(())
+}
+/// TLS（证书/协议版本/pinnedpubkey/CRL）与 FTP/FTPS 选项。
+fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
+    // FTPS options
+    config.ftp.ftps_implicit = args.ftps_implicit;
+    config.ftp.ftps_resume_ssl = args.ftps_resume_ssl;
+    config.ftp.ftps_clear_data = args.ftps_clear_data_connection;
+    config.ftp.ftps_fallback = args.ftps_fallback_to_ftp;
+
+    if args.no_check_certificate {
+        config.tls.check_certificate = ut_core::CheckCertMode::Off;
+        // 代码审查 P1 #2.4：在 CLI 设置点也加 stderr warning（log::warn! 在 -q 模式下被静音，
+        // 但 --no-check-certificate 是用户应该始终意识到后果的安全开关）
+        eprintln!("utwget: WARNING: TLS certificate verification disabled (--no-check-certificate). \
+                   The connection will be vulnerable to man-in-the-middle attacks.");
+    }
+    if args.certificate.is_some() {
+        config.tls.cert_file = args.certificate.clone();
+    }
+    if args.private_key.is_some() {
+        config.tls.private_key = args.private_key.clone();
+    }
+    if args.ca_certificate.is_some() {
+        config.tls.ca_cert = args.ca_certificate.clone();
+    }
+    if args.ca_directory.is_some() {
+        config.tls.ca_directory = args.ca_directory.clone();
+    }
+    if args.crl_file.is_some() {
+        config.tls.crl_file = args.crl_file.clone();
+    }
+    if args.pinnedpubkey.is_some() {
+        config.tls.pinned_pubkey = args.pinnedpubkey.clone();
+    }
+    if args.ciphers.is_some() {
+        config.tls.ciphers = args.ciphers.clone();
+    }
+
+    // Apply certificate/private-key type options
+    if let Some(ref ct) = args.certificate_type {
+        config.tls.cert_type = match ct.to_ascii_lowercase().as_str() {
+            "pem" => ut_core::types::KeyFileType::Pem,
+            "asn1" => ut_core::types::KeyFileType::Asn1,
+            "der" => ut_core::types::KeyFileType::Der,
+            _ => ut_core::types::KeyFileType::Pem,
+        };
+    }
+    if let Some(ref pt) = args.private_key_type {
+        config.tls.private_key_type = match pt.to_ascii_lowercase().as_str() {
+            "pem" => ut_core::types::KeyFileType::Pem,
+            "asn1" => ut_core::types::KeyFileType::Asn1,
+            "der" => ut_core::types::KeyFileType::Der,
+            _ => ut_core::types::KeyFileType::Pem,
+        };
+    }
+
+    if let Some(ref sp) = args.secure_protocol {
+        if let Ok(p) = parse_secure_protocol_arg(sp) {
+            config.tls.secure_protocol = p;
+        } else {
+            // wget accepts the legacy values at the CLI and fails at
+            // handshake with "The given SSL/TLS method is not supported"
+            // (gnutls.c). Surface the same message instead of a bare
+            // "invalid value" so users understand the method is gone,
+            // not mistyped. TLS 1.0/1.1 在 rustls 中不受支持，此前被
+            // 静默映射为 TLS 1.2——对显式请求的静默改写（审查安全2），
+            // 现在与 sslv2/v3 一样硬报错。
+            return Err(format!(
+                "The given SSL/TLS method is not supported: --secure-protocol={} \
+                 (minimum supported is TLS 1.2; use auto, pfs, tlsv1_2 or tlsv1_3)",
+                sp
+            ));
+        }
+    }
+
+    if args.recursive { config.recursive.enabled = true; }
+    // -l 0 means unlimited depth (like original wget), so set to None.
+    // clap's default_value is "5" (wget's own default), so args.level is
+    // always populated and needs no default-detection guard — the previous
+    // `if args.level != 1` guard silently discarded an explicit `-l 1`.
+    config.recursive.max_level = if args.level == 0 { None } else { Some(args.level) };
+    if args.page_requisites { config.page_requisites = true; }
+
+    Ok(())
+}
+/// 递归下载：-r/-l/-p/-np/-H/-I/-X/accept-reject 等。
+fn apply_recursive_options(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
+    // GNU wget (main.c:1620-1626): when -p is given without -r, set
+    // reclevel=0 (only download the starting page and its inline
+    // requisites).  The recursive flag itself is NOT set (to avoid
+    // confusing the FTP code), but retrieve_tree is still called.
+    // We handle this by checking page_requisites in the run dispatch.
+    if args.page_requisites && !args.recursive {
+        config.recursive.max_level = Some(0);
+    }
+
+    if args.span_hosts { config.recursive.span_hosts = true; }
+    if args.no_parent { config.recursive.no_parent = true; }
+    if args.relative { config.recursive.relative_only = true; }
+    if args.spider { config.recursive.spider = true; }
+
+    if args.ignore_length { config.ignore_length = true; }
+    if args.ignore_case { config.ignore_case = true; }
+
+    if args.xattr { config.xattr = true; }
+    if args.preserve_permissions { config.preserve_permissions = true; }
+
+    if let Some(ref tags) = args.follow_tags {
+        config.recursive.follow_tags = tags.split(',').map(String::from).collect();
+    }
+    if let Some(ref tags) = args.ignore_tags {
+        config.recursive.ignore_tags = tags.split(',').map(String::from).collect();
+    }
+    if let Some(ref tags) = args.reject_tags {
+        let reject: Vec<String> = tags.split(',').map(String::from).collect();
+        config.recursive.ignore_tags.extend(reject);
+    }
+    if let Some(ref patterns) = args.accept {
+        config.recursive.accept_patterns = patterns.split(',').map(String::from).collect();
+    }
+    if let Some(ref patterns) = args.reject {
+        config.recursive.reject_patterns = patterns.split(',').map(String::from).collect();
+    }
+    // --regex-type: store the flavor. Validation happens in
+    // validate_regex_type (called from main) since apply_args cannot
+    // fail (report 9.1-2).
+    if let Some(ref rt) = args.regex_type {
+        config.recursive.regex_type = Some(rt.clone());
+    }
+    if let Some(ref r) = args.accept_regex {
+        config.recursive.accept_regex = Some(r.clone());
+    }
+    if let Some(ref r) = args.reject_regex {
+        config.recursive.reject_regex = Some(r.clone());
+    }
+    if let Some(ref domains) = args.domains {
+        config.recursive.domains = domains.split(',').map(String::from).collect();
+    }
+    if let Some(ref domains) = args.exclude_domains {
+        config.recursive.exclude_domains = domains.split(',').map(String::from).collect();
+    }
+    if let Some(ref dirs) = args.include_directories {
+        config.recursive.include_directories = dirs.split(',').map(String::from).collect();
+    }
+    if let Some(ref dirs) = args.exclude_directories {
+        config.recursive.exclude_directories = dirs.split(',').map(String::from).collect();
+    }
+
+    if args.use_robots == Some(false) {
+        config.recursive.use_robots = false;
+    }
+
+    if args.convert_links { config.convert_links = true; }
+    if args.convert_file_only { config.convert_file_only = true; }
+    if args.backup_converted { config.backup_converted = true; }
+    if args.adjust_extension { config.adjust_extension = true; }
+    if args.html_extension { config.adjust_extension = true; }
+
+    if args.mirror {
+        // --mirror is equivalent to -N -r -l inf --no-remove-listing in GNU wget
+        // (see init.c: cmd_spec_mirror). Do NOT add -k, -p, -c, or change
+        // use_robots here — those are independent options in GNU wget.
+        config.recursive.enabled = true;
+        config.timestamping = true;
+        config.recursive.max_level = None; // Infinite recursion (-l inf)
+        config.ftp.remove_listing = false; // --no-remove-listing
+    }
+    Ok(())
+}
+/// 网络层：超时族、DNS 缓存、绑定地址、并发、重定向上限等。
+fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
+
+    config.max_redirect = args.max_redirect;
+
+    if let Some(s) = args.timeout {
+        if let Some(t) = safe_duration_f64(s) {
+            // GNU wget cmd_spec_timeout (init.c:1771-1780): --timeout sets
+            // ALL three timeouts at once. Without this, the default
+            // read_timeout=900 (init.c:423) would swallow -T entirely —
+            // the .or() fallbacks never fire because read_timeout is
+            // always Some. The individual --connect-timeout/
+            // --read-timeout/--dns-timeout options applied just below
+            // override their own dimension.
+            config.timeout = Some(t);
+            config.connect_timeout = Some(t);
+            config.read_timeout = Some(t);
+            config.dns_timeout = Some(t);
+        }
+    }
+    if let Some(s) = args.connect_timeout {
+        config.connect_timeout = safe_duration_f64(s);
+    }
+    if let Some(s) = args.read_timeout {
+        config.read_timeout = safe_duration_f64(s);
+    }
+    if let Some(s) = args.dns_timeout {
+        config.dns_timeout = safe_duration_f64(s);
+    }
+    if args.no_dns_cache { config.no_dns_cache = true; }
+
+    config.cookie.enabled = !args.no_cookies;
+    if args.load_cookies.is_some() {
+        config.cookie.input_file = args.load_cookies.clone();
+    }
+    if args.save_cookies.is_some() {
+        config.cookie.output_file = args.save_cookies.clone();
+    }
+    config.cookie.keep_session_cookies = args.keep_session_cookies;
+
+    #[cfg(feature = "hsts")]
+    {
+        config.hsts.enabled = !args.no_hsts;
+        if args.hsts_file.is_some() {
+            config.hsts.file = args.hsts_file.clone();
+        }
+    }
+
+    if args.use_proxy == Some(false) || args.no_proxy {
+        config.proxy.use_proxy = false;
+    }
+    // Precedence (GNU wget semantics): CLI flag > wgetrc value > environment
+    // variable. The wgetrc loader may have set proxy_* from the `http_proxy`
+    // / `https_proxy` / `ftp_proxy` wgetrc commands; we preserve that value
+    // when neither a CLI flag nor an environment variable is present.
+    config.proxy.http_proxy = args.http_proxy.clone()
+        .or(config.proxy.http_proxy.take())
+        .or_else(|| std::env::var("http_proxy").ok())
+        .or_else(|| std::env::var("HTTP_PROXY").ok());
+    config.proxy.https_proxy = args.https_proxy.clone()
+        .or(config.proxy.https_proxy.take())
+        .or_else(|| std::env::var("https_proxy").ok())
+        .or_else(|| std::env::var("HTTPS_PROXY").ok());
+    config.proxy.ftp_proxy = args.ftp_proxy.clone()
+        .or(config.proxy.ftp_proxy.take())
+        .or_else(|| std::env::var("ftp_proxy").ok())
+        .or_else(|| std::env::var("FTP_PROXY").ok());
+    if args.proxy_user.is_some() {
+        config.proxy.proxy_user = args.proxy_user.clone();
+    }
+    if args.proxy_password.is_some() {
+        config.proxy.proxy_password = args.proxy_password.clone().map(ut_core::types::Secret::new);
+    }
+
+    // Read the no_proxy environment variable (comma-separated list of hosts
+    // to bypass proxy), matching GNU wget init.c:416-418.
+    if config.proxy.no_proxy.is_empty() {
+        if let Ok(np) = std::env::var("no_proxy") {
+            if !np.is_empty() && np != "*" {
+                config.proxy.no_proxy = np
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+            }
+        }
+    }
+
+    if args.no_host_directories { config.no_host_directories = true; }
+    if args.protocol_directories { config.protocol_directories = true; }
+    if args.no_directories { config.no_directories = true; }
+    if args.force_directories { config.force_directories = true; }
+    if let Some(c) = args.cut_dirs {
+        config.cut_dirs = c;
+    }
+
+    if args.bind_address.is_some() {
+        config.bind_address = args.bind_address.clone();
+    }
+    if args.inet4_only { config.force_ipv4 = true; }
+    if args.inet6_only { config.force_ipv6 = true; }
+
+    // Handle compression options
+    #[cfg(feature = "compression")]
+    {
+        if args.no_compression {
+            config.compression = ut_core::types::CompressionMode::None;
+        } else if let Some(ref mode) = args.compression {
+            config.compression = match mode.to_ascii_lowercase().as_str() {
+                "auto" => ut_core::types::CompressionMode::Auto,
+                "gzip" => ut_core::types::CompressionMode::Gzip,
+                "none" => ut_core::types::CompressionMode::None,
+                _ => {
+                    return Err(format!("unrecognized compression type '{}'", mode));
+                }
+            };
+        }
+    }
+
+    if let Some(ref family) = args.prefer_family {
+        config.prefer_family = parse_address_family_arg(family);
+    }
+
+    // --base: base URL for relative links in -i/-F input files (GNU wget
+    // init.c: base is applied to input-file URL resolution). Report 9.1-1:
+    // previously defined but never consumed.
+    if let Some(ref base) = args.base {
+        config.base_url = Some(base.clone());
+    }
+
+    Ok(())
+}
+/// WARC 记录选项。
+fn apply_warc_options(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
+    // WARC configuration
+    if args.warc_file.is_some() || args.warc_cdx || args.warc_dedup.is_some() || args.warc_compression || args.warc_digests {
+        config.warc.enabled = true;
+        if args.warc_file.is_some() {
+            config.warc.filename = args.warc_file.clone();
+        }
+        if args.warc_maxsize.is_some() {
+            config.warc.max_size = args.warc_maxsize.as_deref().and_then(parse_warc_maxsize);
+        }
+        config.warc.cdx = args.warc_cdx;
+        config.warc.keep_log = args.warc_keep_log;
+        config.warc.compression = args.warc_compression;
+        config.warc.digests = args.warc_digests;
+        if args.warc_temp_dir.is_some() {
+            config.warc.tempdir = args.warc_temp_dir.clone();
+        }
+        if !args.warc_header.is_empty() {
+            config.warc.user_headers = args.warc_header.clone();
+        }
+        // --warc-dedup=FILE: load the CDX file for revisit deduplication.
+        if let Some(ref dedup_file) = args.warc_dedup {
+            config.warc.cdx_dedup_filename = Some(dedup_file.clone());
+        }
+    }
+    // WARC negation options
+    if args.no_warc_compression {
+        config.warc.compression = false;
+    }
+    if args.no_warc_digests {
+        config.warc.digests = false;
+    }
+    if args.no_warc_keep_log {
+        config.warc.keep_log = false;
+    }
+
+    Ok(())
+}
+/// Metalink 选项。
+fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
+    // Metalink configuration
+    if args.metalink || args.metalink_over_http || args.input_metalink.is_some() {
+        config.metalink.enabled = true;
+        config.metalink.over_http = args.metalink_over_http;
+        if args.input_metalink.is_some() {
+            config.metalink.input_file = args.input_metalink.clone();
+        }
+        config.metalink.preferred_location = args.preferred_location.clone();
+        config.metalink.preferred_protocols = args.preferred_protocols.clone();
+    }
+
+    // --progress may carry colon params (bar:force, dot:bytes=N...); the
+    // force_noscroll override applies on top of the tty detection (8.3-4).
+    let (style, force_override) = parse_progress_style_full(&args.progress);
+    config.progress.style = style;
+    // 8.3-4: `bar:force` 等显式 force 参数优先于 tty 探测；未给出时
+    // 默认按 --show-progress 与 tty 状态决定。此前第二行无条件覆盖
+    // if-let 的结果，force 参数实际是死代码（clippy 对测试中恒真
+    // 断言的 overly_complex_bool_expr 报警暴露了这一掩盖）。
+    config.progress.force_noscroll = force_override
+        .unwrap_or(!args.show_progress || !io::stderr().is_terminal());
+
+    // Apply --restrict-file-names (comma-separated list of restrictions)
+    if let Some(ref rfn) = args.restrict_file_names {
+        for part in rfn.split(',') {
+            let part = part.trim();
+            match part.to_ascii_lowercase().as_str() {
+                "unix" => config.filename_restrictions.restrict_os = ut_core::types::RestrictOs::Unix,
+                "windows" => config.filename_restrictions.restrict_os = ut_core::types::RestrictOs::Windows,
+                "lowercase" => config.filename_restrictions.case_restriction = ut_core::types::CaseRestriction::Lowercase,
+                "uppercase" => config.filename_restrictions.case_restriction = ut_core::types::CaseRestriction::Uppercase,
+                "nocontrol" => config.filename_restrictions.restrict_ctrl_chars = false,
+                "ascii" => config.filename_restrictions.restrict_nonascii = true,
+                _ => {
+                    return Err(format!("invalid restrict-file-names value '{}'", part));
+                }
+            }
+        }
+    }
+
+    // Apply --report-speed
+    if let Some(ref rs) = args.report_speed {
+        config.report_bps = rs.eq_ignore_ascii_case("bits");
+    }
+
+    // Apply --trust-server-names
+    if args.trust_server_names { config.trust_server_names = true; }
+
+    // Apply --block-private-redirects (SSRF protection, utwget extension)
+    if args.block_private_redirects { config.block_private_redirects = true; }
+
+    if args.reject_log.is_some() {
+        config.reject_log = args.reject_log.clone();
+    }
+
+    Ok(())
+}
+/// --no-FOO 取反旗标（由 rearrange_args 预处理生成），必须在
+/// 所有正向旗标之后应用以保持 wget 语义。
+fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
+    // ---- Handle --no-FOO negation flags (preprocessed from --no-foo) ----
+    // GNU wget auto-generates --no-FOO for every boolean option. These hidden
+    // flags are produced by rearrange_args and set the corresponding config
+    // field to false, overriding both the default and any wgetrc value.
+    // Field paths must match the struct hierarchy in core/src/config.rs.
+    if args._no_recursive { config.recursive.enabled = false; }
+    if args._no_quiet { config.quiet = false; config.verbose = 1; }
+    if args._no_debug { config.debug = false; }
+    if args._no_background { config.background = false; }
+    if args._no_timestamping { config.timestamping = false; }
+    if args._no_continue { config.continue_download = false; }
+    if args._no_page_requisites { config.page_requisites = false; }
+    if args._no_convert_links { config.convert_links = false; }
+    if args._no_backup_converted { config.backup_converted = false; }
+    if args._no_convert_file_only { config.convert_file_only = false; }
+    if args._no_delete_after { config.delete_after = false; }
+    if args._no_content_disposition { config.content_disposition = false; }
+    if args._no_auth_no_challenge { config.auth_without_challenge = false; }
+    if args._no_content_on_error { config.http.content_on_error = false; }
+    if args._no_save_headers { config.http.save_headers = false; }
+    if args._no_https_only { config.http.https_only = false; }
+    if args._no_span_hosts { config.recursive.span_hosts = false; }
+    if args._no_relative { config.recursive.relative_only = false; }
+    if args._no_protocol_directories { config.protocol_directories = false; }
+    if args._no_force_directories { config.force_directories = false; }
+    if args._no_retr_symlinks { config.ftp.retrieve_symlinks = false; }
+    if args._no_retry_connrefused { config.retry_connrefused = false; }
+    if args._no_retry_on_host_error { config.retry_on_host_error = false; }
+    if args._no_spider { config.recursive.spider = false; }
+    if args.strict_comments {
+        config.recursive.strict_comments = true;
+    }
+    if args._no_strict_comments {
+        config.recursive.strict_comments = false;
+    }
+    if args._no_trust_server_names { config.trust_server_names = false; }
+    if args._no_unlink { config.unlink = false; }
+    if args._no_xattr { config.xattr = false; }
+    if args._no_preserve_permissions { config.preserve_permissions = false; }
+    if args._no_backups { config.backups = None; }
+    if args._no_follow_ftp { config.ftp.follow_ftp = false; }
+    // show_progress maps to progress.force_noscroll logic; skip for now.
+    let _ = args._no_show_progress;
+    if args._no_keep_session_cookies { config.cookie.keep_session_cookies = false; }
+    if args._no_parent { config.recursive.no_parent = false; }
+    if args._no_clobber { config.noclobber = false; }
+    if args._no_directories { config.no_directories = false; }
+    if args._no_host_directories { config.no_host_directories = false; }
+    if args._no_remove_listing { config.ftp.remove_listing = true; }
+    if args._no_glob { config.ftp.glob = true; }
+    if args._no_passive_ftp { config.ftp.passive = false; }
+    if args._no_check_certificate { config.tls.check_certificate = ut_core::types::CheckCertMode::On; }
+    if args._no_iri { config.iri.enabled = false; }
+    if args._no_netrc { config.use_netrc = false; }
+    if args.netrc { config.use_netrc = true; }
+    let _ = args.glob; // glob=true is the default; --no-glob handled above
+
+    if args._no_cache { config.http.no_cache = true; }
+    if args._no_use_server_timestamps { config.use_server_timestamps = true; }
+    if args._no_if_modified_since { config.if_modified_since = true; }
+    if args._no_cookies { config.cookie.enabled = true; }
+    if args._no_hsts { config.hsts.enabled = true; }
+    if args.hsts { config.hsts.enabled = true; }
+    Ok(())
+}
+
+/// Parse a `--secure-protocol` argument string into a `SecureProtocol` value.
+///
+/// Accepts the following values (case-insensitive):
+/// * `"auto"` — automatically select the best protocol.
+/// * `"pfs"` — automatically select, PFS ciphers only.
+/// * `"tlsv1_2"`, `"tlsv1.2"`, or `"tls1.2"` — TLS 1.2 only.
+/// * `"tlsv1_3"`, `"tlsv1.3"`, or `"tls1.3"` — TLS 1.3 only.
+///
+/// Rejected (caller exits 2):
+/// * `"tlsv1"`, `"tlsv1.1"`, `"tls1.1"` — TLS 1.0/1.1 are unsupported by
+///   rustls; they are NOT silently upgraded to TLS 1.2 (an explicit request
+///   must not be silently re-interpreted).
+/// * `"sslv2"`, `"sslv3"` — deprecated/unsafe, rejected explicitly.
+/// * anything else — unknown value.
+///
+/// # Arguments
+/// * `s` — The protocol string from the command line.
+///
+/// # Returns
+/// `Ok(SecureProtocol)` on a known value, `Err(())` otherwise.
+fn parse_secure_protocol_arg(s: &str) -> Result<ut_core::SecureProtocol, ()> {
+    match s.to_ascii_lowercase().as_str() {
+        "auto" => Ok(ut_core::SecureProtocol::Auto),
+        "pfs" => Ok(ut_core::SecureProtocol::Pfs),
+        "tlsv1_2" | "tlsv1.2" | "tls1.2" => Ok(ut_core::SecureProtocol::TlsV1_2),
+        "tlsv1_3" | "tlsv1.3" | "tls1.3" => Ok(ut_core::SecureProtocol::TlsV1_3),
+        "tlsv1" | "tlsv1.1" | "tls1.1" => Err(()), // 不支持且不静默升级（审查安全2）
+        "sslv2" | "sslv3" => Err(()), // Deprecated/unsafe, reject explicitly
+        _ => Err(()),
+    }
+}
+
+/// Parse a `--prefer-family` argument string into an `AddressFamily` value.
+///
+/// Accepts the following values (case-insensitive):
+/// * `"ipv4"` or `"4"` — IPv4 only.
+/// * `"ipv6"` or `"6"` — IPv6 only.
+/// * `"prefer_ipv4"` or `"prefer-ipv4"` — prefer IPv4, fall back to IPv6.
+/// * `"prefer_ipv6"` or `"prefer-ipv6"` — prefer IPv6, fall back to IPv4.
+///
+/// Any unrecognized value returns `AddressFamily::Unspecified`.
+///
+/// # Arguments
+/// * `s` — The family string from the command line.
+///
+/// # Returns
+/// The resolved `AddressFamily` variant.
+fn parse_address_family_arg(s: &str) -> ut_core::AddressFamily {
+    // GNU wget accepts "IPv4", "IPv6", and "none" (case-insensitive).
+    // "IPv4" means *prefer* IPv4 (not IPv4-only); "IPv6" means *prefer* IPv6.
+    // "none" disables the preference.
+    match s.to_ascii_lowercase().as_str() {
+        "ipv4" | "4" | "ipv4-only" => ut_core::AddressFamily::PreferIpv4,
+        "ipv6" | "6" | "ipv6-only" => ut_core::AddressFamily::PreferIpv6,
+        "none" => ut_core::AddressFamily::Unspecified,
+        _ => ut_core::AddressFamily::Unspecified,
+    }
+}
+
+/// Parse `--progress` values including the colon-parameter forms GNU wget
+/// supports (report 8.3-4):
+///
+/// - `bar[:[force|noscroll]]`
+/// - `dot[:default|binary|mega|bytes=N[,spacing[,lines]]]`
+///
+/// Returns the style plus a `force_noscroll` override (`None` = leave the
+/// tty-based default).
+pub fn parse_progress_style_full(s: &str) -> (ut_core::ProgressStyle, Option<bool>) {
+    let lowered = s.to_ascii_lowercase();
+    let (kind, params) = match lowered.split_once(':') {
+        Some((k, p)) => (k, Some(p)),
+        None => (lowered.as_str(), None),
+    };
+
+    match kind {
+        "bar" => {
+            // bar:force → draw even on non-tty (override = Some(false):
+            // force_noscroll cleared); bar:noscroll → Some(true).
+            let force = params.map(|p| !p.split(',').any(|t| t.trim() == "force"));
+            (ut_core::ProgressStyle::Bar, force)
+        }
+        "dot" | "d" => {
+            let mut style = ut_core::ProgressStyle::Dot {
+                bytes_per_dot: 1024,
+                dots_per_line: 50,
+                spacing: 10,
+            };
+            if let Some(p) = params {
+                // dot:default | dot:binary | dot:mega | dot:bytes=N[,spacing[,lines]]
+                if let Some(rest) = p.strip_prefix("bytes=") {
+                    let mut it = rest.split(',');
+                    if let Some(n) = it.next().and_then(|v| v.parse::<usize>().ok()) {
+                        let spacing = it.next().and_then(|v| v.parse::<usize>().ok());
+                        let lines = it.next().and_then(|v| v.parse::<usize>().ok());
+                        style = ut_core::ProgressStyle::Dot {
+                            bytes_per_dot: n,
+                            dots_per_line: lines.unwrap_or(50),
+                            spacing: spacing.unwrap_or(10),
+                        };
+                    }
+                } else if p.contains("binary") {
+                    style = ut_core::ProgressStyle::Dot {
+                        bytes_per_dot: 1024,
+                        dots_per_line: 50,
+                        spacing: 10,
+                    };
+                } else if p.contains("mega") {
+                    style = ut_core::ProgressStyle::Dot {
+                        bytes_per_dot: 64 * 1024,
+                        dots_per_line: 50,
+                        spacing: 10,
+                    };
+                }
+                // dot:default and anything else keep the defaults.
+            }
+            (style, None)
+        }
+        "none" | "silent" => (ut_core::ProgressStyle::Silent, None),
+        "verbose" | "v" => (ut_core::ProgressStyle::Verbose, None),
+        _ => (ut_core::ProgressStyle::Bar, None),
+    }
+}
+
+
+/// Apply `--execute` commands to a configuration object.
+///
+/// Each command in the slice is expected to be a `key=value` pair. If the value
+/// is `"on"` or `"off"` it is treated as a boolean toggle; otherwise it is
+/// treated as a string assignment. Delegates to `WgetrcParser` for the actual
+/// application logic.
+///
+/// # Arguments
+/// * `config` — The mutable configuration to modify.
+/// * `commands` — The list of `key=value` command strings from `--execute`.
+pub fn apply_execute_commands(config: &mut ut_core::Config, commands: &[String]) -> Result<(), String> {
+    for cmd in commands {
+        let parts: Vec<&str> = cmd.splitn(2, '=').collect();
+        if parts.len() != 2 {
+            // GNU wget: invalid --execute command (no '=') → exit 2
+            return Err(format!("invalid --execute command \"{}\" (expected key=value)", cmd));
+        }
+        let key = parts[0].trim();
+        let value = parts[1].trim();
+        // GNU wget accepts on/yes/1 → true, off/no/0 → false
+        let v = value.trim();
+        let is_true = v.eq_ignore_ascii_case("on")
+            || v.eq_ignore_ascii_case("yes")
+            || v == "1";
+        let is_false = v.eq_ignore_ascii_case("off")
+            || v.eq_ignore_ascii_case("no")
+            || v == "0";
+        let result = if is_true || is_false {
+            crate::wgetrc::WgetrcParser::apply_onoff(key, is_true, config)
+        } else {
+            crate::wgetrc::WgetrcParser::apply_set(key, value, config)
+        };
+        if let Err(e) = result {
+            // GNU wget exits with WGET_EXIT_PARSE_ERROR (2) on unknown
+            // --execute commands. Propagate the error instead of silently
+            // discarding it.
+            return Err(format!("--execute \"{}\": {}", cmd, e));
+        }
+    }
+    Ok(())
+}

@@ -4,6 +4,7 @@
 //! including argument parsing, application logic, and internationalization.
 
 pub mod app;
+pub mod config_mapping;
 pub mod args;
 pub mod askpass;
 pub mod entry;
