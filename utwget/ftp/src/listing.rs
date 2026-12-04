@@ -185,8 +185,16 @@ pub fn parse_unix_listing(raw: &str) -> Vec<FtpEntry> {
 
 /// Parse a single line of a Unix-style FTP listing into an [`FtpEntry`].
 ///
-/// Expects the standard `ls -l` format with at least 8 whitespace-separated tokens:
-/// `permissions links owner group size month day [year|time] filename`.
+/// Accepts the standard `ls -l` format
+/// `permissions links owner group size month day [year|time] filename`
+/// as well as the **groupless** variant emitted by busybox ftpd / AIX /
+/// some IIS emulations:
+/// `permissions links owner size month day [year|time] filename`.
+///
+/// 协议审查 F2：此前强制 8 字段且把 parts[4] 当 size——无 group 列时
+/// size 位上是月份名，解析失败导致整行被静默丢弃（递归 FTP 对该类
+/// 服务器返回空列表）。现在以"月份令牌"定位日期三元组，按其位置
+/// 反推 size 与 owner/group 布局，两种格式均容忍。
 ///
 /// # Arguments
 /// * `line` - A single Unix listing line.
@@ -195,32 +203,61 @@ pub fn parse_unix_listing(raw: &str) -> Vec<FtpEntry> {
 /// `Some(FtpEntry)` if the line could be parsed, or `None` if it is malformed.
 fn parse_unix_entry(line: &str) -> Option<FtpEntry> {
     let parts: Vec<&str> = line.split_whitespace().collect();
-    if parts.len() < 8 {
+    if parts.len() < 7 {
         return None;
     }
 
     let perms = parts[0].to_string();
-    let is_dir = perms.as_bytes()[0] == b'd';
-    let is_symlink = perms.as_bytes()[0] == b'l';
-    let owner = parts[2].to_string();
-    let group = parts[3].to_string();
-    let size: u64 = parts[4].parse().ok()?;
+    let is_dir = perms.as_bytes().first() == Some(&b'd');
+    let is_symlink = perms.as_bytes().first() == Some(&b'l');
 
-    let date_str = format!("{} {} {}", parts[5], parts[6], parts[7]);
+    // Locate the date triple "month day year|time" by scanning for a month
+    // token whose preceding field parses as the size and whose following
+    // fields look like a day and a time/year. Scanning is required because
+    // the owner/group columns (present or absent) shift the month position,
+    // and a naive "first month-like token" scan would trip over users or
+    // groups literally named "mar"/"may".
+    let month_idx = parts.iter().enumerate()
+        .filter(|(i, p)| {
+            *i >= 4
+                && p.len() == 3
+                && month_to_num(p).is_some()
+        })
+        .map(|(i, _)| i)
+        .find(|&i| {
+            i + 2 < parts.len()
+                && parts[i - 1].parse::<u64>().is_ok()
+                && parts[i + 1].parse::<u32>().map(|d| (1..=31).contains(&d)).unwrap_or(false)
+                && (parts[i + 2].parse::<i32>().is_ok()
+                    || parts[i + 2].split(':').count() == 2)
+        })?;
+
+    let size: u64 = parts[month_idx - 1].parse().ok()?;
+
+    // Between links (parts[1]) and size (parts[month_idx-1]) sit the owner
+    // and, when present, the group columns.
+    let owner = parts.get(2).map(|s| s.to_string());
+    let group = if month_idx - 1 >= 4 {
+        parts.get(3).map(|s| s.to_string())
+    } else {
+        None
+    };
+
+    let date_str = format!("{} {} {}", parts[month_idx], parts[month_idx + 1], parts[month_idx + 2]);
     let date = parse_unix_date(&date_str);
 
-    // Reconstruct the remainder of the line after the first 8 whitespace-
-    // separated fields. This handles filenames and symlink targets that
-    // contain spaces.
+    // Reconstruct the remainder of the line after the date triple. This
+    // handles filenames and symlink targets that contain spaces.
     //
     // Unix listing format for symlinks:
     //   lrwxrwxrwx  1 user group  1024 Jan 15 10:30 linkname -> target
     // The ` -> ` delimiter separates the link name from the target.
+    let fields_before_name = month_idx + 3;
     let remainder = {
         let mut idx = 0;
         let mut fields_seen = 0;
         let bytes = line.as_bytes();
-        while idx < bytes.len() && fields_seen < 8 {
+        while idx < bytes.len() && fields_seen < fields_before_name {
             // Skip whitespace
             while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
                 idx += 1;
@@ -262,8 +299,8 @@ fn parse_unix_entry(line: &str) -> Option<FtpEntry> {
         size: Some(size),
         date,
         perms: Some(perms),
-        owner: Some(owner),
-        group: Some(group),
+        owner,
+        group,
     })
 }
 
