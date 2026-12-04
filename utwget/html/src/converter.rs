@@ -113,37 +113,25 @@ pub struct ConvertStats {
 /// ```
 pub struct LinkConverter;
 
-/// Mapping of HTML element names to their URL-containing attributes.
-///
-/// Each tuple represents (tag_name, attribute_name) where the attribute
-/// contains a URL that should be converted.
-const URL_ATTR_MAP: &[(&str, &str)] = &[
-    ("a", "href"),
-    ("area", "href"),
-    ("link", "href"),
-    ("img", "src"),
-    ("script", "src"),
-    ("iframe", "src"),
-    ("frame", "src"),
-    ("embed", "src"),
-    ("object", "data"),
-    ("source", "src"),
-    ("track", "src"),
-    ("video", "poster"),
-    ("body", "background"),
-    ("applet", "codebase"),
-];
-
 /// CSS selector for all elements with URL attributes.
 ///
 /// This selector matches all elements that have URL-containing attributes
 /// and should be processed during link conversion.
-const CONVERT_SELECTOR: &str = concat!(
-    "a[href], area[href], link[href], img[src], script[src], ",
-    "iframe[src], frame[src], embed[src], object[data], ",
-    "source[src], track[src], video[poster], body[background], ",
-    "applet[codebase], base[href]"
-);
+/// CSS selector covering EVERY (tag, attribute) pair of the shared
+/// `URL_ATTR_MAP`（审查 §3.4-A1：旧手写选择器是缩水副本，与提取侧
+/// 漂移）。`meta[content]` 参与选择仅为命中后跳过（内容是条件 URL，
+/// 不参与改写）；`base[href]` 参与选择用于 --convert-links-only 的
+/// base 移除路径。
+fn build_convert_selector() -> String {
+    let mut pairs: Vec<String> = Vec::new();
+    for (tag, attr) in crate::types::URL_ATTR_MAP {
+        let pair = format!("{}[{}]", tag, attr);
+        if !pairs.contains(&pair) {
+            pairs.push(pair);
+        }
+    }
+    pairs.join(", ")
+}
 
 impl Default for LinkConverter {
     fn default() -> Self {
@@ -283,10 +271,11 @@ impl LinkConverter {
         let convert_file_only = opts.convert_file_only;
         let base_for_resolve = base_parsed.clone();
         let current_dir_owned = current_dir.to_path_buf();
+        let convert_selector = build_convert_selector();
 
         let mut rewriter = HtmlRewriter::new(
             Settings {
-                element_content_handlers: vec![element!(CONVERT_SELECTOR, move |el| {
+                element_content_handlers: vec![element!(convert_selector.as_str(), move |el| {
                     let tag = el.tag_name().to_lowercase();
                     let tag_str = tag.as_str();
 
@@ -295,8 +284,21 @@ impl LinkConverter {
                         return Ok(());
                     }
 
-                    if let Some(attr_name) =
-                        URL_ATTR_MAP.iter().find(|(t, _)| *t == tag_str).map(|(_, a)| *a)
+                    // 审查 §3.4-A1：meta/base 参与选择器但不参与改写——
+                    // meta[content] 是条件 URL（http-equiv refresh 的判定
+                    // 在提取侧），base 由上面的 nullify 路径专门处理。
+                    if tag_str == "meta" || tag_str == "base" {
+                        return Ok(());
+                    }
+
+                    // 遍历该 tag 的全部 URL 属性（旧 .find() 只取第一个，
+                    // video[src]/audio[src/poster]/img[lowsrc/href] 等
+                    // 被下载却不被转换）。重复属性由 get_attribute 的
+                    // 首个命中兜底——HTML 中同名属性仅第一个生效。
+                    for attr_name in crate::types::URL_ATTR_MAP
+                        .iter()
+                        .filter(|(t, _)| *t == tag_str)
+                        .map(|(_, a)| *a)
                     {
                         if let Some(original_url) = el.get_attribute(attr_name) {
                             let original_url = original_url.trim().to_string();
@@ -383,7 +385,10 @@ impl LinkConverter {
                                     }
                                     let _ = el.set_attribute(attr_name, &rel);
                                     *count_a.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-                                    return Ok(());
+                                    // continue to the NEXT attribute of this
+                                    // tag (审查 §3.4-A1：旧 .find()+早退只处
+                                    // 理首个属性)。
+                                    continue;
                                 }
                             }
 

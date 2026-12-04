@@ -28,45 +28,8 @@ const INLINE_TAGS: &[&str] = &[
     "layer", "overlay", "table", "td", "th", "audio",
 ];
 
-/// Mapping of HTML element names to their URL-containing attributes.
-///
-/// Each tuple represents (tag_name, attribute_name) where the attribute
-/// contains a URL that should be extracted. A tag may appear multiple
-/// times (wget tag_url_attributes, html-url.c:141-169).
-const URL_ATTR_MAP: &[(&str, &str)] = &[
-    ("a", "href"),
-    ("applet", "code"),
-    ("applet", "codebase"),
-    ("area", "href"),
-    ("audio", "src"),
-    ("audio", "poster"),
-    ("bgsound", "src"),
-    ("body", "background"),
-    ("embed", "href"),
-    ("embed", "src"),
-    ("fig", "src"),
-    ("form", "action"),
-    ("frame", "src"),
-    ("iframe", "src"),
-    ("img", "src"),
-    ("img", "href"),
-    ("img", "lowsrc"),
-    ("input", "src"),
-    ("layer", "src"),
-    ("link", "href"),
-    ("object", "data"),
-    ("overlay", "src"),
-    ("script", "src"),
-    ("source", "src"),
-    ("table", "background"),
-    ("td", "background"),
-    ("th", "background"),
-    ("track", "src"),
-    ("video", "src"),
-    ("video", "poster"),
-    ("meta", "content"),
-    ("base", "href"),
-];
+use crate::types::URL_ATTR_MAP;
+
 
 /// CSS selector for all elements with URL attributes.
 ///
