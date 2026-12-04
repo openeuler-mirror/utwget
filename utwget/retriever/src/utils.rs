@@ -144,14 +144,44 @@ fn parse_proxy_url(proxy: &str) -> (String, u16, Option<zeroize::Zeroizing<Strin
         (None, None, addr)
     };
 
+    // Parse host:port. 协议审查 X3：此前无差别 rsplit_once(':')——
+    // 无端口的 IPv6 字面量（如 "http://::1" 或 "[2001:db8::1]"）被劈成
+    // host=":" port=1。方括号形式按 ']' 边界解析；裸 IPv6
+    // （多个冒号且无方括号）整体视为主机名并取默认端口。
+    let default_port = 8080u16;
+    if let Some(rest) = host_port.strip_prefix('[') {
+        let Some(close) = rest.find(']') else {
+            log::warn!("proxy URL has unclosed IPv6 bracket: {}", proxy);
+            return (host_port.to_string(), default_port, user, password);
+        };
+        let host = &rest[..close];
+        let after = &rest[close + 1..];
+        let port = match after.strip_prefix(':') {
+            Some(port_str) => port_str.parse::<u16>().unwrap_or_else(|_| {
+                log::warn!("proxy URL has invalid port '{}', using default {}", port_str, default_port);
+                default_port
+            }),
+            None => default_port,
+        };
+        return (host.to_string(), port, user, password);
+    }
+    if host_port.matches(':').count() > 1 {
+        // 裸 IPv6 字面量（无端口）：多个冒号不可能属于合法 host:port。
+        return (host_port.to_string(), default_port, user, password);
+    }
     if let Some((host, port_str)) = host_port.rsplit_once(':') {
+        if host.is_empty() {
+            // ":8080" 之类畸形输入：保持旧行为，警告后用默认端口。
+            log::warn!("proxy URL has invalid host '{}', using default port {}", host_port, default_port);
+            return (host_port.to_string(), default_port, user, password);
+        }
         let port = port_str.parse::<u16>().unwrap_or_else(|_| {
-            log::warn!("proxy URL has invalid port '{}', using default 8080", port_str);
-            8080
+            log::warn!("proxy URL has invalid port '{}', using default {}", port_str, default_port);
+            default_port
         });
         (host.to_string(), port, user, password)
     } else {
-        (host_port.to_string(), 8080, user, password)
+        (host_port.to_string(), default_port, user, password)
     }
 }
 
