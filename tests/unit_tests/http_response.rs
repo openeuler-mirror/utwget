@@ -597,3 +597,90 @@ fn test_not_modified_response_parsing() {
     assert!(!resp.is_redirect());
     assert_eq!(resp.headers.etag(), Some("\"abc123\""));
 }
+
+// =============================================================================
+// 协议审查 H4：obs-fold 折叠行处理
+// =============================================================================
+
+#[test]
+fn test_obs_fold_value_unfolded_onto_previous_header() {
+    // obs-fold 续行此前被丢弃（无冒号）或误解析为新头（含冒号），
+    // 折起的 Content-Disposition / Set-Cookie 丢数据。
+    let raw = concat!(
+        "HTTP/1.1 200 OK\r\n",
+        "Content-Disposition: attachment;\r\n",
+        "   filename=\"report.pdf\"\r\n",
+        "Content-Length: 0\r\n\r\n",
+    );
+    let resp = parse_response_head(raw.as_bytes()).unwrap();
+    assert_eq!(
+        resp.headers.get("Content-Disposition").unwrap(),
+        "attachment; filename=\"report.pdf\""
+    );
+}
+
+#[test]
+fn test_obs_fold_colon_continuation_is_not_parsed_as_new_header() {
+    let raw = concat!(
+        "HTTP/1.1 200 OK\r\n",
+        "X-Summary: totals;\r\n",
+        "\tnote: see below\r\n",
+        "X-Other: v\r\n\r\n",
+    );
+    let resp = parse_response_head(raw.as_bytes()).unwrap();
+    assert_eq!(
+        resp.headers.get("X-Summary").unwrap(),
+        "totals; note: see below"
+    );
+    assert!(resp.headers.get("note").is_none());
+    assert_eq!(resp.headers.get("X-Other").unwrap(), "v");
+}
+
+#[test]
+fn test_obs_fold_without_previous_header_is_dropped() {
+    let raw = b"HTTP/1.1 200 OK\r\n stale: orphan\r\nX-A: 1\r\n\r\n";
+    let resp = parse_response_head(raw).unwrap();
+    assert!(resp.headers.get("stale").is_none());
+    assert_eq!(resp.headers.get("X-A").unwrap(), "1");
+}
+
+// =============================================================================
+// 协议审查 H5：CL/TE 帧冲突处理
+// =============================================================================
+
+#[test]
+fn test_chunked_in_second_te_header_is_detected() {
+    // TE 拆成多个头字段时必须识别 chunked——只看第一个 TE 头会漏判，
+    // keep-alive 帧边界失步。
+    let raw = b"HTTP/1.1 200 OK\r\n\
+                Transfer-Encoding: gzip\r\n\
+                Transfer-Encoding: chunked\r\n\r\n";
+    let resp = parse_response_head(raw).unwrap();
+    assert!(resp.is_chunked());
+}
+
+#[test]
+fn test_chunked_token_in_comma_list_is_detected() {
+    let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n";
+    let resp = parse_response_head(raw).unwrap();
+    assert!(resp.is_chunked());
+}
+
+#[test]
+fn test_non_chunked_transfer_encoding_is_not_chunked() {
+    let raw = b"HTTP/1.1 200 OK\r\n\
+                Transfer-Encoding: gzip\r\n\
+                Transfer-Encoding: deflate\r\n\r\n";
+    let resp = parse_response_head(raw).unwrap();
+    assert!(!resp.is_chunked());
+}
+
+#[test]
+fn test_duplicate_content_length_first_value_wins() {
+    // 冲突的 Content-Length 仍按 wget 取首个值，但不静默（打告警）。
+    let raw = b"HTTP/1.1 200 OK\r\n\
+                Content-Length: 5\r\n\
+                Content-Length: 999\r\n\r\nhello";
+    let resp = parse_response_head(raw).unwrap();
+    assert_eq!(resp.content_length(), Some(5));
+}

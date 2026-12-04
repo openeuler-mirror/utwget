@@ -119,3 +119,40 @@ fn content_disposition_ignored_when_output_document_set() {
     let cd_applies = output_document.is_none();
     assert!(!cd_applies, "CD must be ignored when -O is given");
 }
+
+// =============================================================================
+// 协议审查 H3：1xx 中间响应数量上限（read_response_head）
+// =============================================================================
+
+fn interim_stream(count: usize) -> Vec<u8> {
+    let mut wire = String::new();
+    for _ in 0..count {
+        wire.push_str("HTTP/1.1 100 Continue\r\nX-Interim: drip\r\n\r\n");
+    }
+    wire.push_str("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+    wire.into_bytes()
+}
+
+#[test]
+fn test_flood_of_interim_responses_is_rejected() {
+    // 恶意服务器此前可以无限滴灌 100 Continue 拖住解析（无跳数限制，
+    // 仅受滴速 vs 读超时约束）。上限（10 个）之上必须 fail-closed。
+    let mut reader = Cursor::new(interim_stream(11));
+    let err = read_response_head(&mut reader).unwrap_err();
+    match err {
+        ut_retriever::RetrieveError::Protocol(ut_core::WgetError::MalformedResponse(msg)) => {
+            assert!(msg.contains("interim"), "unexpected message: {}", msg);
+        }
+        other => panic!("expected Protocol(MalformedResponse), got: {}", other),
+    }
+}
+
+#[test]
+fn test_bounded_interim_responses_still_skipped() {
+    // 正常交互（100 Continue、103 Early Hints）个位数封顶：上限之内
+    // 仍然全部跳过并返回最终响应。
+    let mut reader = Cursor::new(interim_stream(10));
+    let (resp, leftover) = read_response_head(&mut reader).unwrap();
+    assert_eq!(resp.status_code, 200);
+    assert!(leftover.is_empty());
+}
