@@ -79,6 +79,17 @@ pub enum WgetError {
     #[error("FTP protocol error: {0}")]
     FtpProtocol(String),
 
+    /// FTP transient negative completion (RFC 959 4yz reply, e.g. 425 "Can't
+    /// open data connection", 426 "Connection closed; transfer aborted").
+    ///
+    /// 协议审查 F1：4yz 是瞬时失败，wget 对 RETR 后的 4xx 应答返回
+    /// FTPRETRINT 并由 ftp_loop_internal 按 --tries 重试（ftp.c:
+    /// 1627-1664、1999-2013）；此前 4yz 落入 FtpProtocol 且不可重试，
+    /// 瞬时数据连接失败没有第二次机会。重试耗尽后 exit 8（exits.c
+    /// FTPRETRINT → WGET_EXIT_SERVER_ERROR）。
+    #[error("FTP transient error: {0}")]
+    FtpTransient(String),
+
     /// FTP file not found.
     #[error("FTP file not found: {0}")]
     FtpFileNotFound(String),
@@ -333,6 +344,10 @@ impl WgetError {
                 // mapped to ReadTimeout by classify_read_error).
                 | WgetError::ProtocolIo(_)
                 | WgetError::FtpIo(_)
+                // FTP 4yz transient negative completion (425/426/421/450/...)
+                // — wget maps these to FTPRETRINT/CONERROR and retries
+                // (审查协议 F1).
+                | WgetError::FtpTransient(_)
                 | WgetError::SocketError(_)
                 | WgetError::Http { status: 500..=599, .. }
                 | WgetError::BodyTruncated { .. }

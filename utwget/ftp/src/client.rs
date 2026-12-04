@@ -103,6 +103,11 @@ impl From<FtpError> for ut_core::WgetError {
             FtpError::CommandFailed { code, message } => {
                 if (500..=599).contains(&code) {
                     ut_core::WgetError::FtpServerError(format!("{} {}", code, message))
+                } else if (400..=499).contains(&code) {
+                    // 协议审查 F1：RFC 959 4yz = 瞬时负完成（425 数据
+                    // 连接打不开、426 传输中途断开…）。wget 映射为
+                    // FTPRETRINT 并按 --tries 重试（ftp.c:1627-1664）。
+                    ut_core::WgetError::FtpTransient(format!("{} {}", code, message))
                 } else {
                     ut_core::WgetError::FtpProtocol(format!("{} {}", code, message))
                 }
@@ -112,7 +117,16 @@ impl From<FtpError> for ut_core::WgetError {
             FtpError::ParseError(msg) => ut_core::WgetError::FtpProtocol(format!("parse: {}", msg)),
             FtpError::InvalidInput => ut_core::WgetError::FtpProtocol("invalid input".into()),
             FtpError::Io(e) => ut_core::WgetError::SocketError(e),
-            FtpError::Protocol(e) => ut_core::WgetError::FtpProtocol(format!("command: {}", e)),
+            FtpError::Protocol(e) => {
+                // 协议审查 F1：命令应答码错配中的 4yz 实际应答（如 PASV
+                // 收到 425）同样是瞬时失败；其余仍为协议违规。
+                if let FtpCommandError::UnexpectedCode { actual, .. } = &e {
+                    if (400..=499).contains(actual) {
+                        return ut_core::WgetError::FtpTransient(e.to_string());
+                    }
+                }
+                ut_core::WgetError::FtpProtocol(format!("command: {}", e))
+            }
         }
     }
 }
@@ -1537,5 +1551,49 @@ mod guard_tests {
         // ASCII control characters are rejected.
         assert!(validate_ftp_input("文件.txt").is_ok());
         assert!(validate_ftp_input("café.png").is_ok());
+    }
+}
+
+#[cfg(test)]
+mod transient_error_mapping_tests {
+    use super::*;
+
+    /// 协议审查 F1：RFC 959 4yz 是瞬时负完成（425 数据连接打不开等），
+    /// wget 映射 FTPRETRINT 并按 --tries 重试（ftp.c:1627-1664）。
+    /// 此前 4yz 落入 FtpProtocol 且不可重试，瞬时失败没有第二次机会。
+    #[test]
+    fn four_yz_command_failures_map_to_transient() {
+        let err: ut_core::WgetError = FtpError::CommandFailed {
+            code: 425,
+            message: "Can't open data connection".into(),
+        }
+        .into();
+        assert!(matches!(err, ut_core::WgetError::FtpTransient(_)), "got: {}", err);
+        assert!(err.is_retryable(), "4yz must be retryable per wget FTPRETRINT");
+        assert!(err.to_string().contains("425"));
+    }
+
+    #[test]
+    fn five_yz_stays_permanent_and_non_retryable() {
+        let err: ut_core::WgetError = FtpError::CommandFailed {
+            code: 553,
+            message: "Could not create file".into(),
+        }
+        .into();
+        assert!(matches!(err, ut_core::WgetError::FtpServerError(_)), "got: {}", err);
+        assert!(!err.is_retryable());
+    }
+
+    /// PASV 等命令收到 4yz 实际应答（UnexpectedCode）同样是瞬时失败。
+    #[test]
+    fn unexpected_four_yz_response_maps_to_transient() {
+        let err: ut_core::WgetError = FtpError::Protocol(FtpCommandError::UnexpectedCode {
+            expected: 227,
+            actual: 425,
+            message: "Can't open data connection".into(),
+        })
+        .into();
+        assert!(matches!(err, ut_core::WgetError::FtpTransient(_)), "got: {}", err);
+        assert!(err.is_retryable());
     }
 }

@@ -102,6 +102,8 @@ impl ExitStatus {
 
             WgetError::Http { status: 400..=599, .. }
             | WgetError::FtpServerError(_)
+            // FTPRETRINT 重试耗尽 → WGET_EXIT_SERVER_ERROR（exits.c:58）
+            | WgetError::FtpTransient(_)
             | WgetError::FtpFileNotFound(_)
             | WgetError::TooManyRedirects { .. } => ExitStatus::ServerError,
 
