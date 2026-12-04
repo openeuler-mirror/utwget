@@ -841,9 +841,11 @@ impl Retriever {
         let mut worst: Option<RetrieveError> = None;
         let mut last_outcome = RetrieveOutcome::SpiderOnly;
         for entry in matches {
-            if entry.is_symlink {
+            if entry.is_symlink && !self.config.ftp.retrieve_symlinks {
                 // Symlink targets are untrustworthy; wget follows only with
-                // --retr-symlinks.
+                // --retr-symlinks. 协议审查 F5：显式 --retr-symlinks 时与
+                // download_ftp_listing（条目下载分支）保持一致——按普通
+                // 文件下载链接目标，而不是无视该选项一律跳过。
                 debug!("skipping FTP symlink {} (no --retr-symlinks)", entry.name);
                 continue;
             }
