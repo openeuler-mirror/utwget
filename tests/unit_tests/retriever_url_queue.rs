@@ -34,7 +34,8 @@ fn test_url_queue_push_pop_single() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     assert!(!queue.is_empty());
     assert_eq!(queue.len(), 1);
@@ -68,7 +69,8 @@ fn test_url_queue_push_pop_multiple() {
             depth: 1,
             expect_html: true,
             expect_css: false,
-        });
+            redirect_follow: false,
+});
     }
 
     assert_eq!(queue.len(), 5);
@@ -102,7 +104,8 @@ fn test_url_queue_dedup_exact_match() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // Push same URL again - should be ignored
     queue.push(QueueEntry {
@@ -113,7 +116,8 @@ fn test_url_queue_dedup_exact_match() {
         expect_css: true,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // Only one entry should be in queue
     assert_eq!(queue.len(), 1);
@@ -132,7 +136,8 @@ fn test_url_queue_dedup_fragment() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // URL with fragment should be considered the same
     queue.push(QueueEntry {
@@ -143,7 +148,8 @@ fn test_url_queue_dedup_fragment() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // Only one entry should be in queue
     assert_eq!(queue.len(), 1);
@@ -161,7 +167,8 @@ fn test_url_queue_dedup_different_fragments() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // Different fragment but same base URL
     queue.push(QueueEntry {
@@ -172,7 +179,8 @@ fn test_url_queue_dedup_different_fragments() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // Only one entry should be in queue
     assert_eq!(queue.len(), 1);
@@ -190,7 +198,8 @@ fn test_url_queue_dedup_whitespace() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // URL with leading/trailing whitespace should be considered the same
     queue.push(QueueEntry {
@@ -201,7 +210,8 @@ fn test_url_queue_dedup_whitespace() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // Only one entry should be in queue
     assert_eq!(queue.len(), 1);
@@ -219,7 +229,8 @@ fn test_url_queue_different_urls_not_deduped() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     queue.push(QueueEntry {
         url: "http://example.com/page2.html".to_string(),
@@ -229,7 +240,8 @@ fn test_url_queue_different_urls_not_deduped() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // Both entries should be in queue
     assert_eq!(queue.len(), 2);
@@ -250,7 +262,8 @@ fn test_url_queue_max_depth_exceeded() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // Depth 1 - should be added
     queue.push(QueueEntry {
@@ -261,7 +274,8 @@ fn test_url_queue_max_depth_exceeded() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // Depth 2 - should be added (equal to max_depth)
     queue.push(QueueEntry {
@@ -272,7 +286,8 @@ fn test_url_queue_max_depth_exceeded() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // Depth 3 - should NOT be added (exceeds max_depth)
     queue.push(QueueEntry {
@@ -283,7 +298,8 @@ fn test_url_queue_max_depth_exceeded() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     assert_eq!(queue.len(), 3);
 }
@@ -302,7 +318,8 @@ fn test_url_queue_no_max_depth() {
             depth,
             expect_html: true,
             expect_css: false,
-        });
+            redirect_follow: false,
+});
     }
 
     assert_eq!(queue.len(), 101);
@@ -322,7 +339,8 @@ fn test_url_queue_is_visited_after_push() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     assert!(queue.is_visited("http://example.com/page.html"));
     assert!(!queue.is_visited("http://example.com/other.html"));
@@ -340,7 +358,8 @@ fn test_url_queue_is_visited_with_fragment() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // URL with fragment should also be considered visited
     assert!(queue.is_visited("http://example.com/page.html#section"));
@@ -358,7 +377,8 @@ fn test_url_queue_is_visited_after_pop() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     queue.pop();
 
@@ -395,7 +415,8 @@ fn test_url_queue_mark_visited_prevents_push() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     assert_eq!(queue.len(), 0);
 }
@@ -414,7 +435,8 @@ fn test_url_queue_clear() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     queue.push(QueueEntry {
         url: "http://example.com/page2.html".to_string(),
@@ -424,7 +446,8 @@ fn test_url_queue_clear() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     assert_eq!(queue.len(), 2);
     assert_eq!(queue.visited_count(), 2);
@@ -452,7 +475,8 @@ fn test_url_queue_visited_count() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     assert_eq!(queue.visited_count(), 1);
 
     queue.push(QueueEntry {
@@ -463,7 +487,8 @@ fn test_url_queue_visited_count() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     assert_eq!(queue.visited_count(), 2);
 
     // Duplicate should not increase count
@@ -475,7 +500,8 @@ fn test_url_queue_visited_count() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     assert_eq!(queue.visited_count(), 2);
 
     // mark_visited should increase count
@@ -495,7 +521,8 @@ fn test_queue_entry_clone() {
         depth: 2,
         expect_html: true,
         expect_css: false,
-    };
+        redirect_follow: false,
+};
 
     let cloned = entry.clone();
     assert_eq!(entry.url, cloned.url);
@@ -527,7 +554,8 @@ fn test_url_queue_fifo_order() {
             expect_css: false,
             redirect_count: 0,
     inline_requisite: false,
-    });
+            redirect_follow: false,
+});
     }
 
     // Pop should return in same order (FIFO)
@@ -551,7 +579,8 @@ fn test_url_queue_empty_url() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // Empty URL should still be added
     assert_eq!(queue.len(), 1);
@@ -570,7 +599,8 @@ fn test_url_queue_fragment_only() {
         expect_css: false,
         redirect_count: 0,
     inline_requisite: false,
-    });
+        redirect_follow: false,
+});
 
     // URL ending with # should be normalized
     assert!(queue.is_visited("http://example.com/page.html"));
@@ -600,7 +630,8 @@ fn queue_entry_tracks_redirect_count() {
         expect_css: false,
         redirect_count: seed.redirect_count + 1,
         inline_requisite: false,
-    };
+        redirect_follow: false,
+};
     assert_eq!(redirected.redirect_count, 1);
 
     let mut q = UrlQueue::new(Some(5));

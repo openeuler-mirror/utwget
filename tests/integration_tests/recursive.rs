@@ -15,7 +15,8 @@ fn test_url_queue_push_and_pop_bfs() {
         expect_html: true,
         expect_css: false,
         inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     queue.push(QueueEntry {
         redirect_count: 0,
         url: "http://example.com/b".into(),
@@ -24,7 +25,8 @@ fn test_url_queue_push_and_pop_bfs() {
         expect_html: true,
         expect_css: false,
         inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     assert_eq!(queue.len(), 2);
     let first = queue.pop().unwrap();
     assert_eq!(first.url, "http://example.com/a");
@@ -46,7 +48,8 @@ fn test_url_queue_dedup() {
         expect_html: true,
         expect_css: false,
         inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     queue.push(QueueEntry {
         redirect_count: 0,
         url: "http://example.com/page".into(),
@@ -55,7 +58,8 @@ fn test_url_queue_dedup() {
         expect_html: true,
         expect_css: false,
         inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     assert_eq!(queue.len(), 1);
 }
 
@@ -72,7 +76,8 @@ fn test_url_queue_dedup_ignores_fragment() {
         expect_html: true,
         expect_css: false,
         inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     queue.push(QueueEntry {
         redirect_count: 0,
         url: "http://example.com/page#section2".into(),
@@ -81,7 +86,8 @@ fn test_url_queue_dedup_ignores_fragment() {
         expect_html: true,
         expect_css: false,
         inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     assert_eq!(queue.len(), 1);
 }
 
@@ -98,7 +104,8 @@ fn test_url_queue_max_depth_filter() {
         expect_html: true,
         expect_css: false,
         inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     queue.push(QueueEntry {
         redirect_count: 0,
         url: "http://example.com/b".into(),
@@ -107,7 +114,8 @@ fn test_url_queue_max_depth_filter() {
         expect_html: true,
         expect_css: false,
         inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     queue.push(QueueEntry {
         redirect_count: 0,
         url: "http://example.com/c".into(),
@@ -116,7 +124,8 @@ fn test_url_queue_max_depth_filter() {
         expect_html: true,
         expect_css: false,
         inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     assert_eq!(queue.len(), 2);
 }
 
@@ -133,7 +142,8 @@ fn test_url_queue_visited_tracking() {
         expect_html: true,
         expect_css: false,
         inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     let _ = queue.pop();
     assert!(queue.is_visited("http://example.com/a"));
     assert!(!queue.is_visited("http://example.com/b"));
@@ -161,7 +171,8 @@ fn test_url_queue_clear() {
         expect_html: true,
         expect_css: false,
         inline_requisite: false,
-    });
+        redirect_follow: false,
+});
     assert_eq!(queue.len(), 1);
     queue.clear();
     assert!(queue.is_empty());
