@@ -44,17 +44,26 @@ pub enum RecursiveExitStatus {
     NoUrlsFound,
 }
 
-/// RAII guard for the parallel-recursive `active_count` atomic: increments
-/// on construction and decrements on drop, so EVERY exit path of the worker
-/// loop body (quota break, visited/robots continue, retrieve error, normal
-/// completion) reliably decrements the counter. A leak would keep
-/// active_count > 0 forever, and all workers would then spin in the
-/// queue-empty wait loop instead of exiting (process hang).
+/// RAII guard for the parallel-recursive `active_count` atomic: decrements
+/// on drop, so EVERY exit path of the worker loop body (quota break,
+/// visited/robots continue, retrieve error, normal completion) reliably
+/// decrements the counter. A leak would keep active_count > 0 forever, and
+/// all workers would then spin in the queue-empty wait loop instead of
+/// exiting (process hang).
+///
+/// The matching INCREMENT does NOT happen here: it is performed inside the
+/// queue-lock critical section together with the pop (see the worker loop).
+/// Incrementing at guard-construction time left a window where the URL was
+/// already popped but active_count was still 0, so another worker could
+/// observe "queue empty && active_count == 0" and exit for good, losing
+/// every URL the popped entry would have pushed (lost subtrees, review
+/// bug#1).
 struct ActiveGuard<'a>(&'a AtomicUsize);
 
 impl<'a> ActiveGuard<'a> {
-    fn new(counter: &'a AtomicUsize) -> ActiveGuard<'a> {
-        counter.fetch_add(1, Ordering::Relaxed);
+    /// Wrap a counter whose increment ALREADY happened (atomically with the
+    /// queue pop, under the queue lock). The guard only decrements on drop.
+    fn adopted(counter: &'a AtomicUsize) -> ActiveGuard<'a> {
         ActiveGuard(counter)
     }
 }
@@ -67,10 +76,12 @@ impl Drop for ActiveGuard<'_> {
 
 /// Test-only accessor exercising the private [`ActiveGuard`] from the
 /// integration test suite (`tests/unit_tests/recursive_parallel.rs`).
-/// Increments `counter` and returns a guard that decrements on drop.
+/// Simulates the production sequence — increment (as the worker loop does
+/// atomically with the pop) followed by a decrement-on-drop guard.
 #[doc(hidden)]
 pub fn test_guard(counter: &AtomicUsize) -> impl Drop + '_ {
-    ActiveGuard::new(counter)
+    counter.fetch_add(1, Ordering::Relaxed);
+    ActiveGuard::adopted(counter)
 }
 
 /// Recursive downloader for retrieving entire website trees.
@@ -550,10 +561,27 @@ impl RecursiveRetriever {
                         let css_extractor = CssExtractor;
 
                         loop {
-                            // Pop next URL from shared queue
+                            // Pop next URL from shared queue. The
+                            // active_count increment happens in the SAME
+                            // critical section as the pop (review bug#1):
+                            // incrementing later at guard-construction time
+                            // let another worker observe "queue empty &&
+                            // active_count == 0" between the two, exit for
+                            // good, and lose every URL the popped entry was
+                            // about to push (lost subtrees with -j >= 2).
+                            // Relaxed ordering suffices: the queue mutex's
+                            // release/acquire edge orders the increment
+                            // before any other worker's empty-queue
+                            // observation.
                             let entry = {
                                 let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
-                                q.pop()
+                                match q.pop() {
+                                    Some(e) => {
+                                        active_count.fetch_add(1, Ordering::Relaxed);
+                                        Some(e)
+                                    }
+                                    None => None,
+                                }
                             };
 
                             let Some(entry) = entry else {
@@ -570,15 +598,16 @@ impl RecursiveRetriever {
                                 continue;
                             };
 
-                            // Mark this worker as active before processing.
-                            // RAII guard: decremented on EVERY exit path of the
+                            // RAII guard: decrement on EVERY exit path of the
                             // loop body (quota break, visited/robots continue,
                             // retrieve error, normal completion). The previous
                             // manual fetch_sub at the end of the loop was
                             // skipped by three early-exit paths, permanently
                             // inflating active_count and hanging all workers
-                            // in the queue-empty wait loop above.
-                            let _active = ActiveGuard::new(&active_count);
+                            // in the queue-empty wait loop above. The matching
+                            // increment already happened atomically with the
+                            // pop.
+                            let _active = ActiveGuard::adopted(&active_count);
 
                             let url_str = entry.url.clone();
 
