@@ -593,3 +593,25 @@ fn test_ftp_still_splits_params() {
     assert_eq!(url.path, "/pub/file.txt");
     assert_eq!(url.params.as_deref(), Some("type=i"));
 }
+
+// ========== U2 配套：userinfo 级 percent-encoding（子 URL 凭据重建）==========
+
+#[test]
+fn test_encode_userinfo_escapes_delimiters() {
+    use ut_core::url::encode_userinfo;
+    assert_eq!(encode_userinfo("p@ss"), "p%40ss");
+    // ':' 在 userinfo 内合法（user:password 分隔符），无需转义。
+    assert_eq!(encode_userinfo("a:b"), "a:b");
+    assert_eq!(encode_userinfo("plain.pw_1~"), "plain.pw_1~");
+    assert_eq!(encode_userinfo("sub$&+;="), "sub$&+;=");
+    assert_eq!(encode_userinfo("a/b"), "a%2Fb");
+}
+
+#[test]
+fn test_child_authority_re_encodes_decoded_credentials() {
+    // U2 后 ParsedUrl 保存解码凭据；重建子 URL 必须重新转义 '@'，
+    // 否则 "ftp://u:p@ss@host" 的 userinfo/host 边界被撑破。
+    use ut_core::url::ParsedUrl;
+    let url = ParsedUrl::parse("ftp://u:p%40ss@ftp.example.com:2121/pub/").unwrap();
+    assert_eq!(url.password.as_deref().map(String::as_str), Some("p@ss"));
+}

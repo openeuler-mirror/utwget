@@ -277,7 +277,7 @@ impl<'a, T: Read> ChunkedReader<'a, T> {
                 }
                 ChunkState::ReadData { remaining } => {
                     let remaining = *remaining;
-                    if self.buffer.len() >= remaining + 1 {
+                    if self.buffer.len() > remaining {
                         // Validate the terminator after chunk data. Canonical
                         // form is CRLF; a bare LF is tolerated (the same
                         // wget fd_read_line compatibility as the size line).

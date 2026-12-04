@@ -1021,13 +1021,11 @@ fn test_decompressor_identity() {
     assert_eq!(output, data);
 }
 
-#[test]
-fn test_decompressor_unsupported_encoding() {
-    use ut_http::compression::content_encoding_value;
-    // Brotli ("br") is not a supported encoding; content_encoding_value returns None.
-    let result = content_encoding_value(Some("br"));
-    assert_eq!(result, None);
-}
+// `test_decompressor_unsupported_encoding` 已随 content_encoding_value 一并
+// 移除（审查协议 Z1）：该“取首个识别令牌”的辅助函数是死代码且语义危险
+// （`gzip, gzip` 会单次解码导致文件损坏）。生产解码门控是
+// retriever::utils::should_decompress_gzip——Content-Encoding 按整值精确
+// 匹配 gzip/x-gzip，`gzip, gzip`、`gzip, br` 等多令牌值一律原样保存。
 
 // ========== FtpResponse 解析测试 ==========
 
