@@ -119,15 +119,16 @@ pub trait Transport: Send {
     /// `true` if the connection is alive, `false` otherwise.
     fn is_alive(&self) -> bool;
 
-    /// Returns a reference to the transport as `Any`.
+    /// Take the underlying `TcpStream` out of the transport, for a TLS
+    /// upgrade (FTPS / HTTPS CONNECT).
     ///
-    /// This enables downcasting to concrete transport types.
-    fn as_any(&self) -> &dyn std::any::Any;
-
-    /// Returns a mutable reference to the transport as `Any`.
-    ///
-    /// This enables downcasting to concrete transport types.
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+    /// 审查 §3.4-A2：取代 `as_any_mut` + downcast —— TLS 升级不再依赖
+    /// 类型反射，trait 对象的抽象意义得以保留：mock、缓冲型或经代理
+    /// 包装的 Transport 返回 `None`，升级调用方报明确错误；只有真正
+    /// 持有 `TcpStream` 的实现覆写此方法。
+    fn into_tcp_stream(&mut self) -> Option<TcpStream> {
+        None
+    }
 }
 
 /// Specifies what operations to poll for.
@@ -395,14 +396,8 @@ impl Transport for TcpTransport {
         })
     }
 
-    /// Returns a reference to the transport as `Any`.
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    /// Returns a mutable reference to the transport as `Any`.
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
+    fn into_tcp_stream(&mut self) -> Option<TcpStream> {
+        self.take_stream().ok()
     }
 }
 

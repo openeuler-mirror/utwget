@@ -28,7 +28,7 @@ use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStor
 
 use super::policies::{load_crls_from_file, parse_cipher_list, parse_pinnedpubkey, PinnedPubKeyVerifier};
 use super::{TlsConfig, TlsConnector, TlsError, CheckCertMode};
-use crate::transport::{Interest, TcpTransport, Transport};
+use crate::transport::{Interest, Transport};
 use ut_core::SecureProtocol;
 
 // TLS 管道架构决策（架构 M5，2026-09-17 复核）：
@@ -468,16 +468,11 @@ impl TlsConnector for RustlsConnector {
         _port: u16,
         config: &TlsConfig,
     ) -> Result<Box<dyn Transport>, TlsError> {
-        let tcp_transport = tcp
-            .as_any_mut()
-            .downcast_mut::<TcpTransport>()
-            .ok_or_else(|| {
-                TlsError::HandshakeFailed("expected TcpTransport for TLS upgrade".into())
-            })?;
-
-        let stream = tcp_transport
-            .take_stream()
-            ?;
+        let stream = tcp.into_tcp_stream().ok_or_else(|| {
+            TlsError::HandshakeFailed(
+                "transport does not expose a TcpStream for TLS upgrade (mock or wrapped transports are not upgradeable)".into(),
+            )
+        })?;
 
         let client_config = Self::cached_config(config)?;
 
@@ -857,20 +852,6 @@ impl Transport for TlsTransport {
             // n > 0: there's pending data, connection is alive
             true
         }
-    }
-
-    /// Returns a reference to the transport as `Any`.
-    ///
-    /// Used for downcasting to concrete types.
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    /// Returns a mutable reference to the transport as `Any`.
-    ///
-    /// Used for downcasting to concrete types.
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
     }
 }
 
