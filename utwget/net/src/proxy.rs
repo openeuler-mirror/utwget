@@ -95,20 +95,51 @@ pub fn connect_via_proxy(
         .set_read_timeout(Some(read_timeout))
         .map_err(ProxyError::Io)?;
 
-    // Build CONNECT request.
+    stream
+        .set_read_timeout(Some(read_timeout))
+        .map_err(ProxyError::Io)?;
+
+    // 审查 §3.4-A4：CONNECT 握手（发请求 + 读响应 + leftover）下沉为
+    // establish_tunnel_on_stream 单一实现——H1/H2/FTPS 三处调用方共享。
+    let rest = establish_tunnel_on_stream(
+        &mut stream,
+        target_host,
+        target_port,
+        proxy_user,
+        proxy_password,
+    )?;
+
+    // Capture bytes that have ALREADY arrived past the head terminator
+    // (early push). The head-terminator read races against the proxy's
+    // push: data flushed immediately after the head may land in the
+    // socket buffer a hair later than our return. A short non-blocking
+    // drain grabs whatever is already in flight; anything that arrives
+    // later still surfaces as garbage at TLS/FTP layer use, which the
+    // caller must treat as a violation.
+    let leftover = drain_pending(&mut stream, rest)?;
+
+    Ok((stream, leftover))
+}
+
+/// Perform the CONNECT handshake on an ALREADY-CONNECTED proxy stream:
+/// send the request (shared builder) and read + parse the response
+/// (byte-level reads with a 64 KB head cap), returning the target-side
+/// status plus any bytes the proxy pushed past the head terminator.
+///
+/// 审查 §3.4-A4：单一实现供三条路径调用——`connect_via_proxy`（FTPS）、
+/// `retriever/connect.rs`（H1 HTTPS 隧道）、`h2_integration.rs`（H2 隧道）。
+/// 此前三处各自读取/校验响应，超时、错误分类与 leftover 语义互不相同。
+pub fn establish_tunnel_on_stream(
+    stream: &mut TcpStream,
+    target_host: &str,
+    target_port: u16,
+    proxy_user: Option<&str>,
+    proxy_password: Option<&str>,
+) -> Result<Vec<u8>, ProxyError> {
     // Sanitize target host and proxy credentials against CRLF/header injection:
     // any CR, LF or NUL byte would let the attacker smuggle additional request
     // lines into the CONNECT request. Reject outright instead of silently
     // stripping, since legitimate hostnames/credentials never contain them.
-    fn reject_crlf(label: &str, s: &str) -> Result<(), ProxyError> {
-        if s.as_bytes().iter().any(|&b| b == b'\r' || b == b'\n' || b == 0) {
-            return Err(ProxyError::InvalidConfig(format!(
-                "{} contains invalid control character (CR/LF/NUL)",
-                label
-            )));
-        }
-        Ok(())
-    }
     reject_crlf("target_host", target_host)?;
     // 协议审查 X2：凭据校验按"用户名必查、密码可选"——仅有用户名时
     // build_connect_request 会发空密码 Basic，此处的 CRLF 校验需对齐。
@@ -129,14 +160,37 @@ pub fn connect_via_proxy(
         .map_err(ProxyError::Io)?;
     stream.flush().map_err(ProxyError::Io)?;
 
-    // Read the response head with BYTE-LEVEL reads and hard caps (review
-    // bug#11). The previous `BufReader::read_line` loop had no line-length
-    // bound (a hostile proxy could drip bytes into unbounded memory) and —
-    // worse — left bytes past the head terminator inside the BufReader's
-    // internal buffer, which were silently dropped when the reader was
-    // dropped, desyncing the TLS handshake that follows. Here the head is
-    // read into a bounded buffer and everything past the terminator is
-    // returned to the caller.
+    let (status_code, status_line, rest) = read_connect_response(stream)?;
+
+    if status_code != 200 {
+        return Err(ProxyError::ProxyRejected {
+            status: status_code,
+            response: status_line.trim().to_string(),
+            body: String::from_utf8_lossy(&rest).trim().to_string(),
+        });
+    }
+
+    Ok(rest)
+}
+
+/// Reject CR/LF/NUL bytes that would enable request/header smuggling.
+fn reject_crlf(label: &str, s: &str) -> Result<(), ProxyError> {
+    if s.as_bytes().iter().any(|&b| b == b'\r' || b == b'\n' || b == 0) {
+        return Err(ProxyError::InvalidConfig(format!(
+            "{} contains invalid control character (CR/LF/NUL)",
+            label
+        )));
+    }
+    Ok(())
+}
+
+/// Read the CONNECT response head with BYTE-LEVEL reads and hard caps
+/// (review bug#11). Returns `(status_code, status_line, bytes_past_head)`.
+/// The previous `BufReader::read_line` loop had no line-length bound and
+/// silently dropped bytes past the head terminator; here the head is read
+/// into a bounded buffer and everything past the terminator is returned
+/// to the caller.
+fn read_connect_response(stream: &mut TcpStream) -> Result<(u16, String, Vec<u8>), ProxyError> {
     const MAX_HEAD_BYTES: usize = 64 * 1024;
 
     let mut buf: Vec<u8> = Vec::with_capacity(1024);
@@ -168,40 +222,7 @@ pub fn connect_via_proxy(
         .ok_or_else(|| ProxyError::InvalidResponse("proxy response has no status line".into()))?;
     let status_line = String::from_utf8_lossy(&head[..status_line_end]).to_string();
     let status_code = parse_proxy_status(&status_line)?;
-
-    // Check for successful connection
-    if status_code != 200 {
-        // Drain a bounded amount of the error body for diagnostics.
-        let mut body_bytes = rest.to_vec();
-        let mut tmp = [0u8; 1024];
-        while body_bytes.len() < MAX_HEAD_BYTES {
-            match stream.read(&mut tmp) {
-                Ok(0) => break,
-                Ok(n) => body_bytes.extend_from_slice(&tmp[..n]),
-                Err(_) => break,
-            }
-        }
-        return Err(ProxyError::ProxyRejected {
-            status: status_code,
-            response: status_line.trim().to_string(),
-            body: String::from_utf8_lossy(&body_bytes).trim().to_string(),
-        });
-    }
-
-    stream
-        .set_read_timeout(Some(read_timeout))
-        .map_err(ProxyError::Io)?;
-
-    // Capture bytes that have ALREADY arrived past the head terminator
-    // (early push). The head-terminator read races against the proxy's
-    // push: data flushed immediately after the head may land in the
-    // socket buffer a hair later than our return. A short non-blocking
-    // drain grabs whatever is already in flight; anything that arrives
-    // later still surfaces as garbage at TLS/FTP layer use, which the
-    // caller must treat as a violation.
-    let leftover = drain_pending(&mut stream, rest.to_vec())?;
-
-    Ok((stream, leftover))
+    Ok((status_code, status_line, rest.to_vec()))
 }
 
 /// Drain bytes already buffered in the socket without blocking: switch to

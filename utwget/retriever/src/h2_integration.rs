@@ -326,70 +326,32 @@ impl H2Retriever {
                 )))?;
         }
 
-        // Shared CONNECT request builder (arch 6.3-9), same as the H1 path,
-        // with the same credential precedence (--proxy-user first, URL-
-        // embedded proxy userinfo fallback).
-        let connect_req = ut_net::proxy::build_connect_request(
+        // 审查 §3.4-A4：CONNECT 握手下沉 net::proxy 单一实现（与 H1、
+        // FTPS 路径共享读取/校验/leftover 语义），替代此处的逐字节
+        // 手写隧道读取。凭据优先级与 H1 路径一致。
+        let leftover = ut_net::proxy::establish_tunnel_on_stream(
+            &mut stream,
             host,
             port,
             config.proxy.proxy_user.as_deref().or(proxy.user.as_ref().map(|s| s.as_str())),
             config.proxy.proxy_password.as_ref().map(|p| p.as_str()).or(proxy.password.as_ref().map(|s| s.as_str())),
-        );
-        debug!("CONNECT request: {}", crate::utils::redact_sensitive_headers(connect_req.trim()));
-        stream.write_all(connect_req.as_bytes())
-            .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                format!("failed to send CONNECT request: {}", e)
-            )))?;
-        stream.flush()
-            .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                format!("failed to flush CONNECT request: {}", e)
-            )))?;
+        )
+        .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
+            format!("proxy CONNECT failed: {}", e)
+        )))?;
 
-        // Read CONNECT response. NOTE (arch 3.3.2): this intentionally does
-        // NOT reuse read_response_head — that helper performs buffered reads
-        // and returns post-header bytes as `leftover`, which would have to
-        // be re-injected before the TLS handshake. The H2 path converts the
-        // socket to a tokio stream, so byte-exact reads (no over-read) are
-        // the simplest correct approach; status parsing below is shared.
-        let mut response = String::new();
-        let mut buf = [0u8; 1];
-        // 架构 H-11：逐字节读取保持"不越过头部边界、无 TLS 握手字节
-        // 丢失"的语义，但必须设长度上限——恶意/异常代理永不发送
-        // 终止空行时，此循环无界累积内存（H1 路径 response.rs 有
-        // 64KB 头部上限，此处对齐）。
-        const MAX_CONNECT_RESPONSE: usize = 64 * 1024;
-        loop {
-            let n = stream.read(&mut buf)
-                .map_err(|e| RetrieveError::Protocol(WgetError::Http2(
-                    format!("failed to read CONNECT response: {}", e)
-                )))?;
-            if n == 0 {
-                return Err(RetrieveError::Protocol(WgetError::Http2(
-                    "proxy connection closed".into()
-                )));
-            }
-            response.push(buf[0] as char);
-            if response.ends_with("\r\n\r\n") {
-                break;
-            }
-            if response.len() > MAX_CONNECT_RESPONSE {
-                return Err(RetrieveError::Protocol(WgetError::Http2(format!(
-                    "proxy CONNECT response exceeds {} bytes; abandoning",
-                    MAX_CONNECT_RESPONSE
-                ))));
-            }
-        }
-
-        // Shared status-line parser (arch 6.3-9).
-        let status_line = response.lines().next().unwrap_or("");
-        debug!("CONNECT response: {}", status_line);
-        let status_code = ut_net::proxy::parse_connect_status(status_line);
-        if status_code != Some(200) {
+        // 旧逐字节路径保证"不越过头部边界"——字节留在 socket 内，若代
+        // 理提前推送会变成 TLS 握手垃圾。统一实现返回 leftover，非空即
+        // fail-closed（比静默失步更安全）。
+        if !leftover.is_empty() {
             return Err(RetrieveError::Protocol(WgetError::Http2(format!(
-                "proxy CONNECT failed: {}",
-                status_line
+                "proxy sent {} unexpected byte(s) after the CONNECT response; \
+                 refusing to start TLS out of sync",
+                leftover.len()
             ))));
         }
+
+        debug!("CONNECT tunnel established, performing TLS handshake");
 
         // Convert std TcpStream to tokio TcpStream for async HTTP/2
         stream.set_nonblocking(true)

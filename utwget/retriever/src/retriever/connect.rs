@@ -293,43 +293,24 @@ impl Retriever {
         proxy_user: Option<&str>,
         proxy_password: Option<&str>,
     ) -> Result<(std::net::TcpStream, Vec<u8>), RetrieveError> {
-        // Shared CONNECT request builder (arch 6.3-9: one implementation of
-        // request construction + status parsing for the H1/H2/proxy paths).
-        // Credential precedence matches the plain-HTTP proxy path and wget's
-        // initialize_proxy_configuration (http.c:2021-2052): --proxy-user/
-        // --proxy-password first, URL-embedded proxy userinfo as fallback.
-        // The previous code only read the config, so
-        // https_proxy=http://user:pass@proxy/ authenticated for plain HTTP
-        // but not for HTTPS tunneling (P2-3).
-        let connect_req = ut_net::proxy::build_connect_request(
+        // 审查 §3.4-A4：CONNECT 握手下沉 net::proxy 单一实现（与 H2、
+        // FTPS 路径共享读取/校验/leftover 语义）。凭据优先级保持：
+        // --proxy-user/--proxy-password 先、URL 内嵌代理 userinfo 兜底
+        // （wget initialize_proxy_configuration, http.c:2021-2052）。
+        let leftover = ut_net::proxy::establish_tunnel_on_stream(
+            stream,
             host,
             port,
             proxy_user,
             proxy_password,
-        );
-        debug!("CONNECT request: {}", crate::utils::redact_sensitive_headers(&connect_req));
-        stream.write_all(connect_req.as_bytes()).map_err(RetrieveError::Io)?;
-        stream.flush().map_err(RetrieveError::Io)?;
+        )
+        .map_err(|e| {
+            RetrieveError::Protocol(WgetError::Other(format!("proxy CONNECT: {}", e)))
+        })?;
 
-        // Use read_response_head to properly parse the CONNECT response and
-        // preserve any leftover bytes read beyond the header boundary.
-        let (response, leftover) = read_response_head(stream)?;
-        let status_line = format!("{} {} {}", response.version, response.status_code, response.reason);
-        debug!("CONNECT response: {}", status_line);
-
-        let status_ok = ut_net::proxy::parse_connect_status(&status_line) == Some(200)
-            || response.status_code == 200;
-
-        if !status_ok {
-            return Err(RetrieveError::Protocol(WgetError::Other(format!(
-                "proxy CONNECT failed: {}",
-                status_line
-            ))));
-        }
-
-        // Validate leftover bytes: a well-formed CONNECT 200 response has no body.
-        // Leftover data could be from a malicious proxy injecting data into the
-        // TLS handshake. Log a warning if unexpected data is present.
+        // Validate leftover bytes: a well-formed CONNECT 200 response has
+        // no body. Leftover data could be a malicious proxy injecting into
+        // the TLS handshake — warn (H1 路径保持既有 warn-but-proceed 语义).
         if !leftover.is_empty() {
             warn!(
                 "proxy CONNECT response contained {} unexpected bytes after header; \
@@ -341,7 +322,8 @@ impl Retriever {
         // Return the stream and any leftover bytes for TLS wrapping
         let cloned = stream.try_clone().map_err(RetrieveError::Io)?;
         Ok((cloned, leftover))
-    }}
+    }
+}
 
 ///
 /// This lets the binary-safe response reader work
