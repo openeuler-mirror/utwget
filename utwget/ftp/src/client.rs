@@ -275,6 +275,14 @@ impl FtpClient {
             self.is_ipv6 = true;
         }
 
+        // 协议审查 F3：EPSV/PASV 的选择依据应是控制套接字的实际地址族
+        // （wget 按控制连接族选 EPSV，ftp-basic.c）——仅凭主机字面量判断
+        // 时，AAAA-only 域名解析到 IPv6 仍走 PASV，IPv6-only 客户端的
+        // 数据连接不可达。以连接后的本地地址族为准。
+        if let Ok(local) = stream.local_addr() {
+            self.is_ipv6 = local.is_ipv6();
+        }
+
         let mut transport: Box<dyn Transport> =
             Box::new(BufferedTransport::new(Box::new(stream)));
         let welcome = FtpResponse::read(transport.as_mut())?;
@@ -325,6 +333,12 @@ impl FtpClient {
             return Err(FtpError::Connect(format!(
                 "server refused connection: {} {}", welcome.code, welcome.text
             )));
+        }
+
+        // 协议审查 F3：与 connect() 一致——按控制套接字的实际地址族
+        // 判定 EPSV/PASV，覆盖 FTPS 预建连接等路径。
+        if let Some(local) = transport.local_addr() {
+            self.is_ipv6 = local.is_ipv6();
         }
 
         self.ctrl = Some(transport);
