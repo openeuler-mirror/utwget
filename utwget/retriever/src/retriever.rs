@@ -51,6 +51,25 @@ use ut_warc::WarcWriterImpl;
 
 use crate::dns::{is_private_ip, dns_cache, DNS_CACHE_TTL};
 
+/// Shared per-session state: cookie jar, .netrc credentials and the HSTS
+/// store. Retriever owns these behind `Arc<Mutex<>>`; `session_context()`
+/// snapshots the handles and `adopt_session_context()` points a second
+/// Retriever at the SAME instances, so parallel recursive workers and
+/// concurrent batch workers share login state and persist it on exit
+/// (review bug#4 — previously every worker loaded its own copy, cookies
+/// received by one worker were invisible to the others, and worker
+/// cookies were never saved).
+#[derive(Clone)]
+pub struct SessionContext {
+    /// Shared cookie jar handle.
+    pub cookie_jar: std::sync::Arc<std::sync::Mutex<CookieJar>>,
+    /// Shared .netrc database handle.
+    pub netrc: std::sync::Arc<std::sync::Mutex<NetrcDb>>,
+    /// Shared HSTS store handle.
+    #[cfg(feature = "hsts")]
+    pub hsts: std::sync::Arc<std::sync::Mutex<HstsStore>>,
+}
+
 /// Main file retriever for downloading URLs.
 ///
 /// The `Retriever` handles all aspects of downloading files including:
@@ -80,12 +99,17 @@ pub struct Retriever {
     /// Progress display for reporting download progress to the user.
     pub(crate) progress: Box<dyn ProgressDisplay>,
     /// Cookie jar for managing received and sent cookies.
-    cookie_jar: CookieJar,
+    ///
+    /// Behind `Arc<Mutex<>>` so multiple Retrievers can adopt the SAME
+    /// session state (review bug#4): previously every parallel/batch
+    /// worker loaded its own jar, cookies received by one worker were
+    /// invisible to the others, and worker cookies were never persisted.
+    cookie_jar: std::sync::Arc<std::sync::Mutex<CookieJar>>,
     /// .netrc credentials database for automatic authentication.
-    netrc: NetrcDb,
+    netrc: std::sync::Arc<std::sync::Mutex<NetrcDb>>,
     /// HSTS (HTTP Strict Transport Security) cache for HTTPS upgrade policy.
     #[cfg(feature = "hsts")]
-    hsts: HstsStore,
+    hsts: std::sync::Arc<std::sync::Mutex<HstsStore>>,
     /// Composite filter for URL inclusion/exclusion rules.
     url_filter: CompositeFilter,
     /// Registry tracking downloaded files and URL redirections.
@@ -302,10 +326,10 @@ impl Retriever {
         let mut retriever = Retriever {
             config,
             progress,
-            cookie_jar,
-            netrc,
+            cookie_jar: std::sync::Arc::new(std::sync::Mutex::new(cookie_jar)),
+            netrc: std::sync::Arc::new(std::sync::Mutex::new(netrc)),
             #[cfg(feature = "hsts")]
-            hsts: hsts_store,
+            hsts: std::sync::Arc::new(std::sync::Mutex::new(hsts_store)),
             url_filter,
             download_registry: std::sync::Arc::new(std::sync::Mutex::new(DownloadRegistry::new())),
             auth_dispatcher: AuthDispatcher::new(),
@@ -570,11 +594,15 @@ impl Retriever {
         #[cfg(feature = "hsts")]
         {
             if self.config.hsts.enabled {
-                let upgraded = self.hsts.should_upgrade(
-                    &effective_url.host,
-                    effective_url.port,
-                    effective_url.scheme,
-                );
+                let upgraded = self
+                    .hsts
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .should_upgrade(
+                        &effective_url.host,
+                        effective_url.port,
+                        effective_url.scheme,
+                    );
                 if upgraded != effective_url.scheme {
                     debug!("HSTS: upgrading {} to HTTPS", effective_url.display());
                     effective_url.scheme = upgraded;
@@ -1363,9 +1391,11 @@ impl Retriever {
         opts: &RequestOptions,
     ) -> (Option<String>, Option<ut_core::types::Credentials>, HttpRequest) {
         // Remove expired cookies before each request
-        self.cookie_jar.remove_expired();
-
-        let cookie_str = self.cookie_jar.serialize_for_header(&url.host, &url.path, url.scheme);
+        let cookie_str = {
+            let mut jar = self.cookie_jar.lock().unwrap_or_else(|e| e.into_inner());
+            jar.remove_expired();
+            jar.serialize_for_header(&url.host, &url.path, url.scheme)
+        };
         let creds = self.resolve_credentials(url);
         let auth_header = if opts.auth_without_challenge {
             if let Some(ref c) = creds {
@@ -1624,7 +1654,10 @@ impl Retriever {
         {
             if self.config.hsts.enabled && url.scheme == Scheme::Https {
                 if let Some(sts) = response.headers.get("strict-transport-security") {
-                    self.hsts.add_from_header(&url.host, url.port, sts);
+                    self.hsts
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .add_from_header(&url.host, url.port, sts);
                 }
             }
         }
@@ -2427,7 +2460,10 @@ impl Retriever {
         if let (Some(ref u), Some(ref p)) = (&self.config.http.user, &self.config.http.password) {
             return Some(ut_core::types::Credentials::new(u.clone(), p.as_str()));
         }
-        self.netrc.lookup(&url.host)
+        self.netrc
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .lookup(&url.host)
     }
 
     /// Process Set-Cookie headers from an HTTP response and update the cookie jar.
@@ -2442,12 +2478,15 @@ impl Retriever {
         }
         for cookie_header in headers.set_cookies() {
             // RFC 6265bis §5.5：非安全连接收到的 cookie 不得覆写 Secure cookie
-            self.cookie_jar.parse_set_cookie(
-                cookie_header,
-                &url.host,
-                &url.path,
-                url.scheme.is_secure(),
-            );
+            self.cookie_jar
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .parse_set_cookie(
+                    cookie_header,
+                    &url.host,
+                    &url.path,
+                    url.scheme.is_secure(),
+                );
         }
     }
 
@@ -2678,9 +2717,34 @@ impl Retriever {
         }
     }
 
-    /// Get a reference to the cookie jar.
-    pub fn cookie_jar(&self) -> &CookieJar {
-        &self.cookie_jar
+    /// Get a handle to the session cookie jar. The jar lives behind
+    /// `Arc<Mutex<>>` so parallel/batch workers can adopt the same session
+    /// state via [`SessionContext`] (review bug#4).
+    pub fn cookie_jar(&self) -> std::sync::Arc<std::sync::Mutex<CookieJar>> {
+        self.cookie_jar.clone()
+    }
+
+    /// Snapshot the session state handles (cookies, netrc, HSTS) for
+    /// sharing with other Retrievers.
+    pub fn session_context(&self) -> SessionContext {
+        SessionContext {
+            cookie_jar: self.cookie_jar.clone(),
+            netrc: self.netrc.clone(),
+            #[cfg(feature = "hsts")]
+            hsts: self.hsts.clone(),
+        }
+    }
+
+    /// Adopt a shared session context: from this point the retriever reads
+    /// and writes the SAME cookie jar / netrc / HSTS instances as the
+    /// retriever the context was snapshotted from (review bug#4).
+    pub fn adopt_session_context(&mut self, ctx: SessionContext) {
+        self.cookie_jar = ctx.cookie_jar;
+        self.netrc = ctx.netrc;
+        #[cfg(feature = "hsts")]
+        {
+            self.hsts = ctx.hsts;
+        }
     }
 
     /// Get a reference to the URL filter.
@@ -2849,12 +2913,15 @@ impl Retriever {
     /// enabled. Errors are logged as warnings rather than propagated, so a
     /// save failure never masks the download result.
     pub fn save_state(&self) {
-        // Save cookies
+        // Save cookies: the session jar is shared with any parallel/batch
+        // workers (review bug#4), so this single save persists every
+        // worker's session updates.
         if let Some(ref cookie_file) = self.config.cookie.output_file {
             // 0600 must be applied AT OPEN TIME (mode(0o600)): the previous
             // open-then-chmod sequence left a world/group-readable window
             // containing session auth tokens (arch M2 — same fix as the
             // HSTS writer, hsts.rs).
+            let jar = self.cookie_jar.lock().unwrap_or_else(|e| e.into_inner());
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt;
@@ -2866,10 +2933,9 @@ impl Retriever {
                     .open(cookie_file)
                 {
                     Ok(file) => {
-                        if let Err(e) = self.cookie_jar.save_to_writer(
-                            file,
-                            self.config.cookie.keep_session_cookies,
-                        ) {
+                        if let Err(e) =
+                            jar.save_to_writer(file, self.config.cookie.keep_session_cookies)
+                        {
                             warn!("failed to save cookies to {}: {}", cookie_file.display(), e);
                         }
                     }
@@ -2885,10 +2951,9 @@ impl Retriever {
                     .open(cookie_file)
                 {
                     Ok(file) => {
-                        if let Err(e) = self.cookie_jar.save_to_writer(
-                            file,
-                            self.config.cookie.keep_session_cookies,
-                        ) {
+                        if let Err(e) =
+                            jar.save_to_writer(file, self.config.cookie.keep_session_cookies)
+                        {
                             warn!("failed to save cookies to {}: {}", cookie_file.display(), e);
                         }
                     }
@@ -2905,7 +2970,8 @@ impl Retriever {
                     std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".wget-hsts"))
                 });
                 if let Some(ref path) = hsts_path {
-                    if let Err(e) = self.hsts.save_to_file(path) {
+                    let store = self.hsts.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Err(e) = store.save_to_file(path) {
                         warn!("failed to save HSTS to {}: {}", path.display(), e);
                     }
                 }

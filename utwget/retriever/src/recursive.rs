@@ -518,6 +518,13 @@ impl RecursiveRetriever {
         // collectively download N×quota.
         let shared_bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
 
+        // Review bug#4: all workers adopt the parent retriever's session
+        // state (cookie jar / netrc / HSTS). Previously each worker loaded
+        // its own copies from disk: cookies received by one worker were
+        // invisible to the others, and worker cookies were never persisted
+        // (only the parent's save_state ran at exit).
+        let session_ctx = self.retriever.session_context();
+
         // Use std::thread::scope for scoped threads (no 'static needed)
         // active_count tracks workers currently processing a URL. A worker
         // only exits when the queue is empty AND active_count == 0, preventing
@@ -538,6 +545,7 @@ impl RecursiveRetriever {
                 let active_count = active_count.clone();
                 let shared_registry = shared_registry.clone();
                 let shared_bytes = shared_bytes.clone();
+                let session_ctx = session_ctx.clone();
                 let robots_store = robots_store.clone();
                 let robots_parser = robots_parser.clone();
                 let stats_bytes_local = self.stats_bytes.clone();
@@ -567,6 +575,10 @@ impl RecursiveRetriever {
                         // Review bug#2: enforce --quota against the
                         // session-wide byte total, not this worker's count.
                         retriever.set_shared_downloaded(shared_bytes.clone());
+                        // Review bug#4: adopt the parent's cookie/netrc/HSTS
+                        // session so Set-Cookie received by any worker is
+                        // visible everywhere and persisted on exit.
+                        retriever.adopt_session_context(session_ctx.clone());
                         let html_extractor = HtmlExtractor;
                         let css_extractor = CssExtractor;
 
