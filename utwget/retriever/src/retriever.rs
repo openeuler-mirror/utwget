@@ -1968,7 +1968,9 @@ impl Retriever {
                 // record (looping on partial TCP writes). Do NOT "fix" this
                 // to io::Write::write_all — Box<dyn Transport> is not
                 // std::io::Write.
-                tls_stream.write(&serialized).map_err(|e| RetrieveError::Protocol(WgetError::ProtocolIo(format!("write error: {}", e))))?;
+                // 协议审查 Y2：请求写出后失败是终态（RequestWriteFailed），
+                // 不进入重试——重试会重放可能已到达服务器的非幂等请求。
+                tls_stream.write(&serialized).map_err(|e| RetrieveError::Protocol(WgetError::RequestWriteFailed(e.to_string())))?;
 
                 let (response, leftover) = {
                     let mut reader = TransportRead::new(&mut tls_stream);
@@ -2017,7 +2019,8 @@ impl Retriever {
                 let serialized = request.serialize().map_err(RetrieveError::Io)?;
                 debug!("HTTPS request:\n{}", crate::utils::redact_sensitive_headers(&String::from_utf8_lossy(&serialized)));
                 // write-all semantics: see the proxy-tunnel call site above.
-                tls_stream.write(&serialized).map_err(|e| RetrieveError::Protocol(WgetError::ProtocolIo(format!("write error: {}", e))))?;
+                // 协议审查 Y2：写出后失败终态，不重放（RequestWriteFailed）。
+                tls_stream.write(&serialized).map_err(|e| RetrieveError::Protocol(WgetError::RequestWriteFailed(e.to_string())))?;
 
                 let (response, leftover) = {
                     let mut reader = TransportRead::new(&mut tls_stream);
