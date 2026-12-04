@@ -1,6 +1,7 @@
 // FTP 目录列表解析单元测试
 
 use ut_ftp::listing::{parse_listing, parse_unix_listing, parse_windows_listing, parse_vms_listing};
+use ut_ftp::{FtpClient, FtpError};
 use chrono::{Datelike, Timelike};
 
 // ========== UNIX 格式列表解析测试 ==========
@@ -600,4 +601,33 @@ fn test_unix_listing_standard_eight_fields_still_parses() {
     assert_eq!(entries[0].size, Some(123456));
     assert_eq!(entries[0].owner.as_deref(), Some("owner"));
     assert_eq!(entries[0].group.as_deref(), Some("group"));
+}
+
+// ========== 协议审查 F4：FTP URL 非法端口报错（不再静默成 21）==========
+
+#[test]
+fn test_ftp_url_invalid_port_is_an_error() {
+    // 此前 "host:abc" 的端口被 unwrap_or(21) 静默替换——wget 报
+    // HOSTERR 终态。fetch/download 在解析期即失败，不发起网络连接。
+    use std::io::sink;
+    let mut client = FtpClient::new();
+    let err = client.download("ftp://example.com:abc/file.txt", &mut sink(), None);
+    assert!(matches!(err, Err(FtpError::ParseError(_))), "got: {:?}", err);
+}
+
+#[test]
+fn test_ftp_url_bare_ipv6_is_rejected() {
+    // 裸 IPv6 字面量按 host:port 切分必然劈错（"::1" → host=":" port=1）。
+    use std::io::sink;
+    let mut client = FtpClient::new();
+    let err = client.download("ftp://::1/file", &mut sink(), None);
+    assert!(matches!(err, Err(FtpError::ParseError(_))), "got: {:?}", err);
+}
+
+#[test]
+fn test_ftp_url_bracketed_ipv6_with_invalid_port_is_an_error() {
+    use std::io::sink;
+    let mut client = FtpClient::new();
+    let err = client.download("ftp://[2001:db8::1]:x/file", &mut sink(), None);
+    assert!(matches!(err, Err(FtpError::ParseError(_))), "got: {:?}", err);
 }

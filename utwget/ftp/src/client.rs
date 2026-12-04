@@ -1428,24 +1428,47 @@ fn parse_ftp_url(url: &str) -> Result<ParsedFtpUrl, FtpError> {
 use chrono::TimeZone;
 
 /// Parse a host:port string, handling IPv6 bracket notation.
+///
+/// 协议审查 F4：端口段存在但非法（如 "host:abc"、"[::1]:x"）此前被
+/// `unwrap_or(21)` 静默替换为默认端口——wget 对 URL 解析失败报
+/// HOSTERR 终态。现在非法端口是解析错误；仅端口段缺省时取默认 21。
+/// 裸 IPv6 字面量（无方括号）同样拒绝：多冒号按 host:port 切分必然
+/// 劈错（例如 "::1" 会得到 host=":" port=1）。
 fn parse_host_and_port(host_port: &str) -> Result<(String, u16), FtpError> {
     if host_port.starts_with('[') {
         if let Some(bracket_end) = host_port.find(']') {
             let h = host_port[1..bracket_end].to_string();
             let rest = &host_port[bracket_end + 1..];
-            let p = rest
-                .strip_prefix(':')
-                .and_then(|port_str| port_str.parse::<u16>().ok())
-                .unwrap_or(21);
+            let p = match rest.strip_prefix(':') {
+                Some(port_str) => port_str.parse::<u16>().map_err(|_| {
+                    FtpError::ParseError(format!("invalid port: {}", port_str))
+                })?,
+                None => 21,
+            };
             Ok((h, p))
         } else {
             Err(FtpError::ParseError("unclosed IPv6 bracket".into()))
         }
     } else if let Some(colon) = host_port.find(':') {
+        if host_port[colon + 1..].contains(':') {
+            // 多个冒号且无方括号：裸 IPv6 字面量（或畸形 host:port）。
+            return Err(FtpError::ParseError(format!(
+                "bare IPv6 literal requires brackets: {}",
+                host_port
+            )));
+        }
         let h = host_port[..colon].to_string();
-        let p = host_port[colon + 1..].parse::<u16>().unwrap_or(21);
+        let p = host_port[colon + 1..].parse::<u16>().map_err(|_| {
+            FtpError::ParseError(format!("invalid port: {}", &host_port[colon + 1..]))
+        })?;
+        if h.is_empty() {
+            return Err(FtpError::ParseError("empty host".into()));
+        }
         Ok((h, p))
     } else {
+        if host_port.is_empty() {
+            return Err(FtpError::ParseError("empty host".into()));
+        }
         Ok((host_port.to_string(), 21))
     }
 }
