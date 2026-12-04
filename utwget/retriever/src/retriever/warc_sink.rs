@@ -1,0 +1,113 @@
+//! WARC record assembly for the retriever.
+//!
+//! Split from the monolithic `retriever.rs` (arch review §3.1). Declared
+//! as a CHILD module of `retriever` so `Retriever`'s private fields remain
+//! accessible without widening visibility. Feature-gated: compiled only
+//! when the `warc` feature is enabled (the methods carry their own cfg
+//! gates so the module itself can be unconditional).
+
+// Inherit the parent module's imports and items (child sees private items).
+#[allow(unused_imports)]
+use super::*;
+
+impl Retriever {
+    /// Write a WARC record for the downloaded response.
+    ///
+    /// Only active when the `warc` feature is enabled and a WARC writer
+    /// has been initialized.
+    ///
+    /// # Arguments
+    ///
+    /// * `url` - The URL string.
+    /// * `response` - The HTTP response.
+    /// * `meta` - The response metadata.
+    ///
+    /// Write a WARC Request record for the outgoing HTTP/1.1 exchange
+    /// (see module docs and the review's feature-completeness item).
+    #[cfg(feature = "warc")]
+    pub(crate) fn write_warc_request_record(&mut self, request: &HttpRequest, url: &ParsedUrl) {
+        if self.warc.is_none() {
+            return;
+        }
+        let wire = match request.serialize() {
+            Ok(w) => w,
+            Err(e) => {
+                warn!("WARC: failed to serialize request: {}", e);
+                return;
+            }
+        };
+        let (header_bytes, body) = split_request_wire(&wire);
+        if let Some(ref mut warc) = self.warc {
+            if let Err(e) = warc.write_request(
+                &url.display(),
+                &request.method.to_string(),
+                header_bytes,
+                body,
+                Utc::now(),
+            ) {
+                warn!("WARC request write failed: {}", e);
+            }
+        }
+    }
+
+    #[cfg(feature = "warc")]
+    pub(crate) fn write_warc_record(
+        &mut self,
+        url: &str,
+        response: &HttpResponse,
+        meta: &ResponseMeta,
+        output_path: &std::path::Path,
+    ) {
+        if let Some(ref mut warc) = self.warc {
+            let date = Utc::now();
+            let header_bytes = serialize_headers(&response.headers);
+            // Read the response body from the downloaded file so the WARC
+            // record contains the full response (GNU wget writes the full
+            // response body to WARC).  If the file is not available or too
+            // large, record an empty payload with the headers preserved.
+            let body_bytes = if output_path.exists() {
+                match std::fs::read(output_path) {
+                    Ok(data) => data,
+                    Err(e) => {
+                        warn!("WARC: failed to read body from {}: {}", output_path.display(), e);
+                        Vec::new()
+                    }
+                }
+            } else {
+                Vec::new()
+            };
+            let ct = meta.content_type.as_deref().unwrap_or("application/octet-stream");
+            let server_ip = self.last_server_ip.replace(None);
+            let http_version = meta.http_version.as_deref().unwrap_or("HTTP/1.1");
+            if let Err(e) = warc.write_response(url, http_version, response.status_code, &header_bytes, &body_bytes, ct, date, server_ip.as_deref()) {
+                warn!("WARC write failed: {}", e);
+            }
+        }
+    }
+
+    /// Returns a locked handle to the download registry.
+    ///
+    /// The registry lives behind `Arc<Mutex<>>` so it can be shared across
+    /// parallel recursive workers (H-6); single-threaded callers use it
+    /// exactly as before through this guard.
+    pub(crate) fn registry(&self) -> std::sync::MutexGuard<'_, DownloadRegistry> {
+        self.download_registry
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Get a locked handle to the download registry.
+    pub fn download_registry(&self) -> std::sync::MutexGuard<'_, DownloadRegistry> {
+        self.registry()
+    }
+
+    /// Share this Retriever's registry with another Retriever.
+    ///
+    /// Used by parallel recursive workers: all workers observe each other's
+    /// downloads, so a resource already fetched by one worker is skipped by
+    /// the rest (`is_visited` is a cross-worker check, not per-worker).
+    pub fn share_registry_with(&mut self, other: &Self) {
+        self.download_registry = other.download_registry.clone();
+    }
+
+}
