@@ -1928,7 +1928,6 @@ dependencies = [
  "log",
  "num_cpus",
  "rustc_version_runtime",
- "tokio",
  "ut-core",
  "ut-html",
  "ut-http",
