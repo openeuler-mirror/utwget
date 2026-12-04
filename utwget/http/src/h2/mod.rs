@@ -82,6 +82,14 @@ pub struct H2Client {
     /// Tokio runtime for async operations. This is a static reference
     /// to a shared runtime, avoiding one-runtime-per-connection overhead.
     runtime: &'static tokio::runtime::Runtime,
+    /// 协议审查 K1：响应头/body 读取超时（--read-timeout/--timeout）。
+    /// 此前 h2 的 response await 与 body 读取全部无界——静默服务器可以
+    /// 无限挂死下载。`None` 保持无界（与未配置超时的 HTTP/1.1 路径一致）。
+    read_timeout: Option<std::time::Duration>,
+    /// 协议审查 K2：在途 body 流计数。每个经 `body_stream` 产出的
+    /// H2BodyStream 持有同一个计数器（创建 +1，drop -1）；连接池驱逐
+    /// 时跳过仍有在途流的连接，避免 LRU 淘汰切断正在消费的 body。
+    inflight_bodies: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl H2Client {
@@ -92,14 +100,23 @@ impl H2Client {
     /// # Arguments
     ///
     /// * `sender` - An existing h2 SendRequest handle.
+    /// * `read_timeout` - Timeout for response head/body reads (None = unbounded).
     ///
     /// # Returns
     ///
     /// A new `H2Client` instance.
-    pub fn from_sender(sender: SendRequest<Bytes>) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn from_sender(
+        sender: SendRequest<Bytes>,
+        read_timeout: Option<std::time::Duration>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         // Use a shared global runtime to avoid creating one per connection.
         let runtime: &'static tokio::runtime::Runtime = h2_runtime_or_err()?;
-        Ok(H2Client { sender, runtime })
+        Ok(H2Client {
+            sender,
+            runtime,
+            read_timeout,
+            inflight_bodies: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        })
     }
 
     /// Create a new HTTP/2 client connected to the given host and port.
@@ -114,6 +131,8 @@ impl H2Client {
     /// * `host` - The target hostname.
     /// * `port` - The target port (typically 443 for HTTPS).
     /// * `tls_config` - A pre-built rustls client config with ALPN `h2` set.
+    /// * `connect_timeout` - Cap for TCP connect AND the TLS/HTTP-2 handshakes.
+    /// * `read_timeout` - Cap for response head/body reads (None = unbounded).
     ///
     /// # Returns
     ///
@@ -123,6 +142,7 @@ impl H2Client {
         port: u16,
         tls_config: ClientConfig,
         connect_timeout: Option<std::time::Duration>,
+        read_timeout: Option<std::time::Duration>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let runtime: &'static Runtime = h2_runtime_or_err()?;
 
@@ -156,8 +176,25 @@ impl H2Client {
             ut_core::url::to_punycode(host).to_string(),
         )?;
 
-        // Perform TLS handshake
-        let tls_stream = runtime.block_on(tls_connector.connect(server_name, tcp))?;
+        // Perform TLS handshake. 协议审查 K1：握手此前无界——connect
+        // 超时只覆盖 TCP，静默服务器可把 TLS 握手挂死。同样受
+        // connect-timeout 约束。
+        let tls_stream = match connect_timeout {
+            Some(t) => {
+                let attempt = runtime
+                    .block_on(async { tokio::time::timeout(t, tls_connector.connect(server_name, tcp)).await });
+                match attempt {
+                    Ok(r) => r?,
+                    Err(_) => {
+                        return Err(Box::new(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "TLS handshake timed out",
+                        )) as Box<dyn std::error::Error>)
+                    }
+                }
+            }
+            None => runtime.block_on(tls_connector.connect(server_name, tcp))?,
+        };
 
         // Check if HTTP/2 was negotiated
         let alpn = tls_stream.get_ref().1.alpn_protocol();
@@ -167,8 +204,24 @@ impl H2Client {
             return Err("Server does not support HTTP/2".into());
         }
 
-        // Perform HTTP/2 handshake
-        let (sender, conn) = runtime.block_on(client::handshake(tls_stream))?;
+        // Perform HTTP/2 handshake (connection preface). 协议审查 K1：
+        // 同样受 connect-timeout 约束，防止握手半途挂死。
+        let (sender, conn) = match connect_timeout {
+            Some(t) => {
+                let attempt =
+                    runtime.block_on(async { tokio::time::timeout(t, client::handshake(tls_stream)).await });
+                match attempt {
+                    Ok(r) => r?,
+                    Err(_) => {
+                        return Err(Box::new(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "HTTP/2 handshake timed out",
+                        )) as Box<dyn std::error::Error>)
+                    }
+                }
+            }
+            None => runtime.block_on(client::handshake(tls_stream))?,
+        };
 
         // Spawn the connection driver
         runtime.spawn(async move {
@@ -177,7 +230,12 @@ impl H2Client {
             }
         });
 
-        Ok(H2Client { sender, runtime })
+        Ok(H2Client {
+            sender,
+            runtime,
+            read_timeout,
+            inflight_bodies: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        })
     }
 
     /// Send an HTTP/2 request and receive the response.
@@ -207,16 +265,38 @@ impl H2Client {
         request: Request<()>,
         end_of_stream: bool,
     ) -> Result<(Response<RecvStream>, SendStream<Bytes>), Box<dyn std::error::Error>> {
-        self.runtime.block_on(async {
+        let read_timeout = self.read_timeout;
+        let fut = async {
             let (response_future, send_stream) = self.sender.send_request(request, end_of_stream)?;
             let response = response_future.await?;
-            Ok((response, send_stream))
-        })
+            Ok::<_, Box<dyn std::error::Error>>((response, send_stream))
+        };
+        // 协议审查 K1：响应头接收此前无界——静默服务器可挂死整个下载。
+        // 套上 read_timeout（--read-timeout/--timeout）；超时以
+        // io::Error(TimedOut) 上抛，调用方按 ReadTimeout 语义归类（可重试）。
+        let (response, send_stream) = match read_timeout {
+            Some(t) => self
+                .runtime
+                .block_on(async { tokio::time::timeout(t, fut).await })
+                .map_err(|_| {
+                    Box::new(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "timed out waiting for HTTP/2 response head",
+                    )) as Box<dyn std::error::Error>
+                })??,
+            None => self.runtime.block_on(fut)?,
+        };
+        Ok((response, send_stream))
     }
 
     /// Wrap a response body stream as a blocking [`H2BodyStream`].
     pub fn body_stream(&self, recv: RecvStream) -> H2BodyStream {
-        H2BodyStream::new(recv, self.runtime)
+        H2BodyStream::new_with_timeout(recv, self.runtime, self.read_timeout, self.inflight_bodies.clone())
+    }
+
+    /// 协议审查 K2：连接上是否仍有在途 body 流（供连接池驱逐判定）。
+    pub fn has_inflight_bodies(&self) -> bool {
+        self.inflight_bodies.load(std::sync::atomic::Ordering::SeqCst) > 0
     }
 
     /// Check whether the connection is still usable, without sending data.
@@ -279,15 +359,50 @@ pub struct H2BodyStream {
     runtime: &'static tokio::runtime::Runtime,
     pending: Option<bytes::Bytes>,
     eof: bool,
+    /// 协议审查 K1：单次 body 读取的超时上限（None = 无界）。
+    read_timeout: Option<std::time::Duration>,
+    /// 协议审查 K2：所属连接的在途 body 计数（drop 时 -1）。
+    inflight: Option<Arc<std::sync::atomic::AtomicUsize>>,
 }
 
 impl H2BodyStream {
+    /// Test-only constructor without timeout/in-flight tracking.
+    #[cfg(test)]
     pub(crate) fn new(recv: RecvStream, runtime: &'static tokio::runtime::Runtime) -> Self {
         H2BodyStream {
             recv,
             runtime,
             pending: None,
             eof: false,
+            read_timeout: None,
+            inflight: None,
+        }
+    }
+
+    /// 生产构造路径：带读取超时，并在所属 H2Client 的在途计数上加一
+    /// （drop 时减一），让连接池驱逐跳过仍有在途流的连接。
+    pub(crate) fn new_with_timeout(
+        recv: RecvStream,
+        runtime: &'static tokio::runtime::Runtime,
+        read_timeout: Option<std::time::Duration>,
+        inflight: Arc<std::sync::atomic::AtomicUsize>,
+    ) -> Self {
+        inflight.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        H2BodyStream {
+            recv,
+            runtime,
+            pending: None,
+            eof: false,
+            read_timeout,
+            inflight: Some(inflight),
+        }
+    }
+}
+
+impl Drop for H2BodyStream {
+    fn drop(&mut self) {
+        if let Some(counter) = &self.inflight {
+            counter.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         }
     }
 }
@@ -311,10 +426,27 @@ impl std::io::Read for H2BodyStream {
         if self.eof {
             return Ok(0);
         }
-        let chunk = self.runtime.block_on(async {
-            use std::future::poll_fn;
-            poll_fn(|cx| self.recv.poll_data(cx)).await
-        });
+        // 协议审查 K1：body 读取此前无界——服务器停止发流时下载永久
+        // 挂死。套上 read_timeout；超时以 io::Error(TimedOut) 返回，
+        // 经 classify_read_error 归类为可重试的 ReadTimeout。
+        let chunk = {
+            let fut = async {
+                use std::future::poll_fn;
+                poll_fn(|cx| self.recv.poll_data(cx)).await
+            };
+            match self.read_timeout {
+                Some(t) => self
+                    .runtime
+                    .block_on(async { tokio::time::timeout(t, fut).await })
+                    .map_err(|_| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "timed out waiting for HTTP/2 body data",
+                        )
+                    })?,
+                None => self.runtime.block_on(fut),
+            }
+        };
         match chunk {
             Some(Ok(data)) => {
                 // Release the flow-control window for the FULL frame, even
