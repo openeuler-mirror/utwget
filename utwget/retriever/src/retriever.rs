@@ -707,8 +707,11 @@ impl Retriever {
         req.header("Accept", "*/*");
         req.header("Connection", "close");
         // Proxy authentication (Basic), distinct from the FTP target's creds.
-        if let (Some(ref user), Some(ref pass)) = (&proxy.user, &proxy.password) {
-            let creds = crate::utils::base64_encode(&format!("{}:{}", user.as_str(), pass.as_str()));
+        // 协议审查 X2：仅有用户名时也发 Basic（密码按空处理），此前
+        // 缺密码即静默不发。
+        if let Some(ref user) = proxy.user {
+            let pass = proxy.password.as_ref().map(|p| p.as_str()).unwrap_or("");
+            let creds = crate::utils::base64_encode(&format!("{}:{}", user.as_str(), pass));
             req.header("Proxy-Authorization", format!("Basic {}", creds));
         }
 

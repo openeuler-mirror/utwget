@@ -102,8 +102,12 @@ pub fn connect_via_proxy(
         Ok(())
     }
     reject_crlf("target_host", target_host)?;
-    if let (Some(u), Some(p)) = (proxy_user, proxy_password) {
+    // 协议审查 X2：凭据校验按"用户名必查、密码可选"——仅有用户名时
+    // build_connect_request 会发空密码 Basic，此处的 CRLF 校验需对齐。
+    if let Some(u) = proxy_user {
         reject_crlf("proxy_user", u)?;
+    }
+    if let Some(p) = proxy_password {
         reject_crlf("proxy_password", p)?;
     }
 
@@ -196,8 +200,10 @@ pub fn build_connect_request(
         format!("{}:{}", clean_host, target_port)
     };
     let mut req = format!("CONNECT {} HTTP/1.1\r\nHost: {}\r\n", target, target);
-    if let (Some(user), Some(pass)) = (proxy_user, proxy_password) {
-        let credentials = format!("{}:{}", user, pass);
+    // 协议审查 X2：仅有用户名、无密码时同样发送 Basic（密码按空处理），
+    // 此前缺密码即静默不发，代理认证失效；wget 会提示并发送凭据。
+    if let Some(user) = proxy_user {
+        let credentials = format!("{}:{}", user, proxy_password.unwrap_or(""));
         use base64::Engine;
         let encoded = base64::engine::general_purpose::STANDARD.encode(credentials.as_bytes());
         req.push_str(&format!("Proxy-Authorization: Basic {}\r\n", encoded));
