@@ -476,11 +476,11 @@ impl Retriever {
                 elapsed,
             });
 
-            self.total_downloaded += total_bytes;
-            if self.total_downloaded > self.config.quota.unwrap_or(u64::MAX) {
+            self.add_downloaded(total_bytes);
+            if self.session_downloaded() > self.config.quota.unwrap_or(u64::MAX) {
                 // 架构 F7：同上——中止而非仅告警。
                 return Err(RetrieveError::Protocol(WgetError::QuotaExceeded {
-                    downloaded: self.total_downloaded,
+                    downloaded: self.session_downloaded(),
                     quota: self.config.quota.unwrap_or(0),
                 }));
             }
@@ -662,12 +662,12 @@ impl Retriever {
             elapsed,
         });
 
-        self.total_downloaded += total_bytes;
-        if self.total_downloaded > self.config.quota.unwrap_or(u64::MAX) {
+        self.add_downloaded(total_bytes);
+        if self.session_downloaded() > self.config.quota.unwrap_or(u64::MAX) {
             // 架构 F7：配额超限中止并返回 QuotaExceeded（wget QUOTEXC
             // → exit 1），此前仅 warn 后继续。
             return Err(RetrieveError::Protocol(WgetError::QuotaExceeded {
-                downloaded: self.total_downloaded,
+                downloaded: self.session_downloaded(),
                 quota: self.config.quota.unwrap_or(0),
             }));
         }
