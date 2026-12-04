@@ -126,9 +126,11 @@ fn test_parse_ipv6_url_no_port() {
 
 #[test]
 fn test_parse_url_with_params() {
+    // 协议审查 U3：';params' 仅 FTP/FTPS 截取（wget scm_has_params），
+    // HTTP 的 ';' 保留在路径中。
     let url = ParsedUrl::parse("http://example.com/path;params?query").unwrap();
-    assert_eq!(url.path, "/path");
-    assert_eq!(url.params.as_deref(), Some("params"));
+    assert_eq!(url.path, "/path;params");
+    assert!(url.params.is_none());
     assert_eq!(url.query.as_deref(), Some("query"));
 }
 
@@ -569,4 +571,25 @@ fn test_userinfo_without_escapes_unchanged() {
     let url = ParsedUrl::parse("http://alice:s3cret@host/").unwrap();
     assert_eq!(url.user.as_deref(), Some("alice"));
     assert_eq!(url.password.as_deref().map(String::as_str), Some("s3cret"));
+}
+
+// ========== 协议审查 U3：';params' 仅 FTP/FTPS 截取，HTTP 保留 ';' ==========
+
+#[test]
+fn test_http_semicolon_stays_in_path_and_filename() {
+    // 此前首个 ';' 即截断：path="/a"、params="b/c"，本地文件名变成 "a"。
+    let url = ParsedUrl::parse("http://example.com/reports;v=2/file;name.txt").unwrap();
+    assert_eq!(url.path, "/reports;v=2/file;name.txt");
+    assert!(url.params.is_none());
+    assert_eq!(url.file, "file;name.txt");
+    // 请求目标不变
+    assert_eq!(url.full_path(), "/reports;v=2/file;name.txt");
+}
+
+#[test]
+fn test_ftp_still_splits_params() {
+    // wget 对 ftp/ftps 保留 ;params 语义（如 ";type=i"）。
+    let url = ParsedUrl::parse("ftp://example.com/pub/file.txt;type=i").unwrap();
+    assert_eq!(url.path, "/pub/file.txt");
+    assert_eq!(url.params.as_deref(), Some("type=i"));
 }
