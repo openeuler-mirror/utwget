@@ -410,8 +410,17 @@ impl Retriever {
         let file = crate::utils::open_output_file(output_path, state.resume_position == 0, state.resume_position > 0)
             .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
 
-            self.progress.begin(&url.display(), file_size, Some(state.resume_position));
+            // Review bug#8: reset BEFORE begin — the previous order wiped
+            // the filename/total_size begin() had just set, degrading every
+            // FTP/FTPS download to unknown-size rendering (no percentage/
+            // ETA) in bar mode. Mirrors the HTTP path (retriever.rs).
             self.progress.reset();
+            self.progress.begin_with_output_path(
+                &url.display(),
+                &output_path.to_string_lossy(),
+                file_size,
+                Some(state.resume_position),
+            );
 
             // 架构 F6（补 FTPS，审查架构1）：-N/--timestamping 的 MDTM
             // 比较此前只在 plain FTP 分支实现，FTPS 缺失 → --mirror over
@@ -599,8 +608,14 @@ impl Retriever {
         let file = crate::utils::open_output_file(output_path, state.resume_position == 0, state.resume_position > 0)
             .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
 
-        self.progress.begin(&url.display(), file_size, Some(state.resume_position));
+        // Review bug#8: reset BEFORE begin（同上，plain FTP 分支）。
         self.progress.reset();
+        self.progress.begin_with_output_path(
+            &url.display(),
+            &output_path.to_string_lossy(),
+            file_size,
+            Some(state.resume_position),
+        );
 
         // 架构 F6：FTP 的 -N/--timestamping（wget ftp.c 用 MDTM 比较
         // 远端修改时间——不新于本地则跳过）。此前 FTP 完全不支持 -N，
