@@ -109,10 +109,12 @@ impl App {
         let mut all_urls: Vec<String> = urls.to_vec();
 
         if self.config.force_html {
+            // SIGHUP/SIGUSR1 → reopen the `-o` log file (logrotate support).
+            // (Was mis-indented INSIDE the expansion loop — a bad-merge
+            // artifact; the flag poll belongs at block level.)
+            crate::entry::reopen_log_on_sighup();
             let mut force_html_urls = Vec::new();
             for url in &all_urls {
-            // SIGHUP/SIGUSR1 → reopen the `-o` log file (logrotate support).
-            crate::entry::reopen_log_on_sighup();
                 if !url.contains("://") {
                     let path = PathBuf::from(url.as_str());
                     if path.is_file() {
@@ -126,7 +128,14 @@ impl App {
             for (original, replacements) in force_html_urls {
                 let idx = all_urls.iter().position(|u| u == &original);
                 if let Some(idx) = idx {
-                    all_urls[idx] = replacements.join("\n");
+                    // Review bug#7: splice the extracted URLs into the list
+                    // as SEPARATE elements. The previous
+                    // `all_urls[idx] = replacements.join("\n")` collapsed
+                    // them into one "\n"-joined String that every consumer
+                    // (single-shot, concurrent, metalink) treated as a
+                    // single URL — ParsedUrl::parse rejected it and ALL
+                    // URLs from the -F file failed.
+                    let _ = all_urls.splice(idx..idx + 1, replacements);
                 }
             }
         }
