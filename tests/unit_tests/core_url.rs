@@ -650,3 +650,36 @@ fn parse_ascii_url_unchanged_by_iri_reorder() {
     assert_eq!(url.query.as_deref(), Some("q=1"));
     assert_eq!(url.fragment.as_deref(), Some("frag"));
 }
+
+// ============================================================================
+// Authority boundary at /, ?, # (审查高危#6)
+// ============================================================================
+
+#[test]
+fn parse_query_only_url_does_not_leak_into_host() {
+    // 回归：authority 旧边界只认 '/'，"http://example.com?q=1" 把
+    // query 并进 host（"example.com?q=1"）→ DNS 查询必败。RFC 3986 §3.2
+    // 规定 authority 终结于首个 '/'、'?' 或 '#'。
+    let url = ParsedUrl::parse("http://example.com?q=1").unwrap();
+    assert_eq!(url.host, "example.com");
+    assert_eq!(url.path, "/");
+    assert_eq!(url.query.as_deref(), Some("q=1"));
+}
+
+#[test]
+fn parse_fragment_only_url_does_not_leak_into_host() {
+    let url = ParsedUrl::parse("http://example.com#frag").unwrap();
+    assert_eq!(url.host, "example.com");
+    assert_eq!(url.path, "/");
+    assert_eq!(url.fragment.as_deref(), Some("frag"));
+}
+
+#[test]
+fn parse_ipv6_with_query_keeps_literal_intact() {
+    // IPv6 字面量内不可能出现 /?#，终结符必然位于 ']' 之后。
+    let url = ParsedUrl::parse("http://[2001:db8::1]:8080?a=b").unwrap();
+    assert_eq!(url.host, "2001:db8::1");
+    assert_eq!(url.port, 8080);
+    assert_eq!(url.path, "/");
+    assert_eq!(url.query.as_deref(), Some("a=b"));
+}

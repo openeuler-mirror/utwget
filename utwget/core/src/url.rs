@@ -105,12 +105,21 @@ impl ParsedUrl {
             .parse::<Scheme>()
             .map_err(|_| WgetError::UnsupportedScheme(scheme_str.to_string()))?;
 
-        let slash_idx = find_unescaped_slash(rest);
-        let (authority, after_slash) = if slash_idx == usize::MAX {
-            (rest, "")
-        } else {
-            (&rest[..slash_idx], &rest[slash_idx..])
-        };
+        // Review bug#6: the authority ends at the FIRST of '/', '?' or
+        // '#' (RFC 3986 §3.2). The previous find_unescaped_slash-only
+        // boundary turned scheme-less-slash forms like
+        // "http://example.com?q=1" or "http://example.com#frag" into
+        // authority "example.com?q=1" — the query/fragment went into the
+        // host and DNS resolution failed. IPv6 literals are safe: a valid
+        // literal cannot contain '/', '?' or '#', so the first terminator
+        // still sits after the closing bracket.
+        let authority_end = rest
+            .find(|c| c == '/' || c == '?' || c == '#')
+            .unwrap_or(rest.len());
+        let (authority, after_authority) = rest.split_at(authority_end);
+        // The path part keeps the leading '/' (or is empty for
+        // scheme://host and scheme://host?query forms).
+        let after_slash = after_authority;
 
         let (user, password, host_port) = parse_authority(authority)?;
         let (host, port) = parse_host_port(&host_port, scheme)?;
@@ -632,25 +641,6 @@ pub fn decode_iri(url: &str) -> String {
     }
 
     String::from_utf8_lossy(&result).to_string()
-}
-
-fn find_unescaped_slash(s: &str) -> usize {
-    let mut bracket_depth = 0i32;
-    for (i, ch) in s.char_indices() {
-        match ch {
-            '[' => bracket_depth += 1,
-            ']' => {
-                bracket_depth -= 1;
-                // Prevent negative depth (malformed URL like "]foo[")
-                if bracket_depth < 0 {
-                    bracket_depth = 0;
-                }
-            }
-            '/' if bracket_depth == 0 => return i,
-            _ => {}
-        }
-    }
-    usize::MAX
 }
 
 fn parse_authority(authority: &str) -> Result<(Option<String>, Option<String>, String)> {
