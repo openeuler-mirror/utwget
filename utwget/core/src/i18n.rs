@@ -1,80 +1,66 @@
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 static CURRENT_LOCALE: OnceLock<String> = OnceLock::new();
 const DEFAULT_LOCALE: &str = "en";
 pub const SUPPORTED_LOCALES: &[&str] = &["en", "zh-CN"];
 
-pub fn init_locale() {
+/// 审查 §3.4-A5：locale 归一化/回退的单点实现。此前 init_locale /
+/// set_locale / current_locale 三处各自复制同一套归一化逻辑，且
+/// `LANGUAGE=zh_CN.UTF-8:en`（gettext 语义中 LANGUAGE 优先级最高）
+/// 会被归一成 `zh-CN.UTF-8` 而无法命中 `zh-CN`——中文用户在常见
+/// 环境变量形态下静默回退英文。
+///
+/// 归一化链：剥 codeset（.UTF-8 等）→ `zh_CN` → `zh-CN` → 语言主部
+/// `zh` → 支持列表精确匹配；语言主部回退模拟 gettext 的二级回退
+/// （zh_CN → zh）。
+fn normalize_to_supported(raw: &str) -> Option<String> {
+    let stripped = raw.split('.').next().unwrap_or(raw);
+    let normalized = stripped.replace('_', "-");
+    if SUPPORTED_LOCALES.contains(&normalized.as_str()) {
+        return Some(normalized);
+    }
+    if let Some(lang_part) = normalized.split('-').next() {
+        if SUPPORTED_LOCALES.contains(&lang_part) {
+            return Some(lang_part.to_string());
+        }
+    }
+    None
+}
+
+/// 从环境变量解析受支持的 locale：LANGUAGE（冒号分隔列表，逐项回退）
+/// 优先于 LC_ALL / LANG——gettext 语义。
+fn resolve_locale_from_env() -> String {
     if let Ok(lang) = std::env::var("LANGUAGE") {
-        if let Some(first) = lang.split(':').next() {
-            let normalized = first.replace('_', "-");
-            if SUPPORTED_LOCALES.contains(&normalized.as_str()) {
-                let _ = CURRENT_LOCALE.set(normalized);
-                return;
+        for candidate in lang.split(':') {
+            if candidate.is_empty() {
+                continue;
             }
-            if let Some(lang_part) = normalized.split('-').next() {
-                if SUPPORTED_LOCALES.contains(&lang_part) {
-                    let _ = CURRENT_LOCALE.set(lang_part.to_string());
-                    return;
-                }
+            if let Some(supported) = normalize_to_supported(candidate) {
+                return supported;
             }
         }
     }
-    if let Ok(lang) = std::env::var("LANG") {
-        let lang = lang.split('.').next().unwrap_or("en");
-        let normalized = lang.replace('_', "-");
-        if SUPPORTED_LOCALES.contains(&normalized.as_str()) {
-            let _ = CURRENT_LOCALE.set(normalized);
-            return;
-        }
-        if let Some(lang_part) = normalized.split('-').next() {
-            if SUPPORTED_LOCALES.contains(&lang_part) {
-                let _ = CURRENT_LOCALE.set(lang_part.to_string());
-                return;
-            }
+    if let Ok(lang) = std::env::var("LC_ALL").or_else(|_| std::env::var("LANG")) {
+        if let Some(supported) = normalize_to_supported(&lang) {
+            return supported;
         }
     }
-    let _ = CURRENT_LOCALE.set(DEFAULT_LOCALE.to_string());
+    DEFAULT_LOCALE.to_string()
+}
+
+pub fn init_locale() {
+    let _ = CURRENT_LOCALE.set(resolve_locale_from_env());
 }
 
 pub fn set_locale(locale: &str) {
-    let locale = if SUPPORTED_LOCALES.contains(&locale) {
-        locale.to_string()
-    } else {
-        let normalized = locale.replace('_', "-");
-        if SUPPORTED_LOCALES.contains(&normalized.as_str()) {
-            normalized
-        } else {
-            DEFAULT_LOCALE.to_string()
-        }
-    };
+    let locale = normalize_to_supported(locale)
+        .unwrap_or_else(|| DEFAULT_LOCALE.to_string());
     let _ = CURRENT_LOCALE.set(locale);
 }
 
 pub fn current_locale() -> &'static str {
-    CURRENT_LOCALE.get().map(|s| s.as_str()).unwrap_or_else(|| {
-        if let Ok(lang) = std::env::var("LANG") {
-            let lang = lang.split('.').next().unwrap_or("en");
-            let normalized = lang.replace('_', "-");
-            if SUPPORTED_LOCALES.contains(&normalized.as_str()) {
-                return CURRENT_LOCALE.get_or_init(|| normalized);
-            }
-            if let Some(lang_part) = normalized.split('-').next() {
-                if SUPPORTED_LOCALES.contains(&lang_part) {
-                    return CURRENT_LOCALE.get_or_init(|| lang_part.to_string());
-                }
-            }
-        }
-        if let Ok(lang) = std::env::var("LANGUAGE") {
-            if let Some(first) = lang.split(':').next() {
-                let normalized = first.replace('_', "-");
-                if SUPPORTED_LOCALES.contains(&normalized.as_str()) {
-                    return CURRENT_LOCALE.get_or_init(|| normalized);
-                }
-            }
-        }
-        DEFAULT_LOCALE
-    })
+    CURRENT_LOCALE.get_or_init(resolve_locale_from_env)
 }
 
 pub fn translate(key: &str) -> String {
@@ -91,8 +77,38 @@ pub fn translate_with_args(key: &str, args: &[(&str, String)]) -> String {
     result
 }
 
+/// 审查 §3.4-A5：翻译表索引化。此前每次 translate 对 ~500 条元组做
+/// O(n) 线性扫描，进度条热路径反复调用；OnceLock<HashMap> 一次构建
+/// 后 O(1) 查找。
+static TRANSLATION_INDEX: OnceLock<HashMap<(&'static str, &'static str), &'static str>> =
+    OnceLock::new();
+
+fn translation_index() -> &'static HashMap<(&'static str, &'static str), &'static str> {
+    TRANSLATION_INDEX.get_or_init(|| {
+        TRANSLATIONS.iter().map(|&(loc, k, text)| ((loc, k), text)).collect()
+    })
+}
+
 fn get_translation(locale: &str, key: &str) -> Option<&'static str> {
-    const TRANSLATIONS: &[(&str, &str, &str)] = &[
+    if let Some(text) = translation_index().get(&(locale, key)) {
+        return Some(text);
+    }
+    if locale != DEFAULT_LOCALE {
+        // 二级回退：语言主部（zh-CN → zh），再兜底默认 locale。
+        let lang_part = locale.split('-').next().unwrap_or(locale);
+        if lang_part != locale {
+            if let Some(text) = translation_index().get(&(lang_part, key)) {
+                return Some(text);
+            }
+        }
+        if let Some(text) = translation_index().get(&(DEFAULT_LOCALE, key)) {
+            return Some(text);
+        }
+    }
+    None
+}
+
+const TRANSLATIONS: &[(&str, &str, &str)] = &[
         // ===================
         // English
         // ===================
@@ -339,7 +355,7 @@ fn get_translation(locale: &str, key: &str) -> Option<&'static str> {
         ("en", "utwget.help_no_warc_keep_log", "do not keep log file in WARC"),
         ("en", "utwget.error_too_many_redirects", "too many redirects"),
         ("en", "utwget.wgetrc_system", "Wgetrc:\n    /etc/wgetrc (system)\n"),
-        ("en", "utwget.locale", "Locale:\n    /usr/share/locale\n"),
+        ("en", "utwget.locale", "Locale:\n    built-in translations (en, zh-CN)\n"),
         ("en", "utwget.help_warc_temp_dir", "temporary directory for WARC files"),
         ("en", "utwget.help_warc_header", "add custom WARC header"),
         ("en", "utwget.help_email", "Email bug reports, questions and discussions to <bug-wget@gnu.org>."),
@@ -585,7 +601,7 @@ fn get_translation(locale: &str, key: &str) -> Option<&'static str> {
         ("zh-CN", "utwget.help_no_warc_keep_log", "不在 WARC 中保留日志文件"),
         ("zh-CN", "utwget.error_too_many_redirects", "重定向次数过多"),
         ("zh-CN", "utwget.wgetrc_system", "Wgetrc:\n    /etc/wgetrc（系统）\n"),
-        ("zh-CN", "utwget.locale", "Locale:\n    /usr/share/locale\n"),
+        ("zh-CN", "utwget.locale", "Locale:\n    内置翻译（en、zh-CN）\n"),
         ("zh-CN", "utwget.help_warc_temp_dir", "WARC 文件的临时目录"),
         ("zh-CN", "utwget.help_warc_header", "添加自定义 WARC 头"),
         ("zh-CN", "utwget.help_email", "将 bug 报告、问题和讨论发送到 <bug-wget@gnu.org>。"),
@@ -593,25 +609,41 @@ fn get_translation(locale: &str, key: &str) -> Option<&'static str> {
         ("zh-CN", "utwget.spider_broken", "远程文件不存在——链接已损坏！"),
     ];
 
-    for &(loc, k, trans) in TRANSLATIONS {
-        if loc == locale && k == key {
-            return Some(trans);
-        }
-    }
-    if locale != DEFAULT_LOCALE {
-        for &(loc, k, trans) in TRANSLATIONS {
-            if loc == DEFAULT_LOCALE && k == key {
-                return Some(trans);
-            }
-        }
-    }
-    None
-}
-
 pub fn is_locale_supported(locale: &str) -> bool {
     SUPPORTED_LOCALES.contains(&locale)
 }
 
 pub fn get_supported_locales() -> &'static [&'static str] {
     SUPPORTED_LOCALES
+}
+
+#[cfg(test)]
+mod i18n_internal_tests {
+    use super::*;
+
+    /// 回归（审查 §3.4-A5）：LANGUAGE 常见形态 `zh_CN.UTF-8` 必须剥
+    /// codeset 并命中 zh-CN——旧三处复制的归一化逻辑产出
+    /// "zh-CN.UTF-8" 无法命中，中文用户静默回退英文。
+    #[test]
+    fn normalize_strips_codeset_and_underscore() {
+        assert_eq!(normalize_to_supported("zh_CN.UTF-8").as_deref(), Some("zh-CN"));
+        assert_eq!(normalize_to_supported("zh_CN").as_deref(), Some("zh-CN"));
+        assert_eq!(normalize_to_supported("zh-CN").as_deref(), Some("zh-CN"));
+        assert_eq!(normalize_to_supported("en").as_deref(), Some("en"));
+        assert_eq!(normalize_to_supported("en_US.UTF-8").as_deref(), Some("en"));
+        assert_eq!(normalize_to_supported("fr_FR.UTF-8"), None);
+    }
+
+    /// 索引化查找：精确命中、语言主部回退、默认 locale 兜底。
+    #[test]
+    fn translation_index_lookup_and_fallback_chain() {
+        // 精确命中（en）。
+        assert_eq!(get_translation("en", "utwget.error_no_url"), Some("No URLs specified"));
+        // 精确命中（zh-CN）。
+        assert_eq!(get_translation("zh-CN", "utwget.error_no_url"), Some("未指定 URL"));
+        // 语言主部回退：zh（不存在）→ 兜底 en。
+        assert_eq!(get_translation("zh", "utwget.error_no_url"), Some("No URLs specified"));
+        // 未知 key → None（translate 原样返回 key）。
+        assert_eq!(get_translation("en", "utwget.nonexistent_key_xyz"), None);
+    }
 }
