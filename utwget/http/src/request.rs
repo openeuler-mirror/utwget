@@ -166,18 +166,28 @@ impl HttpRequest {
         write!(buf, "{} {} {}\r\n", self.method, safe_path, self.version)?;
 
         for (key, value) in &self.headers {
-            // Strip CR/LF from header names and values to prevent header
-            // injection / request smuggling. A name that becomes empty after
-            // sanitization is invalid and skipped.
+            // 审查 §4.3 低危：含 CR/LF 的头名/值此前"剥除后继续"——
+            // `X-Injected\r\nHost: evil` 变成 X-InjectedHost，注入被
+            // 阻止但语义被静默损毁（测试还断言了畸形结果）。内部
+            // API 应拒绝非法输入：剥除仅保留为最后一道防线，拒绝
+            // 才是主防线。
             let safe_key: String = key.chars()
                 .filter(|&c| c != '\r' && c != '\n')
                 .collect();
-            if safe_key.is_empty() {
-                continue;
-            }
             let safe_value: String = value.chars()
                 .filter(|&c| c != '\r' && c != '\n')
                 .collect();
+            if safe_key.len() != key.len() || safe_value.len() != value.len() {
+                debug_assert!(false, "header name/value must not contain CR/LF (rejected)");
+                log::warn!(
+                    "dropping header with CR/LF in name/value: {:?}",
+                    key
+                );
+                continue;
+            }
+            if safe_key.is_empty() {
+                continue;
+            }
             write!(buf, "{}: {}\r\n", safe_key, safe_value)?;
         }
 
@@ -387,14 +397,16 @@ mod serialize_tests {
     use super::*;
 
     #[test]
-    fn header_name_crlf_is_stripped() {
+    fn header_name_crlf_is_dropped_not_merged() {
         let mut req = HttpRequest::new(HttpMethod::Get, "/".to_string(), "example.com".to_string());
-        // A malicious header name containing CRLF must not inject extra lines.
+        // 审查 §4.3：含 CR/LF 的头此前被剥除后继续发送
+        //（X-Injected\r\nHost: evil → X-InjectedHost）——注入被阻止
+        // 但语义被静默损毁。现在整头拒绝（不发送）。
         req.header("X-Injected\r\nHost: evil", "value");
         let bytes = req.serialize().unwrap();
         let text = String::from_utf8(bytes).unwrap();
         assert!(!text.contains("\r\nHost: evil"), "CRLF injected into header name");
-        assert!(text.contains("X-InjectedHost: evil: value"));
+        assert!(!text.contains("X-InjectedHost"), "header with CRLF must be dropped entirely");
     }
 
     #[test]

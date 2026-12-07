@@ -202,9 +202,28 @@ impl HttpResponse {
                     .map(|t| t.trim().eq_ignore_ascii_case("close"))
                     .any(|x| x)
             }
-            None => self.version == "HTTP/1.1",
+            None => {
+                // RFC 7230 §A.1.2：HTTP/1.0 默认 close，需显式
+                // keep-alive token 才可复用（审查 §4.3：此前对
+                // "Connection: foo" 的 1.0 响应也判可复用，靠
+                // StaleConnection 重试兜底）。
+                if self.version == "HTTP/1.1" {
+                    true
+                } else {
+                    conn_opt_needs_token(self)
+                }
+            }
         }
     }
+}
+
+/// HTTP/1.0 的 Connection 头需含显式 keep-alive token。
+fn conn_opt_needs_token(resp: &HttpResponse) -> bool {
+    resp.headers
+        .get(headers::CONNECTION)
+        .map_or(false, |v| {
+            v.split(',').any(|t| t.trim().eq_ignore_ascii_case("keep-alive"))
+        })
 }
 
 /// A case-insensitive map for HTTP headers.
@@ -589,16 +608,18 @@ pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
     }
 
     // 协议审查 H5：RFC 9112 §6.3 要求多个 Content-Length 字段值完全
-    // 一致，否则存在请求走私/帧错位风险。与 wget 一致仍取首个值解析，
-    // 但值冲突时必须告警——静默失步是 keep-alive 复用下最危险的故障。
+    // 一致，否则存在请求走私/帧错位风险。审查 §4.3：值冲突此前仅
+    // warn 后继续（静默失步是 keep-alive 复用下最危险的故障）——
+    // 与走私防护的严格化方向（C1/X2）对齐，冲突按解析失败处理。
     {
         let lengths: Vec<&str> = resp.headers.get_all(headers::CONTENT_LENGTH);
         let distinct: std::collections::HashSet<&str> = lengths.iter().map(|v| v.trim()).collect();
         if distinct.len() > 1 {
             log::warn!(
-                "server sent conflicting Content-Length headers ({:?}); using the first",
+                "server sent conflicting Content-Length headers ({:?}); rejecting response",
                 lengths
             );
+            return None;
         }
     }
 

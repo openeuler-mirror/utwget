@@ -676,12 +676,19 @@ fn test_non_chunked_transfer_encoding_is_not_chunked() {
 }
 
 #[test]
-fn test_duplicate_content_length_first_value_wins() {
-    // 冲突的 Content-Length 仍按 wget 取首个值，但不静默（打告警）。
+fn test_duplicate_content_length_conflict_is_rejected() {
+    // 审查 §4.3：冲突的 Content-Length 此前仅告警后取首个值——
+    // 与走私防护的严格化方向（C1/X2）对齐，冲突按解析失败处理。
     let raw = b"HTTP/1.1 200 OK\r\n\
                 Content-Length: 5\r\n\
                 Content-Length: 999\r\n\r\nhello";
-    let resp = parse_response_head(raw).unwrap();
+    assert!(parse_response_head(raw).is_none());
+
+    // 一致的多 CL 字段仍然合法（RFC 9112 §6.3）。
+    let ok = b"HTTP/1.1 200 OK\r\n\
+               Content-Length: 5\r\n\
+               Content-Length: 5\r\n\r\nhello";
+    let resp = parse_response_head(ok).unwrap();
     assert_eq!(resp.content_length(), Some(5));
 }
 
