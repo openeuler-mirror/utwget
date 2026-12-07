@@ -264,10 +264,14 @@ impl ParsedUrl {
     fn authority_string(&self) -> String {
         let mut authority = String::new();
         if let Some(ref user) = self.user {
-            authority.push_str(user);
+            // 审查 §4.1 低危：重建 userinfo 必须经 encode_userinfo
+            //（注释明示用途但此前未接上）——密码含 '/'、'@'、':' 等
+            // 分隔符的 URL（如 http://u:p%2Fss@host/）经 merge() 重建
+            // 后再 parse 直接失败或撑破边界。
+            authority.push_str(&encode_userinfo(user));
             if let Some(ref password) = self.password {
                 authority.push(':');
-                authority.push_str(password);
+                authority.push_str(&encode_userinfo(password));
             }
             authority.push('@');
         }
@@ -712,6 +716,9 @@ fn parse_host_port(host_port: &str, scheme: Scheme) -> Result<(String, u16)> {
     };
 
     let port = match port_str {
+        // RFC 3986 §3.2.6.3：`http://host:/path`（空端口）等价于默认
+        // 端口——此前报 invalid port（审查 §4.1 低危）。
+        Some("") => scheme.default_port(),
         Some(p) => p
             .parse::<u16>()
             .map_err(|_| WgetError::UrlParse(format!("invalid port: {}", p)))?,

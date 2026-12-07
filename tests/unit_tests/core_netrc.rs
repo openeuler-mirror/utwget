@@ -407,3 +407,19 @@ fn macdef_does_not_swallow_following_entries() {
     let b = db.lookup("b.example.com").expect("entry after macdef must survive");
     assert_eq!(b.username, "ub");
 }
+
+// ============================================================================
+// 双引号 token（审查 §4.1 低危）
+// ============================================================================
+
+#[test]
+fn netrc_double_quoted_tokens_parse() {
+    use ut_core::netrc::NetrcDb;
+
+    let content = "machine h.example.com login \"my user\" password \"my pass\"\n";
+    let mut db = NetrcDb::new();
+    db.load_from_str(content);
+    let creds = db.lookup("h.example.com").expect("quoted token entry");
+    assert_eq!(creds.username, "my user");
+    assert_eq!(creds.password_str(), "my pass");
+}

@@ -289,6 +289,7 @@ impl Default for NetrcDb {
 fn tokenize(content: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut in_single_quote = false;
+    let mut in_double_quote = false;
 
     for line in content.lines() {
         let trimmed = line.trim();
@@ -306,7 +307,12 @@ fn tokenize(content: &str) -> Vec<String> {
                 '\'' => {
                     in_single_quote = !in_single_quote;
                 }
-                ' ' | '\t' if !in_single_quote => {
+                '"' => {
+                    // 审查 §4.1 低危：双引号 token（常见 netrc 实现支持
+                    // `password "my pass"`）此前被原样收入 token。
+                    in_double_quote = !in_double_quote;
+                }
+                ' ' | '\t' if !in_single_quote && !in_double_quote => {
                     if !current.is_empty() {
                         tokens.push(current.clone());
                         current.clear();
@@ -321,6 +327,7 @@ fn tokenize(content: &str) -> Vec<String> {
             tokens.push(current);
         }
         in_single_quote = false;
+        in_double_quote = false;
     }
 
     tokens
