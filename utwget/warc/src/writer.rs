@@ -7,7 +7,7 @@ use chrono::Utc;
 use flate2::write::GzEncoder;
 use flate2::Compression;
 
-use crate::digest::compute_sha1;
+use crate::digest::{base32_encode, compute_sha1};
 use crate::format::{
     record_separator, request_content_type, response_content_type, warcinfo_content_type,
     WarcHeader, WarcRecordType,
@@ -894,6 +894,168 @@ impl WarcWriterImpl {
     /// # Errors
     ///
     /// Returns `WarcError::Io` if writing fails.
+    /// 流式写 response 记录（审查 §4.6-M11）：body 从 `body_file`
+    /// 分块读入，不再整份读入内存（此前 retriever 侧
+    /// `fs::read(output_path)` 在 --warc + 大文件时 OOM）。
+    /// gzip 语义与 [`Self::write_record`] 一致（每记录一个 gzip
+    /// member，header+body+separator 一起压缩）。digest 在流过时
+    /// 顺带计算；dedup 命中走 [`Self::write_revisit`]。
+    pub fn write_response_streaming(
+        &mut self,
+        url: &str,
+        http_version: &str,
+        status_code: u16,
+        headers: &[u8],
+        body_file: &mut std::fs::File,
+        content_type: &str,
+        date: chrono::DateTime<Utc>,
+        server_ip: Option<&str>,
+    ) -> Result<()> {
+        use sha1::{Digest as _, Sha1};
+
+        // 第一遍：流式算 payload digest（dedup 判定 + WARC-Payload-Digest）。
+        let mut hasher = Sha1::new();
+        let mut body_len: u64 = 0;
+        let mut buf = vec![0u8; 64 * 1024];
+        body_file.seek(std::io::SeekFrom::Start(0))?;
+        loop {
+            let n = body_file.read(&mut buf)?;
+            if n == 0 { break; }
+            hasher.update(&buf[..n]);
+            body_len += n as u64;
+        }
+        let payload_digest_opt = if self.digest_enabled {
+            Some(format!("sha1:{}", base32_encode(&hasher.finalize())))
+        } else {
+            None
+        };
+        let payload_digest = payload_digest_opt.clone().unwrap_or_default();
+
+        // dedup 命中 → revisit（与 write_response 相同路径）。
+        if !self.dedup_table.is_empty() {
+            if let Some((refers_to, original_date)) = self.dedup_table.get(&payload_digest).cloned() {
+                return self.write_revisit(
+                    url,
+                    self.dedup_urls
+                        .get(&payload_digest)
+                        .cloned()
+                        .unwrap_or_else(|| url.to_string())
+                        .as_str(),
+                    &refers_to,
+                    &payload_digest,
+                    &original_date,
+                    date,
+                );
+            }
+        }
+
+        // block digest 此前在流式路径下无法一次算出（block = header +
+        // body 全 payload）——按 wget warc.c 语义 block digest 覆盖整个
+        // response payload，第二遍流式补算。
+        let payload_head = Self::build_response_payload(http_version, status_code, headers, b"");
+        let mut block_hasher = Sha1::new();
+        block_hasher.update(&payload_head);
+        body_file.seek(std::io::SeekFrom::Start(0))?;
+        loop {
+            let n = body_file.read(&mut buf)?;
+            if n == 0 { break; }
+            block_hasher.update(&buf[..n]);
+        }
+        let block_digest_opt = if self.digest_enabled {
+            Some(format!("sha1:{}", base32_encode(&block_hasher.finalize())))
+        } else {
+            None
+        };
+        let block_digest = block_digest_opt;
+
+        let header = self.make_header_with_ip(
+            WarcRecordType::Response,
+            url,
+            response_content_type(),
+            payload_head.len() as u64 + body_len,
+            format_date(date),
+            payload_digest_opt.clone(),
+            block_digest,
+            server_ip.map(|s| s.to_string()),
+        )?;
+
+        if let Some(max) = self.max_size {
+            let header_size = header.serialize().len() as u64;
+            if self.current_size + header_size + payload_head.len() as u64 + body_len + 4 > max
+                && self.current_size > 0
+            {
+                self.rotate()?;
+            }
+        }
+
+        // 流式写出（gzip 时整个 member 经 GzEncoder 直写文件，用
+        // CountingWriter 计账）。
+        self.last_record_offset = self.current_size;
+        let header_wire = header.serialize();
+
+        struct CountingWriter<'a, W: std::io::Write> {
+            inner: &'a mut W,
+            count: &'a mut u64,
+        }
+        impl<'a, W: std::io::Write> std::io::Write for CountingWriter<'a, W> {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                let n = self.inner.write(buf)?;
+                *self.count += n as u64;
+                Ok(n)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                self.inner.flush()
+            }
+        }
+
+        if self.gzip_enabled {
+            use flate2::write::GzEncoder;
+            use flate2::Compression;
+            let mut counter = 0u64;
+            {
+                let file = self.file.as_mut().ok_or(WarcError::Io(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    "no WARC file open",
+                )))?;
+                let mut cw = CountingWriter { inner: file, count: &mut counter };
+                let mut enc = GzEncoder::new(&mut cw, Compression::default());
+                enc.write_all(&header_wire).map_err(WarcError::Io)?;
+                enc.write_all(&payload_head).map_err(WarcError::Io)?;
+                body_file.seek(std::io::SeekFrom::Start(0))?;
+                loop {
+                    let n = body_file.read(&mut buf)?;
+                    if n == 0 { break; }
+                    enc.write_all(&buf[..n]).map_err(WarcError::Io)?;
+                }
+                enc.write_all(record_separator()).map_err(WarcError::Io)?;
+                enc.finish().map_err(WarcError::Io)?;
+            }
+            self.current_size += counter;
+        } else {
+            {
+                let file = self.file.as_mut().ok_or(WarcError::Io(std::io::Error::new(
+                    std::io::ErrorKind::Other,
+                    "no WARC file open",
+                )))?;
+                file.write_all(&header_wire).map_err(WarcError::Io)?;
+                file.write_all(&payload_head).map_err(WarcError::Io)?;
+                body_file.seek(std::io::SeekFrom::Start(0))?;
+                loop {
+                    let n = body_file.read(&mut buf)?;
+                    if n == 0 { break; }
+                    file.write_all(&buf[..n]).map_err(WarcError::Io)?;
+                }
+                file.write_all(record_separator()).map_err(WarcError::Io)?;
+            }
+            self.current_size += header_wire.len() as u64 + payload_head.len() as u64 + body_len + 4;
+        }
+
+        if self.cdx_enabled {
+            self.add_cdx_entry(&header, content_type, status_code, "", &payload_digest);
+        }
+        Ok(())
+    }
+
     pub fn write_resource(
         &mut self,
         url: &str,
