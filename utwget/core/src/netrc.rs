@@ -19,8 +19,9 @@ pub struct NetrcEntry {
     pub account: Option<String>,
     /// Login username.
     pub login: Option<String>,
-    /// Login password.
-    pub password: Option<String>,
+    /// Login password（zeroize on drop——与全 crate 凭据策略一致；
+    /// 审查 §4.1：此前裸 String 常驻内存，是凭据清零策略的漏网点）。
+    pub password: Option<zeroize::Zeroizing<String>>,
     /// Macro definitions for FTP.
     pub macros: HashMap<String, String>,
 }
@@ -168,7 +169,7 @@ impl NetrcDb {
                     if let Some(ref mut entry) = current_entry {
                         if i + 1 < tokens.len() {
                             i += 1;
-                            entry.password = Some(tokens[i].clone());
+                            entry.password = Some(zeroize::Zeroizing::new(tokens[i].clone()));
                         }
                     }
                 }
@@ -244,14 +245,14 @@ impl NetrcDb {
         for entry in &self.entries {
             if entry.machine.to_ascii_lowercase() == host_lc {
                 if let (Some(user), Some(pass)) = (&entry.login, &entry.password) {
-                    return Some(Credentials::new(user.clone(), pass.clone()));
+                    return Some(Credentials::new(user.clone(), pass.as_str()));
                 }
             }
         }
 
         if let Some(ref def) = self.default {
             if let (Some(user), Some(pass)) = (&def.login, &def.password) {
-                return Some(Credentials::new(user.clone(), pass.clone()));
+                return Some(Credentials::new(user.clone(), pass.as_str()));
             }
         }
 
