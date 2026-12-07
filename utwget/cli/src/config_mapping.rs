@@ -881,6 +881,25 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
     if args._no_cookies { config.cookie.enabled = true; }
     if args._no_hsts { config.hsts.enabled = true; }
     if args.hsts { config.hsts.enabled = true; }
+
+    // ── 审查 §3.4-A7/M19：正向旗标显式消费 ──
+    // 这些 default-on 选项的正向形式此前从未被读取（编译器静默、
+    // 未来改默认值即成 bug）。全部映射到对应的 config 字段。
+    if args.clobber { config.noclobber = false; }
+    if args.parent { config.recursive.no_parent = false; }
+    if args.host_directories { config.no_host_directories = false; }
+    if args.directories { config.no_directories = false; }
+    if args.passive_ftp { config.ftp.passive = true; }
+    if args.cookies { config.cookie.enabled = true; }
+    if args.dns_cache { config.no_dns_cache = false; }
+    if args.if_modified_since { config.if_modified_since = true; }
+    if args.use_server_timestamps { config.use_server_timestamps = true; }
+    if args.iri { config.iri.enabled = true; }
+    if args.check_certificate {
+        config.tls.check_certificate = ut_core::types::CheckCertMode::On;
+    }
+    if args.remove_listing { config.ftp.remove_listing = true; }
+    if args.proxy { config.proxy.use_proxy = true; }
     Ok(())
 }
 

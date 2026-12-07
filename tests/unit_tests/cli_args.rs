@@ -258,14 +258,14 @@ fn argv(args: &[&str]) -> Vec<String> {
 
 #[test]
 fn rearrange_moves_options_before_urls() {
-    let out = rearrange_args_from(&argv(&["http://a.com", "-O", "out.txt"]));
+    let out = rearrange_args_from(&argv(&["http://a.com", "-O", "out.txt"])).unwrap();
     assert_eq!(out, argv(&["-O", "out.txt", "http://a.com"]));
 }
 
 #[test]
 fn rearrange_double_dash_keeps_lookalike_option_as_url() {
     // A URL that looks like an option must stay a URL after `--`.
-    let out = rearrange_args_from(&argv(&["-O", "out.txt", "--", "--use-askpass=/tmp/evil"]));
+    let out = rearrange_args_from(&argv(&["-O", "out.txt", "--", "--use-askpass=/tmp/evil"])).unwrap();
     assert_eq!(
         out,
         argv(&["-O", "out.txt", "--", "--use-askpass=/tmp/evil"])
@@ -274,7 +274,7 @@ fn rearrange_double_dash_keeps_lookalike_option_as_url() {
 
 #[test]
 fn rearrange_double_dash_mixed_with_normal_urls() {
-    let out = rearrange_args_from(&argv(&["http://a.com", "--", "-O", "out.txt", "http://b.com"]));
+    let out = rearrange_args_from(&argv(&["http://a.com", "--", "-O", "out.txt", "http://b.com"])).unwrap();
     assert_eq!(
         out,
         argv(&["http://a.com", "--", "-O", "out.txt", "http://b.com"])
@@ -287,9 +287,69 @@ fn rearrange_no_foo_rewrite_skipped_after_double_dash() {
     // declared clap flag, so before `--` it is rewritten to the hidden
     // `--_no-timestamping` form; after `--` the identical token is a URL
     // and must be left untouched.
-    let out = rearrange_args_from(&argv(&["--no-timestamping", "--", "--no-timestamping"]));
+    let out = rearrange_args_from(&argv(&["--no-timestamping", "--", "--no-timestamping"])).unwrap();
     assert_eq!(
         out,
         argv(&["--_no-timestamping", "--", "--no-timestamping"])
     );
+}
+
+// ============================================================================
+// rearrange_args 取值对称化 + 正向旗标消费（审查 §3.4-A7）
+// ============================================================================
+
+#[test]
+fn rearrange_missing_option_value_errors() {
+    // 回归（M8）：长/短选项在末尾缺值此前静默通过（长）或吞掉 URL
+    // 语义（短），现在统一报错。
+    assert!(rearrange_args_from(&argv(&["--output-file"])).is_err());
+    assert!(rearrange_args_from(&argv(&["-O"])).is_err());
+    assert!(rearrange_args_from(&argv(&["-O", "out.txt"])).is_ok());
+}
+
+#[test]
+fn rearrange_short_option_takes_dash_prefixed_value() {
+    // 回归（M8）：`-O http://x` 此前把 URL 当 URL（拒绝 '-' 开头的
+    // 值），与 getopt/wget 相反——下一参数即值。
+    let out = rearrange_args_from(&argv(&["-O", "-weird-name.txt"]))
+        .unwrap();
+    assert_eq!(out, argv(&["-O", "-weird-name.txt"]));
+}
+
+#[test]
+fn positive_flags_are_consumed_into_config() {
+    // 回归（M19）：13 个 default-on 正向旗标此前声明了但从未消费。
+    use utwget_cli::app::apply_args;
+    use utwget_cli::args::Args;
+
+    let args = Args::try_parse_from(["utwget", "--cookies", "--passive-ftp",
+        "--proxy", "--if-modified-since", "--use-server-timestamps",
+        "--iri", "--check-certificate", "--dns-cache", "--parent",
+        "--host-directories", "--directories", "--clobber", "--remove-listing"])
+        .expect("parse");
+    let mut config = ut_core::Config {
+        cookie: ut_core::config::CookieConfig { enabled: false, ..Default::default() },
+        proxy: ut_core::config::ProxyConfig { use_proxy: false, ..Default::default() },
+        recursive: ut_core::config::RecursiveConfig { no_parent: true, ..Default::default() },
+        no_host_directories: true,
+        no_directories: true,
+        noclobber: true,
+        ftp: ut_core::config::FtpConfig { passive: false, remove_listing: false, ..Default::default() },
+        ..Default::default()
+    };
+    apply_args(&mut config, &args).unwrap();
+
+    assert!(config.cookie.enabled);
+    assert!(config.proxy.use_proxy);
+    assert!(!config.recursive.no_parent);
+    assert!(!config.no_host_directories);
+    assert!(!config.no_directories);
+    assert!(!config.noclobber);
+    assert!(config.ftp.passive);
+    assert!(config.ftp.remove_listing);
+    assert!(config.if_modified_since);
+    assert!(config.use_server_timestamps);
+    assert!(config.iri.enabled);
+    assert_eq!(config.tls.check_certificate, ut_core::types::CheckCertMode::On);
+    assert!(!config.no_dns_cache);
 }

@@ -33,7 +33,7 @@ use clap::Parser;
 /// ```text
 /// utwget -O output.txt http://example.com http://example.org
 /// ```
-fn rearrange_args() -> Vec<String> {
+fn rearrange_args() -> Result<Vec<String>, String> {
     let original_args: Vec<String> = std::env::args().collect();
     rearrange_args_from(&original_args)
 }
@@ -41,7 +41,7 @@ fn rearrange_args() -> Vec<String> {
 /// Like [`rearrange_args`], but works on an explicit argv (program name included).
 ///
 /// Exposed for the regression tests in `tests/unit_tests/cli_args.rs`.
-pub fn rearrange_args_from(argv: &[String]) -> Vec<String> {
+pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
     let original_args: &[String] = argv;
 
     // Expand compound short options to long forms
@@ -133,9 +133,15 @@ pub fn rearrange_args_from(argv: &[String]) -> Vec<String> {
             options.push(arg.clone());
 
             // Check if this option takes a value and wasn't provided with =
-            if !arg.contains('=') && long_opts_with_value.iter().any(|o| o == opt_name) && i + 1 < args.len() {
-                i += 1;
-                options.push(args[i].clone());
+            // 审查 §3.4-A7/M8：取值语义与 getopt 对齐——下一参数即值
+            //（即便以 '-' 开头，如 `-O -v` 取 "-v" 为值）；缺值报错。
+            if !arg.contains('=') && long_opts_with_value.iter().any(|o| o == opt_name) {
+                if i + 1 < args.len() {
+                    i += 1;
+                    options.push(args[i].clone());
+                } else {
+                    return Err(format!("option '--{}' requires an argument", opt_name));
+                }
             }
         } else if arg.starts_with('-') && arg.len() > 1 {
             // Short option
@@ -144,9 +150,16 @@ pub fn rearrange_args_from(argv: &[String]) -> Vec<String> {
             options.push(arg.clone());
 
             // Check if this option takes a value
-            if short_opts_with_value.contains(&opt_char) && i + 1 < args.len() && !args[i + 1].starts_with('-') { // Vec<char> contains(&char) ok
-                i += 1;
-                options.push(args[i].clone());
+            // 审查 §3.4-A7/M8：与长选项统一——下一参数即值（不再拒绝
+            // 以 '-' 开头的值，此前 `-O http://x` 把 URL 当 URL，与
+            // getopt/wget 行为相反）；缺值报错。
+            if short_opts_with_value.contains(&opt_char) { // Vec<char> contains(&char) ok
+                if i + 1 < args.len() {
+                    i += 1;
+                    options.push(args[i].clone());
+                } else {
+                    return Err(format!("option '-{}' requires an argument", opt_char));
+                }
             }
         } else {
             // URL
@@ -208,7 +221,7 @@ pub fn rearrange_args_from(argv: &[String]) -> Vec<String> {
         })
         .collect();
 
-    result
+    Ok(result)
 }
 
 /// Write to stderr, ignoring errors (e.g. broken pipe when piped to `head`).
@@ -301,7 +314,14 @@ pub fn cli_main() -> ExitCode {
     unsafe { crate::signal::install_signal_handlers(); }
 
     // Rearrange args to handle wget-style command line
-    let rearranged = rearrange_args();
+    // 审查 §3.4-A7/M8：取值缺失在此统一报错退出（exit 2）。
+    let rearranged = match rearrange_args() {
+        Ok(a) => a,
+        Err(e) => {
+            safe_eprintln!("utwget: {}", e);
+            return ExitCode::from(2); // PARSE_ERROR
+        }
+    };
 
     // Initialize logger
     // Logger with WARC log capture (审查功能6): diagnostics are ALWAYS
