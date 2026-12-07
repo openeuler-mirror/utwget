@@ -4,10 +4,8 @@
 //! are followed during recursive downloads, including pattern matching,
 //! domain restrictions, and scheme filtering.
 
-use crate::types::Scheme;
 use crate::url::ParsedUrl;
 use regex::Regex;
-use std::collections::HashSet;
 
 /// Trait for URL filtering.
 ///
@@ -298,227 +296,22 @@ impl UrlFilter for DomainFilter {
     }
 }
 
-/// Parent directory filter.
+/// Match a directory pattern against a directory path, matching GNU wget's
+/// `dir_matches_p` in utils.c:1108.
 ///
-/// When `no_parent` is enabled, URLs are rejected if they would
-/// ascend above the starting URL's directory.
-pub struct ParentFilter {
-    /// Whether to reject parent directories.
-    no_parent: bool,
-    /// The starting URL for comparison.
-    start_url: Option<ParsedUrl>,
-}
+/// If the pattern has wildcards, uses glob matching with `FNM_PATHNAME`
+/// semantics (i.e., `*` does not cross `/` boundaries).  Otherwise, uses
+/// `subdir_p` prefix matching.
+fn dir_matches(pattern: &str, dir: &str) -> bool {
+    // Remove leading '/' from both pattern and dir (GNU wget does this).
+    let p = pattern.strip_prefix('/').unwrap_or(pattern);
+    let d = dir.strip_prefix('/').unwrap_or(dir);
 
-impl ParentFilter {
-    /// Creates a new parent filter.
-    ///
-    /// # Arguments
-    ///
-    /// * `no_parent` - Whether to reject parent directories.
-    /// * `start_url` - The starting URL for comparison.
-    pub fn new(no_parent: bool, start_url: &str) -> Self {
-        ParentFilter {
-            no_parent,
-            start_url: ParsedUrl::parse(start_url).ok(),
-        }
-    }
-}
-
-impl UrlFilter for ParentFilter {
-    fn is_accepted(&self, url: &str, _filename: &str) -> bool {
-        if !self.no_parent {
-            return true;
-        }
-        let start = match &self.start_url {
-            Some(u) => u,
-            None => return true,
-        };
-        let target = match ParsedUrl::parse(url) {
-            Ok(u) => u,
-            Err(_) => return true,
-        };
-        if target.host.to_ascii_lowercase() != start.host.to_ascii_lowercase() {
-            return true;
-        }
-        let target_dir = target.dir.trim_end_matches('/');
-        let start_dir = start.dir.trim_end_matches('/');
-        if start_dir.is_empty() {
-            return true;
-        }
-        target_dir.starts_with(start_dir)
-    }
-}
-
-/// Robots.txt filter placeholder.
-///
-/// This filter is a placeholder; actual robots.txt checking
-/// is handled by the robots module.
-pub struct RobotsFilter {
-    /// Whether to respect robots.txt.
-    use_robots: bool,
-}
-
-impl RobotsFilter {
-    /// Creates a new robots filter.
-    ///
-    /// # Arguments
-    ///
-    /// * `use_robots` - Whether to respect robots.txt.
-    pub fn new(use_robots: bool) -> Self {
-        RobotsFilter { use_robots }
-    }
-}
-
-impl UrlFilter for RobotsFilter {
-    fn is_accepted(&self, _url: &str, _filename: &str) -> bool {
-        !self.use_robots
-    }
-}
-
-/// Span hosts filter.
-///
-/// When `span` is disabled, URLs are rejected if they point to
-/// a different host than the starting host.
-pub struct SpanHostFilter {
-    /// Whether to allow spanning to other hosts.
-    span: bool,
-    /// The starting host.
-    start_host: String,
-}
-
-impl SpanHostFilter {
-    /// Creates a new span host filter.
-    ///
-    /// # Arguments
-    ///
-    /// * `span` - Whether to allow spanning to other hosts.
-    /// * `start_host` - The starting hostname.
-    pub fn new(span: bool, start_host: &str) -> Self {
-        SpanHostFilter {
-            span,
-            start_host: start_host.to_ascii_lowercase(),
-        }
-    }
-}
-
-impl UrlFilter for SpanHostFilter {
-    fn is_accepted(&self, url: &str, _filename: &str) -> bool {
-        if self.span {
-            return true;
-        }
-        let host = match url_to_host(url) {
-            Some(h) => h,
-            None => return true,
-        };
-        host.to_ascii_lowercase() == self.start_host
-    }
-}
-
-/// URL scheme filter.
-///
-/// Filters URLs based on their scheme (HTTP, HTTPS, FTP).
-pub struct SchemeFilter {
-    /// Only allow HTTPS URLs.
-    https_only: bool,
-    /// Whether to follow FTP URLs.
-    follow_ftp: bool,
-}
-
-impl SchemeFilter {
-    /// Creates a new scheme filter.
-    ///
-    /// # Arguments
-    ///
-    /// * `https_only` - Only allow HTTPS URLs.
-    /// * `follow_ftp` - Whether to follow FTP URLs.
-    pub fn new(https_only: bool, follow_ftp: bool) -> Self {
-        SchemeFilter { https_only, follow_ftp }
-    }
-}
-
-impl UrlFilter for SchemeFilter {
-    fn is_accepted(&self, url: &str, _filename: &str) -> bool {
-        let scheme = match url_to_scheme(url) {
-            Some(s) => s,
-            None => return true,
-        };
-        // --https-only: reject ALL non-HTTPS schemes (including HTTP).
-        // Original wget: `if (opt.https_only && u->scheme != SCHEME_HTTPS)`
-        if self.https_only && scheme != Scheme::Https {
-            return false;
-        }
-        // wget rule 1 (recur.c:627-636): both FTP and FTPS are non-HTTP
-        // schemes that require --follow-ftp to be recursed into.
-        if (scheme == Scheme::Ftp || scheme == Scheme::Ftps) && !self.follow_ftp {
-            return false;
-        }
-        true
-    }
-}
-
-/// Relative-only URL filter.
-///
-/// Rejects absolute URLs (those containing "://").
-pub struct RelativeOnlyFilter;
-
-impl UrlFilter for RelativeOnlyFilter {
-    fn is_accepted(&self, url: &str, _filename: &str) -> bool {
-        !url.contains("://")
-    }
-}
-
-/// Blacklist filter for already-seen URLs.
-///
-/// Prevents revisiting the same URL multiple times.
-pub struct BlacklistFilter {
-    /// Set of URLs that have been seen.
-    seen: HashSet<String>,
-}
-
-impl BlacklistFilter {
-    /// Creates a new empty blacklist filter.
-    ///
-    /// # Returns
-    ///
-    /// A new `BlacklistFilter` with no URLs.
-    pub fn new() -> Self {
-        BlacklistFilter {
-            seen: HashSet::new(),
-        }
-    }
-
-    /// Adds a URL to the blacklist.
-    ///
-    /// # Arguments
-    ///
-    /// * `url` - The URL to add.
-    pub fn insert(&mut self, url: &str) {
-        self.seen.insert(url.to_string());
-    }
-
-    /// Checks if a URL is in the blacklist.
-    ///
-    /// # Arguments
-    ///
-    /// * `url` - The URL to check.
-    ///
-    /// # Returns
-    ///
-    /// `true` if the URL has been seen.
-    pub fn contains(&self, url: &str) -> bool {
-        self.seen.contains(url)
-    }
-}
-
-impl UrlFilter for BlacklistFilter {
-    fn is_accepted(&self, url: &str, _filename: &str) -> bool {
-        !self.seen.contains(url)
-    }
-}
-
-impl Default for BlacklistFilter {
-    fn default() -> Self {
-        Self::new()
+    if has_wildcards(p) {
+        // Glob match with FNM_PATHNAME: '*' does not cross '/'
+        glob_match_pathname(d, p)
+    } else {
+        subdir_p(p, d)
     }
 }
 
@@ -542,25 +335,6 @@ fn subdir_p(d1: &str, d2: &str) -> bool {
 /// Check if a pattern contains glob metacharacters (`*`, `?`, `[`).
 fn has_wildcards(p: &str) -> bool {
     p.contains('*') || p.contains('?') || p.contains('[')
-}
-
-/// Match a directory pattern against a directory path, matching GNU wget's
-/// `dir_matches_p` in utils.c:1108.
-///
-/// If the pattern has wildcards, uses glob matching with `FNM_PATHNAME`
-/// semantics (i.e., `*` does not cross `/` boundaries).  Otherwise, uses
-/// `subdir_p` prefix matching.
-fn dir_matches(pattern: &str, dir: &str) -> bool {
-    // Remove leading '/' from both pattern and dir (GNU wget does this).
-    let p = pattern.strip_prefix('/').unwrap_or(pattern);
-    let d = dir.strip_prefix('/').unwrap_or(dir);
-
-    if has_wildcards(p) {
-        // Glob match with FNM_PATHNAME: '*' does not cross '/'
-        glob_match_pathname(d, p)
-    } else {
-        subdir_p(p, d)
-    }
 }
 
 /// Glob matching with FNM_PATHNAME semantics: `*` does not cross `/`,
@@ -642,6 +416,7 @@ fn glob_match_pathname_bytes(t: &[u8], p: &[u8], ti: usize, pi: usize) -> bool {
 /// A URL is accepted if its path matches (or is a subdirectory of) any
 /// pattern in the include list.  If the list is empty, all directories
 /// are accepted.
+
 pub struct IncludeDirectoryFilter {
     /// Patterns to match (glob or prefix).
     patterns: Vec<String>,
@@ -728,19 +503,6 @@ fn url_to_path(url: &str) -> String {
 /// `Some(host)` if parsing succeeds, `None` otherwise.
 fn url_to_host(url: &str) -> Option<String> {
     ParsedUrl::parse(url).ok().map(|u| u.host)
-}
-
-/// Extracts the scheme from a URL string.
-///
-/// # Arguments
-///
-/// * `url` - The URL string.
-///
-/// # Returns
-///
-/// `Some(scheme)` if parsing succeeds, `None` otherwise.
-fn url_to_scheme(url: &str) -> Option<Scheme> {
-    ParsedUrl::parse(url).ok().map(|u| u.scheme)
 }
 
 /// Implements glob pattern matching (fnmatch-style) over UTF-8 bytes.

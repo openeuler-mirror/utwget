@@ -405,23 +405,7 @@ fn test_domain_filter_exclude() {
     assert!(filter.is_accepted("http://good.example.com/", ""));
 }
 
-#[test]
-fn test_blacklist_filter_dedup() {
-    use ut_core::regex_filter::{BlacklistFilter, UrlFilter};
-    let mut filter = BlacklistFilter::new();
-    assert!(filter.is_accepted("http://example.com/a", ""));
-    filter.insert("http://example.com/a");
-    assert!(!filter.is_accepted("http://example.com/a", ""));
-    assert!(filter.is_accepted("http://example.com/b", ""));
-}
 
-#[test]
-fn test_parent_filter_allows_child_paths() {
-    use ut_core::regex_filter::{ParentFilter, UrlFilter};
-    let filter = ParentFilter::new(true, "http://example.com/dir/");
-    assert!(filter.is_accepted("http://example.com/dir/page.html", ""));
-    assert!(filter.is_accepted("http://example.com/dir/sub/page.html", ""));
-}
 
 // ========== HstsStore 测试 ==========
 
