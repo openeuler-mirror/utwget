@@ -352,8 +352,7 @@ impl WgetError {
     pub fn is_retryable(&self) -> bool {
         matches!(
             self,
-            WgetError::ConnectionRefused
-                | WgetError::ConnectionTimeout(_)
+            WgetError::ConnectionTimeout(_)
                 | WgetError::ReadTimeout
                 // Transient network I/O on the protocol channel (request
                 // write, response head/body read, FTP transfer): retr.c
