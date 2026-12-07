@@ -92,3 +92,97 @@ impl InFlightResponse {
         }
     }
 }
+
+impl Retriever {
+    /// Discard the pending response body, returning the connection to the
+    /// pool when possible.
+    ///
+    /// Used before an authenticated retry after a 401: the challenge body is
+    /// dead weight, but the underlying connection can be reused if the body
+    /// is fully consumed. Only bodies with a known Content-Length within
+    /// `max` are drained (the typical small HTML challenge page); chunked,
+    /// EOF-delimited, or oversized bodies drop the connection (previous
+    /// behavior). Mirrors GNU wget's skip_short_body (http.c).
+    pub(crate) fn discard_pending_body(&mut self, response: &HttpResponse, max: u64) {
+        let Some(mut inflight) = self.inflight.take() else {
+            return;
+        };
+        let Some((leftover, mut source)) = inflight.body.take() else {
+            return;
+        };
+        let content_length = response.headers.content_length();
+        let is_chunked = response.is_chunked();
+
+        // 连接可复用的判定与归还。
+        let mut reusable = inflight.keep_alive;
+
+        // 协议审查 H2：204/205/304 按定义无 body（RFC 9110）——即使
+        // 服务器在 304 中回显 Content-Length 也不排空，否则 keep-alive
+        // 下每个条件请求阻塞至 --read-timeout。与 stream_response_body
+        // 的纯头处理（response.rs）保持一致：连接头部位留空即可复用。
+        if response.status_code == 204
+            || response.status_code == 205
+            || response.status_code == 304
+        {
+            // fall through to the pool-return block below; nothing to drain
+        } else if let Some(len) = content_length {
+            // 架构 H-13（CL 路径，原行为）：已知且 ≤max 的 body 直接
+            // 排空到 EOF 期望字节数。
+            if len <= max {
+                let mut remaining = len.saturating_sub(leftover.len() as u64);
+                let mut tmp = [0u8; 8192];
+                while remaining > 0 {
+                    let want = (remaining as usize).min(tmp.len());
+                    match source.read(&mut tmp[..want]) {
+                        Ok(0) => break,
+                        Ok(n) => remaining -= n as u64,
+                        Err(_) => {
+                            reusable = false;
+                            break;
+                        }
+                    }
+                }
+                if remaining > 0 {
+                    reusable = false;
+                }
+            } else {
+                reusable = false;
+            }
+        } else if is_chunked {
+            // 架构 H-13：chunked 的 401/304/416 响应此前一律弃连——
+            // wget 的 skip_short_body 支持 chunked 跳过（http.c）。现在
+            // chunked body 在预算内逐块排空到终止块，连接可复用；超
+            // 预算或解析失败仍弃连。
+            let mut reader = io::Cursor::new(leftover).chain(&mut source);
+            let mut chunked = ut_http::chunked::ChunkedReader::new(&mut reader);
+            let mut budget: u64 = max;
+            let mut terminated = false;
+            loop {
+                match chunked.read_next_chunk() {
+                    Ok(Some(chunk)) => {
+                        if chunk.len() as u64 > budget {
+                            break; // 超预算：放弃排空
+                        }
+                        budget -= chunk.len() as u64;
+                    }
+                    Ok(None) => {
+                        terminated = true; // 终止块已到，连接干净
+                        break;
+                    }
+                    Err(_) => break, // 解析失败：放弃
+                }
+            }
+            if !terminated {
+                reusable = false;
+            }
+        } else {
+            // EOF-delimited body：只能读到对端关闭，连接不可复用。
+            reusable = false;
+        }
+
+        if reusable {
+            // 归还后 inflight 丢弃（return_info 已被取走，不会二次归还）。
+            inflight.return_connection(&mut self.connection_pool);
+        }
+    }
+}

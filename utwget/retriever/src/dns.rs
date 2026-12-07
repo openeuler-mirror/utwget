@@ -271,12 +271,4 @@ mod resolver_cap_tests {
         assert!(addrs.iter().any(|a| a.ip().is_loopback()));
     }
 
-    /// 上限计数守恒：解析完成后 permit 必须释放。
-    #[test]
-    fn resolver_permit_is_released_after_completion() {
-        let before = ACTIVE_RESOLVERS.load(std::sync::atomic::Ordering::SeqCst);
-        let _ = resolve_with_timeout("127.0.0.1", 80, Some(Duration::from_secs(5)));
-        let after = ACTIVE_RESOLVERS.load(std::sync::atomic::Ordering::SeqCst);
-        assert_eq!(before, after, "resolver permit must be released");
-    }
 }

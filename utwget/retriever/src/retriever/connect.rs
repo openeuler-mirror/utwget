@@ -303,7 +303,7 @@ impl<'a> Read for TransportRead<'a> {
 /// The inner transport is stored as an `Option` so it can be extracted after
 /// the response body is fully read, allowing the connection to be returned to
 /// the TLS connection pool for Keep-Alive reuse.
-pub(super) struct OwnedTransportRead {
+pub(crate) struct OwnedTransportRead {
     inner: Option<Box<dyn ut_net::Transport>>,
 }
 
@@ -338,7 +338,7 @@ impl Read for OwnedTransportRead {
 /// The `Tcp` variant (direct HTTP) can be returned to the TCP pool, and
 /// the `Tls` variant (direct HTTPS) can be returned to the TLS pool for
 /// Keep-Alive reuse after the body is fully consumed.
-pub(super) enum BodySource {
+pub(crate) enum BodySource {
     /// Non-poolable reader: proxy tunnel, or HTTP/2 in-memory buffer.
     /// Cannot be returned to any connection pool.
     Plain(Box<dyn Read + Send>),
@@ -363,4 +363,4 @@ impl Read for BodySource {
 ///
 /// `None` means the connection should not be reused (e.g. proxy tunnel where
 /// the pool key differs, or a non-reusable response).
-pub(super) type ReturnInfo = (String, u16); // (host, port)
+pub(crate) type ReturnInfo = (String, u16); // (host, port)
