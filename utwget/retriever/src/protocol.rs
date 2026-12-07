@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::time::Duration;
 
 use ut_progress::ProgressDisplay;
@@ -45,6 +45,42 @@ impl TokenBucket {
 
     fn unlimited(&self) -> bool {
         self.bytes_per_second == u64::MAX
+    }
+}
+
+/// 读侧限速（审查 §4.6-M15）：--limit-rate 限制的是**网络**字节——
+/// 此前 HTTP 路径把限速 writer 包在 GzDecoder 之外，限的是解压后
+/// 写盘字节（网络侧不限速，gzip 时语义错）。把 reader 包在
+/// socket/source 外面，网络字节进入解析/解压前即受限。
+pub struct RateLimitedReader<'a, R: Read> {
+    inner: &'a mut R,
+    bucket: TokenBucket,
+}
+
+impl<'a, R: Read> RateLimitedReader<'a, R> {
+    pub fn new(inner: &'a mut R, limit: Option<u64>) -> Self {
+        RateLimitedReader { inner, bucket: TokenBucket::new(limit.unwrap_or(0)) }
+    }
+}
+
+impl<'a, R: Read> Read for RateLimitedReader<'a, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.bucket.unlimited() {
+            return self.inner.read(buf);
+        }
+        // 单次最多取令牌允许的字节，不足则 sleep 至补充。
+        let want = buf.len().min(8192);
+        loop {
+            let allowed = self.bucket.take(want);
+            if allowed > 0 {
+                let n = self.inner.read(&mut buf[..allowed])?;
+                return Ok(n);
+            }
+            if want == 0 {
+                return self.inner.read(buf);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 

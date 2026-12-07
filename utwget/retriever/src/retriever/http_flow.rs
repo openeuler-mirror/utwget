@@ -439,7 +439,7 @@ impl Retriever {
             // since Content-Encoding applies to the entity body, not the transfer.
             // 决策三重门控见 should_decompress_gzip（架构 H-5）。
             let encoding = response.headers.get("Content-Encoding");
-            let writer: Box<dyn io::Write> = match encoding {
+            let mut writer: Box<dyn io::Write> = match encoding {
                 #[cfg(feature = "compression")]
                 Some(e) if crate::utils::should_decompress_gzip(
                     Some(e),
@@ -452,13 +452,17 @@ impl Retriever {
                 _ => Box::new(file),
             };
 
-            // 限速：将 writer 用 RateLimitedWriter 包装，使 --limit-rate
-            // 对 HTTP/HTTPS 下载也生效（此前仅 FTP 路径应用了限速）。
-            let mut writer: Box<dyn io::Write> =
-                apply_rate_limit(writer, self.config.limit_rate);
+            // 限速（审查 §4.6-M15）：包在**读侧**（socket/source 外），
+            // 限制网络字节；写侧解压后限速的旧实现限制的是解压后
+            // 字节，gzip 时网络侧实际不限。
+            let mut chained = io::Cursor::new(leftover).chain(&mut source);
+            let mut rate_reader = crate::protocol::RateLimitedReader::new(
+                &mut chained,
+                self.config.limit_rate,
+            );
 
             let stream_result = stream_response_body(
-                &mut io::Cursor::new(leftover).chain(&mut source),
+                &mut rate_reader,
                 &mut writer,
                 &response,
                 &mut *self.progress,

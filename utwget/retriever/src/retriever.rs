@@ -473,14 +473,12 @@ impl Retriever {
     ) -> Result<RetrieveOutcome, RetrieveError> {
         self.check_quota()?;
 
-        // Wait before download if --wait is set
-        if let Some(wait_duration) = self.config.wait {
-            if state.retry_count == 0 {
-                // Only wait on first attempt, not on retries
-                debug!("waiting {:?} before download", wait_duration);
-                std::thread::sleep(wait_duration);
-            }
-        }
+        // 审查 §4.6-M5：--wait 是「检索之间」的等待（retr.c
+        // sleep_between_retrievals），首次检索不 sleep。此前这里在每次
+        // retrieve_inner 首试前 sleep + 递归循环每条目后再 sleep = 双倍
+        // wait。递归循环侧的等待（run_worker_loop）已按 wget 语义实现
+        // （--random-wait 抖动 URL 之间、重试退避走 calculate_backoff），
+        // 此处的 per-URL 前置 sleep 删除。
 
         info!("--{}", url.display_safe());
 
