@@ -72,6 +72,18 @@ impl DigestAlgorithm {
 /// # Returns
 ///
 /// A 32-character hex-encoded MD5 digest.
+/// Escape a value for inclusion in a Digest quoted-string (RFC 7616
+/// quoted-pair: `\` escapes DQUOTE and backslash). 审查 §4.3。
+fn escape_quoted(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c == '"' || c == '\\' {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
 fn md5_hex(data: &[u8]) -> String {
     use md5::{Md5, Digest};
     let mut hasher = Md5::new();
@@ -341,6 +353,11 @@ impl Authenticator for DigestAuthenticator {
             let userhash = algorithm.hash_func(
                 format!("{}:{}", credentials.username, challenge.realm.as_deref().unwrap_or("")).as_bytes(),
             )?;
+            // 审查 §4.3：回显的 username/realm/nonce/opaque 均为服务器
+            // challenge 提供值，引号/反斜杠必须转义（quoted-pair）——
+            // 否则可伪造额外 Digest 参数（如 value 内嵌 ", nonce="）。
+            // CR/LF 已在上层拦截，引号注入是剩余通道。
+
             // MD5 truncates to 32 chars, SHA-256 uses full 64 chars
             let hash_str = match algorithm {
                 DigestAlgorithm::Md5 | DigestAlgorithm::Md5Sess => &userhash[..32],
@@ -348,14 +365,14 @@ impl Authenticator for DigestAuthenticator {
             };
             parts.push(format!("username=\"{}\"", hash_str));
         } else {
-            parts.push(format!("username=\"{}\"", credentials.username));
+            parts.push(format!("username=\"{}\"", escape_quoted(&credentials.username)));
         }
 
         if let Some(ref realm) = challenge.realm {
-            parts.push(format!("realm=\"{}\"", realm));
+            parts.push(format!("realm=\"{}\"", escape_quoted(realm)));
         }
 
-        parts.push(format!("nonce=\"{}\"", nonce));
+        parts.push(format!("nonce=\"{}\"", escape_quoted(nonce)));
         parts.push(format!("uri=\"{}\"", request_uri));
         parts.push(format!("response=\"{}\"", response));
         parts.push(format!("algorithm={}", algorithm_str));
@@ -367,7 +384,7 @@ impl Authenticator for DigestAuthenticator {
         }
 
         if let Some(ref opaque) = challenge.opaque {
-            parts.push(format!("opaque=\"{}\"", opaque));
+            parts.push(format!("opaque=\"{}\"", escape_quoted(opaque)));
         }
 
         if use_userhash {

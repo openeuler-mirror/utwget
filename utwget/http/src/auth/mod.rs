@@ -304,9 +304,14 @@ fn parse_auth_params(input: &str) -> (Vec<(String, String)>, &str) {
 
         let (value, next) = if rest.starts_with('"') {
             // RFC 7235 quoted-string: may contain escaped characters
-            // (quoted-pair = "\" ( DQUOTE / "\" )). We need to handle
+            // (quoted-pair = "\\" ( DQUOTE / "\\" )). We need to handle
             // backslash escapes to avoid treating an escaped DQUOTE as the
             // end of the string.
+            //
+            // 审查 §4.3：按**字节** `as char` push 把 UTF-8 多字节序列
+            // 拆成 Latin-1 乱码（realm="域" 变 6 个乱码字符）——Digest
+            // 认证的用户可见 realm 与服务器期望不一致 → 401 循环。改
+            // 为 char 级处理。
             let bytes = rest.as_bytes();
             let mut val = String::new();
             let mut i = 1; // skip opening quote
@@ -322,9 +327,19 @@ fn parse_auth_params(input: &str) -> (Vec<(String, String)>, &str) {
                     closed = true;
                     i += 1;
                     break;
-                } else {
+                } else if b < 0x80 {
                     val.push(b as char);
                     i += 1;
+                } else {
+                    // 多字节 UTF-8 序列：解码完整字符（不逐字节 Latin-1）
+                    let s = &rest[i..];
+                    match s.chars().next() {
+                        Some(c) => {
+                            val.push(c);
+                            i += c.len_utf8();
+                        }
+                        None => break,
+                    }
                 }
             }
             let after = if closed {
