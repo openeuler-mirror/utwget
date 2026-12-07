@@ -5,7 +5,7 @@ pub mod listing;
 #[cfg(feature = "ftps")]
 pub mod ftps;
 
-pub use client::{FtpClient, FtpError, FtpFetchResult};
+pub use client::{FtpClient, FtpError};
 pub use command::{FtpCommand, FtpResponse};
 pub use data_conn::{DataConnection, DataConnectionMode};
 pub use listing::{FtpEntry, ListingFormat};

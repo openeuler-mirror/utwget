@@ -136,22 +136,6 @@ impl From<FtpError> for ut_core::WgetError {
 /// Contains information about the remote resource including whether it's
 /// a directory or file, its size, modification time, and directory listing
 /// if applicable.
-#[derive(Debug)]
-pub struct FtpFetchResult {
-    /// FTP status code from the operation.
-    pub status_code: u16,
-    /// Size of the file in bytes, if known.
-    pub content_length: Option<u64>,
-    /// Content type (e.g., "application/octet-stream" for files,
-    /// "text/ftp; type=directory" for directories).
-    pub content_type: Option<String>,
-    /// Last modification time of the resource.
-    pub last_modified: Option<chrono::DateTime<chrono::Utc>>,
-    /// Whether the resource is a directory.
-    pub is_directory: bool,
-    /// Directory listing entries, if the resource is a directory.
-    pub file_list: Option<Vec<FtpEntry>>,
-}
 
 /// FTP client for file transfer operations.
 ///
@@ -165,6 +149,10 @@ pub struct FtpFetchResult {
 pub struct FtpClient {
     /// Control connection transport.
     ctrl: Option<Box<dyn Transport>>,
+    /// Injected TCP connector (审查 §4.4)：共享 DNS 缓存、地址族过滤、
+    /// connect-time SSRF 与 --connect-timeout（与 FtpsClient 相同的
+    /// 加固管线）；None 时回退裸 TcpStream::connect。
+    connector: Option<crate::ftps::TcpConnector>,
     /// Connected host name.
     host: Option<String>,
     /// Whether to use passive mode for data connections.
@@ -189,8 +177,17 @@ impl FtpClient {
     /// # Returns
     ///
     /// A new `FtpClient` instance ready to connect.
+    /// Inject a TCP connector (审查 §4.4：plain FTP 此前无 connect
+    /// timeout 管线，`--connect-timeout` 对 FTP 全程无效——FTPS 侧
+    /// 已有同样的注入点）。
+    pub fn with_connector(mut self, connector: crate::ftps::TcpConnector) -> Self {
+        self.connector = Some(connector);
+        self
+    }
+
     pub fn new() -> Self {
         FtpClient {
+            connector: None,
             ctrl: None,
             host: None,
             passive: true,
@@ -262,7 +259,13 @@ impl FtpClient {
         } else {
             format!("{}:{}", host, port)
         };
-        let stream = std::net::TcpStream::connect(&addr).map_err(|e| FtpError::Connect(e.to_string()))?;
+        let stream = match &self.connector {
+            // 注入的 connector：DNS 缓存/地址族/SSRF/--connect-timeout。
+            Some(connector) => connector(host, port)
+                .map_err(|e| FtpError::Connect(e.to_string()))?,
+            None => std::net::TcpStream::connect(&addr)
+                .map_err(|e| FtpError::Connect(e.to_string()))?,
+        };
         stream.set_nonblocking(false).ok();
         stream.set_read_timeout(Some(self.timeout)).ok();
 
@@ -560,7 +563,14 @@ impl FtpClient {
             resp.text.trim().parse::<u64>().map(Some).map_err(|_| {
                 FtpError::ParseError(format!("cannot parse SIZE response: {}", resp.text))
             })
+        } else if resp.text.starts_with("550") {
+            // 550 = 文件不存在（与 RETR 的 FileNotFound→exit 8 映射一致）。
+            // 审查 §4.4：此前与"不支持 SIZE"混为 Ok(None)，-N 会把
+            // 文件缺失误当"远端不新"跳过下载。
+            Err(FtpError::FileNotFound(format!("SIZE {}", filename)))
         } else {
+            // 502（SIZE 未实现）等：None 表示"服务器不支持"，调用方
+            // 降级处理。
             Ok(None)
         }
     }
@@ -592,6 +602,9 @@ impl FtpClient {
             parse_ftp_timestamp(ts).map(Some).ok_or_else(|| {
                 FtpError::ParseError(format!("cannot parse MDTM response: {}", ts))
             })
+        } else if resp.text.starts_with("550") {
+            // 审查 §4.4：同 SIZE——文件不存在不能与"不支持 MDTM"混谈。
+            Err(FtpError::FileNotFound(format!("MDTM {}", filename)))
         } else {
             Ok(None)
         }
@@ -1155,127 +1168,9 @@ impl FtpClient {
         Ok(())
     }
 
-    /// Fetch metadata for an FTP URL.
-    ///
-    /// Connects to the server, authenticates, and retrieves information
-    /// about the specified resource (file or directory).
-    ///
-    /// # Arguments
-    ///
-    /// * `url` - The FTP URL to fetch (e.g., "ftp://user:pass@host/path").
-    ///
-    /// # Returns
-    ///
-    /// An `FtpFetchResult` containing metadata about the resource.
-    ///
-    /// # Errors
-    ///
-    /// Returns various `FtpError` variants depending on the failure mode.
-    pub fn fetch(&mut self, url: &str) -> Result<FtpFetchResult, FtpError> {
-        let parsed = parse_ftp_url(url)?;
-        let host = parsed.host;
-        let port = parsed.port;
-        let user = parsed.user.unwrap_or_else(|| "anonymous".to_string());
-        let password = parsed.password.unwrap_or_else(|| "-wget@".to_string());
-        let path = parsed.path;
 
-        self.connect(&host, port)?;
 
-        self.login(&user, &password)?;
 
-        let parent = parent_path(&path);
-        if !parent.is_empty() && parent != "/" {
-            let segments: Vec<&str> = parent.split('/').filter(|s| !s.is_empty()).collect();
-            for seg in segments {
-                self.cwd(seg)?;
-            }
-        }
-
-        self.type_binary()?;
-
-        let filename = base_name(&path);
-
-        let file_size = self.size(&filename)?;
-
-        let mdtm = self.mdtm(&filename)?;
-
-        let list_entries = self.list(None).ok();
-
-        let is_dir = list_entries.as_ref().map(|entries| {
-            entries.iter().any(|e| e.name == filename && e.is_dir)
-        }).unwrap_or(false);
-
-        let content_length = if is_dir { None } else { file_size };
-
-        let result = FtpFetchResult {
-            status_code: if is_dir { 250 } else { 226 },
-            content_length,
-            content_type: if is_dir {
-                Some("text/ftp; type=directory".to_string())
-            } else {
-                Some("application/octet-stream".to_string())
-            },
-            last_modified: mdtm,
-            is_directory: is_dir,
-            file_list: if is_dir { list_entries } else { None },
-        };
-
-        Ok(result)
-    }
-
-    /// Download a file from an FTP URL.
-    ///
-    /// Connects to the server, authenticates, navigates to the correct
-    /// directory, and downloads the file. Supports resuming interrupted
-    /// transfers.
-    ///
-    /// # Arguments
-    ///
-    /// * `url` - The FTP URL to download (e.g., "ftp://user:pass@host/path/file").
-    /// * `output` - A writer to receive the file data.
-    /// * `resume_pos` - Optional byte offset to resume from.
-    ///
-    /// # Returns
-    ///
-    /// The total number of bytes downloaded.
-    ///
-    /// # Errors
-    ///
-    /// Returns various `FtpError` variants depending on the failure mode.
-    pub fn download<W: Write>(
-        &mut self,
-        url: &str,
-        output: &mut W,
-        resume_pos: Option<u64>,
-    ) -> Result<u64, FtpError> {
-        let parsed = parse_ftp_url(url)?;
-        let host = parsed.host;
-        let port = parsed.port;
-        let user = parsed.user.unwrap_or_else(|| "anonymous".to_string());
-        let password = parsed.password.unwrap_or_else(|| "-wget@".to_string());
-        let path = parsed.path;
-
-        self.connect(&host, port)?;
-
-        self.login(&user, &password)?;
-
-        let parent = parent_path(&path);
-        if !parent.is_empty() && parent != "/" {
-            let segments: Vec<&str> = parent.split('/').filter(|s| !s.is_empty()).collect();
-            for seg in segments {
-                self.cwd(seg)?;
-            }
-        }
-
-        self.type_binary()?;
-
-        let filename = base_name(&path);
-        let total = self.retr(&filename, output, resume_pos)?;
-
-        self.quit()?;
-
-        Ok(total)
-    }
 
     /// Open a data connection for file transfer.
     ///
@@ -1379,121 +1274,15 @@ impl Drop for FtpClient {
     }
 }
 
-/// Parsed components of an FTP URL.
-struct ParsedFtpUrl {
-    /// Host name or IP address.
-    host: String,
-    /// Port number (default 21).
-    port: u16,
-    /// Optional username for authentication.
-    user: Option<String>,
-    /// Optional password for authentication.
-    password: Option<String>,
-    /// Path component of the URL.
-    path: String,
-}
 
-/// Parse an FTP URL into its components.
-///
-/// Supports URLs in the format: `ftp://[user:pass@]host[:port]/path`
-fn parse_ftp_url(url: &str) -> Result<ParsedFtpUrl, FtpError> {
-    let url = url.trim();
 
-    let scheme_end = url.find("://").ok_or_else(|| {
-        FtpError::ParseError("missing ://".into())
-    })?;
-    let scheme = &url[..scheme_end];
-    if scheme != "ftp" && scheme != "ftps" {
-        return Err(FtpError::ParseError(format!("not an FTP URL: {}", scheme)));
-    }
 
-    let rest = &url[scheme_end + 3..];
-
-    let (host_port, path_part) = match rest.find('/') {
-        Some(idx) => (&rest[..idx], &rest[idx..]),
-        None => (rest, "/"),
-    };
-
-    let (host, port, user, password) = parse_host_port_auth(host_port)?;
-
-    Ok(ParsedFtpUrl {
-        host,
-        port,
-        user,
-        password,
-        path: path_part.to_string(),
-    })
-}
 
 use chrono::TimeZone;
 
-/// Parse a host:port string, handling IPv6 bracket notation.
-///
-/// 协议审查 F4：端口段存在但非法（如 "host:abc"、"[::1]:x"）此前被
-/// `unwrap_or(21)` 静默替换为默认端口——wget 对 URL 解析失败报
-/// HOSTERR 终态。现在非法端口是解析错误；仅端口段缺省时取默认 21。
-/// 裸 IPv6 字面量（无方括号）同样拒绝：多冒号按 host:port 切分必然
-/// 劈错（例如 "::1" 会得到 host=":" port=1）。
-fn parse_host_and_port(host_port: &str) -> Result<(String, u16), FtpError> {
-    if host_port.starts_with('[') {
-        if let Some(bracket_end) = host_port.find(']') {
-            let h = host_port[1..bracket_end].to_string();
-            let rest = &host_port[bracket_end + 1..];
-            let p = match rest.strip_prefix(':') {
-                Some(port_str) => port_str.parse::<u16>().map_err(|_| {
-                    FtpError::ParseError(format!("invalid port: {}", port_str))
-                })?,
-                None => 21,
-            };
-            Ok((h, p))
-        } else {
-            Err(FtpError::ParseError("unclosed IPv6 bracket".into()))
-        }
-    } else if let Some(colon) = host_port.find(':') {
-        if host_port[colon + 1..].contains(':') {
-            // 多个冒号且无方括号：裸 IPv6 字面量（或畸形 host:port）。
-            return Err(FtpError::ParseError(format!(
-                "bare IPv6 literal requires brackets: {}",
-                host_port
-            )));
-        }
-        let h = host_port[..colon].to_string();
-        let p = host_port[colon + 1..].parse::<u16>().map_err(|_| {
-            FtpError::ParseError(format!("invalid port: {}", &host_port[colon + 1..]))
-        })?;
-        if h.is_empty() {
-            return Err(FtpError::ParseError("empty host".into()));
-        }
-        Ok((h, p))
-    } else {
-        if host_port.is_empty() {
-            return Err(FtpError::ParseError("empty host".into()));
-        }
-        Ok((host_port.to_string(), 21))
-    }
-}
 
-/// Parse host:port with optional user:pass@ prefix.
-fn parse_host_port_auth(input: &str) -> Result<(String, u16, Option<String>, Option<String>), FtpError> {
-    let input = input.trim_end_matches('/');
 
-    let (user, password, host_port) = if let Some(at) = input.rfind('@') {
-        let cred_str = &input[..at];
-        let hp = &input[at + 1..];
-        let (user, password) = if let Some(colon) = cred_str.find(':') {
-            (Some(cred_str[..colon].to_string()), Some(cred_str[colon + 1..].to_string()))
-        } else {
-            (Some(cred_str.to_string()), None)
-        };
-        (user, password, hp.to_string())
-    } else {
-        (None, None, input.to_string())
-    };
 
-    let (host, port) = parse_host_and_port(&host_port)?;
-
-    Ok((host, port, user, password))
-}
 
 /// Extract a quoted path from a PWD response.
 fn extract_quoted_path(text: &str) -> Option<String> {
@@ -1519,31 +1308,9 @@ pub fn parse_ftp_timestamp(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
     chrono::Utc.with_ymd_and_hms(year, month, day, hour, minute, second).single()
 }
 
-/// Extract the parent directory path from a full path.
-fn parent_path(path: &str) -> String {
-    let path = path.trim_start_matches('/');
-    if let Some(last_slash) = path.rfind('/') {
-        format!("/{}", &path[..last_slash])
-    } else {
-        String::new()
-    }
-}
 
-/// Extract the base name (filename) from a full path.
-/// Filters out `..` and `.` components to prevent path traversal.
-fn base_name(path: &str) -> String {
-    let path = path.trim_start_matches('/');
-    let name = if let Some(last_slash) = path.rfind('/') {
-        &path[last_slash + 1..]
-    } else {
-        path
-    };
-    // Block path traversal: never return ".." or "." as a filename
-    match name {
-        ".." | "." => "_".to_string(),
-        _ => name.to_string(),
-    }
-}
+
+
 
 impl Default for FtpClient {
     /// Create a new FTP client with default settings.
