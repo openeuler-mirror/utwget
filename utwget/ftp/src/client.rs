@@ -857,45 +857,63 @@ impl FtpClient {
     ///
     /// Returns `FtpError::DataConnectFailed` if the data connection fails.
     /// Returns `FtpError::TransferFailed` if the transfer fails.
-    pub fn list(&mut self, directory: Option<&str>) -> Result<Vec<FtpEntry>, FtpError> {
-        if let Some(dir) = directory {
-            validate_ftp_input(dir)?;
-        }
+    /// 审查 §4.4 低危：目录/文本传输五段管线（开数据连接 → 发命令 →
+    /// 1xx 校验 → 读循环+64MB 上限 → 226 完成确认）此前在
+    /// list/list_raw/nlst 三处逐行复制（FTPS 侧已有 dir_transfer 对应
+    /// 物）。收敛为单一实现，`cmd` 由调用方构造。
+    fn dir_transfer(&mut self, cmd: &str, label: &str) -> Result<Vec<u8>, FtpError> {
         let mut data_conn = self.open_data_connection()?;
-
-        let cmd = match directory {
-            Some(dir) => format!("LIST {}", dir),
-            None => "LIST".to_string(),
-        };
-        self.send_cmd(&cmd)?;
+        self.send_cmd(cmd)?;
 
         let transfer_resp = self.read_response()?;
         if !transfer_resp.is_positive_preliminary {
             return Err(FtpError::DataConnectFailed(format!(
-                "expected 1xx for LIST, got {}: {}", transfer_resp.code, transfer_resp.text
+                "expected 1xx for {}, got {}: {}",
+                label, transfer_resp.code, transfer_resp.text
             )));
         }
 
-        let mut listing_data = Vec::new();
+        let mut data = Vec::new();
         let mut buf = [0u8; FTP_IO_BUFFER_SIZE];
         const MAX_LISTING_SIZE: usize = 64 * 1024 * 1024; // 64MB limit
         loop {
-            let n = data_conn.stream.read(&mut buf).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
-            if n == 0 { break; }
-            listing_data.extend_from_slice(&buf[..n]);
-            if listing_data.len() > MAX_LISTING_SIZE {
-                return Err(FtpError::TransferFailed("LIST response too large (exceeds 64MB)".into()));
+            let n = data_conn
+                .stream
+                .read(&mut buf)
+                .map_err(|e| FtpError::TransferFailed(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            data.extend_from_slice(&buf[..n]);
+            if data.len() > MAX_LISTING_SIZE {
+                return Err(FtpError::TransferFailed(format!(
+                    "{} response too large (exceeds 64MB)",
+                    label
+                )));
             }
         }
 
         let done_resp = self.read_response()?;
         if !done_resp.is_positive_completion {
             return Err(FtpError::TransferFailed(format!(
-                "transfer not confirmed: {} {}", done_resp.code, done_resp.text
+                "transfer not confirmed: {} {}",
+                done_resp.code, done_resp.text
             )));
         }
 
         drop(data_conn);
+        Ok(data)
+    }
+
+    pub fn list(&mut self, directory: Option<&str>) -> Result<Vec<FtpEntry>, FtpError> {
+        if let Some(dir) = directory {
+            validate_ftp_input(dir)?;
+        }
+        let cmd = match directory {
+            Some(dir) => format!("LIST {}", dir),
+            None => "LIST".to_string(),
+        };
+        let listing_data = self.dir_transfer(&cmd, "LIST")?;
 
         let listing_str = String::from_utf8_lossy(&listing_data);
         let entries = parse_listing(&listing_str);
@@ -910,41 +928,11 @@ impl FtpClient {
         if let Some(dir) = directory {
             validate_ftp_input(dir)?;
         }
-        let mut data_conn = self.open_data_connection()?;
-
         let cmd = match directory {
             Some(dir) => format!("LIST {}", dir),
             None => "LIST".to_string(),
         };
-        self.send_cmd(&cmd)?;
-
-        let transfer_resp = self.read_response()?;
-        if !transfer_resp.is_positive_preliminary {
-            return Err(FtpError::DataConnectFailed(format!(
-                "expected 1xx for LIST, got {}: {}", transfer_resp.code, transfer_resp.text
-            )));
-        }
-
-        let mut listing_data = Vec::new();
-        let mut buf = [0u8; FTP_IO_BUFFER_SIZE];
-        const MAX_LISTING_SIZE: usize = 64 * 1024 * 1024;
-        loop {
-            let n = data_conn.stream.read(&mut buf).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
-            if n == 0 { break; }
-            listing_data.extend_from_slice(&buf[..n]);
-            if listing_data.len() > MAX_LISTING_SIZE {
-                return Err(FtpError::TransferFailed("LIST response too large (exceeds 64MB)".into()));
-            }
-        }
-
-        let done_resp = self.read_response()?;
-        if !done_resp.is_positive_completion {
-            return Err(FtpError::TransferFailed(format!(
-                "transfer not confirmed: {} {}", done_resp.code, done_resp.text
-            )));
-        }
-
-        drop(data_conn);
+        let listing_data = self.dir_transfer(&cmd, "LIST")?;
 
         let raw = String::from_utf8_lossy(&listing_data).into_owned();
         let entries = parse_listing(&raw);
@@ -972,41 +960,11 @@ impl FtpClient {
         if let Some(dir) = directory {
             validate_ftp_input(dir)?;
         }
-        let mut data_conn = self.open_data_connection()?;
-
         let cmd = match directory {
             Some(dir) => format!("NLST {}", dir),
             None => "NLST".to_string(),
         };
-        self.send_cmd(&cmd)?;
-
-        let transfer_resp = self.read_response()?;
-        if !transfer_resp.is_positive_preliminary {
-            return Err(FtpError::DataConnectFailed(format!(
-                "expected 1xx for NLST, got {}: {}", transfer_resp.code, transfer_resp.text
-            )));
-        }
-
-        let mut data = Vec::new();
-        let mut buf = [0u8; FTP_IO_BUFFER_SIZE];
-        const MAX_NLST_SIZE: usize = 64 * 1024 * 1024; // 64MB limit
-        loop {
-            let n = data_conn.stream.read(&mut buf).map_err(|e| FtpError::TransferFailed(e.to_string()))?;
-            if n == 0 { break; }
-            data.extend_from_slice(&buf[..n]);
-            if data.len() > MAX_NLST_SIZE {
-                return Err(FtpError::TransferFailed("NLST response too large (exceeds 64MB)".into()));
-            }
-        }
-
-        let done_resp = self.read_response()?;
-        if !done_resp.is_positive_completion {
-            return Err(FtpError::TransferFailed(format!(
-                "transfer not confirmed: {} {}", done_resp.code, done_resp.text
-            )));
-        }
-
-        drop(data_conn);
+        let data = self.dir_transfer(&cmd, "NLST")?;
 
         let text = String::from_utf8_lossy(&data);
         Ok(text.lines().map(|l| l.to_string()).collect())
