@@ -68,9 +68,14 @@ pub fn parse_listing(raw: &str) -> Vec<FtpEntry> {
         ListingFormat::Unix => lines.iter().filter_map(|l| parse_unix_entry(l)).collect(),
         ListingFormat::Windows => lines.iter().filter_map(|l| parse_windows_entry(l)).collect(),
         ListingFormat::Vms => lines.iter().filter_map(|l| parse_vms_entry(l)).collect(),
+        // 审查 §4.4：Unknown 格式的三连兜底此前把 banner/垃圾行也当
+        // 条目（"Welcome to VMS FTP server" → unix 解析出 name="FTP
+        // server"）。加结构判据：unix 行必须有权限串（真实 LIST 行以
+        // "-rw-r--r--" 开头）、windows 行必须有日期、VMS 行必须有
+        // ";version"（parse_vms_entry 内已强制）。
         ListingFormat::Unknown => lines.iter().filter_map(|l| {
-            parse_unix_entry(l)
-                .or_else(|| parse_windows_entry(l))
+            parse_unix_entry(l).filter(|e| e.perms.is_some())
+                .or_else(|| parse_windows_entry(l).filter(|e| e.date.is_some()))
                 .or_else(|| parse_vms_entry(l))
         }).collect(),
     }
@@ -449,7 +454,7 @@ fn parse_windows_entry(line: &str) -> Option<FtpEntry> {
 /// # Returns
 /// `Some(DateTime<Utc>)` if both strings are valid, `None` otherwise.
 fn parse_windows_datetime(date_str: &str, time_str: &str) -> Option<DateTime<Utc>> {
-    // Date format: MM-DD-YYYY
+    // Date format: MM-DD-YYYY（IIS 常见两位年变体 MM-DD-YY，审查 §4.4）
     let date_parts: Vec<&str> = date_str.split('-').collect();
     if date_parts.len() != 3 {
         return None;
@@ -457,7 +462,17 @@ fn parse_windows_datetime(date_str: &str, time_str: &str) -> Option<DateTime<Utc
 
     let month: u32 = date_parts[0].parse().ok()?;
     let day: u32 = date_parts[1].parse().ok()?;
-    let year: i32 = date_parts[2].parse().ok()?;
+    let mut year: i32 = date_parts[2].parse().ok()?;
+    if date_parts[2].len() == 2 {
+        // wget ftp-ls.c:455-459 的两位年规则：≤70 → 2000+yy，否则
+        // 1900+yy。此前 "01-15-25" 被解析为公元 25 年——静默产生
+        // 错误时间戳，污染 -N/--timestamping 比较。
+        if year <= 70 {
+            year += 2000;
+        } else {
+            year += 1900;
+        }
+    }
 
     // Time format: HH:MM[AP]M or HH:MM:SS[AP]M
     let time_upper = time_str.to_ascii_uppercase();
@@ -517,6 +532,13 @@ fn parse_vms_entry(line: &str) -> Option<FtpEntry> {
     let trimmed = line.trim();
 
     if trimmed.starts_with("Directory") || trimmed.starts_with("Total") {
+        return None;
+    }
+
+    // 审查 §4.4：VMS 条目必须有 ";version" 标记——此前 else 兜底把
+    // 任何无法归类的行（服务器 banner、空提示等）当条目返回，垃圾
+    // 行变假文件。Unknown 格式的三连 or_else 兜底同样受益。
+    if !trimmed.contains(';') {
         return None;
     }
 
