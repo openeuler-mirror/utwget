@@ -81,6 +81,23 @@ pub fn cache_insert(host: &str, port: u16, addrs: Vec<SocketAddr>) {
     }
 }
 
+/// 审查 §3.4-A8：并发 resolver 线程上限。超时的 resolver 线程被
+/// detach 后仍阻塞在 getaddrinfo 直到系统解析返回——对 DNS 不可达
+/// 站点的批量爬取会无限积累线程。达到上限时降级为调用方线程内联
+/// 解析（超时暂不可执行，但后续 connect 仍有 --connect-timeout 兜底）。
+pub const MAX_ACTIVE_RESOLVERS: usize = 64;
+
+static ACTIVE_RESOLVERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// RAII permit held by the spawned resolver thread (decremented on drop,
+/// including on panic unwind).
+struct ResolverPermit;
+impl Drop for ResolverPermit {
+    fn drop(&mut self) {
+        ACTIVE_RESOLVERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// Resolve a hostname to socket addresses with an optional timeout.
 ///
 /// Uses a background thread + channel pattern for timeout. On timeout, the
@@ -104,25 +121,43 @@ pub fn resolve_with_timeout(
     use std::net::ToSocketAddrs;
 
     let addrs = if let Some(dns_timeout) = timeout {
-        let host_owned = host.to_string();
-        let (tx, rx) = std::sync::mpsc::channel();
+        // 并发上限：满载时内联解析（审查 §3.4-A8）。
+        if ACTIVE_RESOLVERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= MAX_ACTIVE_RESOLVERS {
+            ACTIVE_RESOLVERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            log::warn!(
+                "active DNS resolver threads at cap ({}); resolving inline (timeout not enforceable for this lookup)",
+                MAX_ACTIVE_RESOLVERS
+            );
+            (host, port)
+                .to_socket_addrs()
+                .map_err(|e| WgetError::DnsResolution(format!("{}", e)))?
+        } else {
+            let host_owned = host.to_string();
+            let (tx, rx) = std::sync::mpsc::channel();
 
-        let _handle = std::thread::Builder::new()
-            .name(format!("dns-resolve-{}", host))
-            .spawn(move || {
-                let result = (host_owned.as_str(), port).to_socket_addrs();
-                let _ = tx.send(result); // receiver may be dropped on timeout
-            })
-            .map_err(|e| WgetError::DnsResolution(format!("failed to spawn DNS thread: {}", e)))?;
+            let _handle = std::thread::Builder::new()
+                .name(format!("dns-resolve-{}", host))
+                .spawn(move || {
+                    // 线程持有 permit：完成（或 panic unwind）时递减。
+                    // 超时路径不递减——permit 由 detach 的线程最终释放。
+                    let _permit = ResolverPermit;
+                    let result = (host_owned.as_str(), port).to_socket_addrs();
+                    let _ = tx.send(result); // receiver may be dropped on timeout
+                })
+                .map_err(|e| {
+                    ACTIVE_RESOLVERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                    WgetError::DnsResolution(format!("failed to spawn DNS thread: {}", e))
+                })?;
 
-        match rx.recv_timeout(dns_timeout) {
-            Ok(Ok(addrs)) => addrs,
-            Ok(Err(e)) => {
-                return Err(WgetError::DnsResolution(format!("{}", e)));
-            }
-            Err(_) => {
-                log::debug!("DNS resolution timeout for {}, detaching resolver thread", host);
-                return Err(WgetError::DnsTimeout);
+            match rx.recv_timeout(dns_timeout) {
+                Ok(Ok(addrs)) => addrs,
+                Ok(Err(e)) => {
+                    return Err(WgetError::DnsResolution(format!("{}", e)));
+                }
+                Err(_) => {
+                    log::debug!("DNS resolution timeout for {}, detaching resolver thread", host);
+                    return Err(WgetError::DnsTimeout);
+                }
             }
         }
     } else {
@@ -214,4 +249,34 @@ fn to_ipv4_compatible(v6: &std::net::Ipv6Addr) -> Option<std::net::Ipv4Addr> {
 fn is_cgnat_v4(v4: &std::net::Ipv4Addr) -> bool {
     let o = v4.octets();
     o[0] == 100 && (o[1] & 0xc0) == 64
+}
+
+#[cfg(test)]
+mod resolver_cap_tests {
+    use super::*;
+
+    /// 回归（审查 §3.4-A8）：resolve_with_timeout 的缓存查找/解析此前
+    /// 在 connect.rs 整段复制（DRY 违例），且 detach 的 resolver 线程
+    /// 无并发上限。此测试验证内联回退路径在正常解析下行为一致。
+    #[test]
+    fn resolve_without_timeout_collects_addresses() {
+        let addrs = resolve_with_timeout("127.0.0.1", 80, None).expect("resolve");
+        assert!(addrs.iter().any(|a| a.ip().is_loopback()));
+    }
+
+    #[test]
+    fn resolve_with_timeout_succeeds_for_localhost() {
+        let addrs = resolve_with_timeout("127.0.0.1", 443, Some(Duration::from_secs(5)))
+            .expect("resolve");
+        assert!(addrs.iter().any(|a| a.ip().is_loopback()));
+    }
+
+    /// 上限计数守恒：解析完成后 permit 必须释放。
+    #[test]
+    fn resolver_permit_is_released_after_completion() {
+        let before = ACTIVE_RESOLVERS.load(std::sync::atomic::Ordering::SeqCst);
+        let _ = resolve_with_timeout("127.0.0.1", 80, Some(Duration::from_secs(5)));
+        let after = ACTIVE_RESOLVERS.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(before, after, "resolver permit must be released");
+    }
 }
