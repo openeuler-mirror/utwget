@@ -255,8 +255,32 @@ impl H2Retriever {
         // 协议审查 K1：接入读取超时（--read-timeout/--timeout），否则
         // H2 响应头/body 读取无界，--timeout 全部失效。
         let read_timeout = config.read_timeout.or(config.timeout);
-        let client = ut_http::h2::H2Client::connect(host, port, tls_config, connect_timeout, read_timeout)
-            .map_err(|e| map_h2_connect_error(e, connect_timeout))?;
+        // 审查 §4.2：H2 直连此前用 tokio 内置解析——DNS 超时策略/缓存
+        // 与 H1 路径（dns::resolve_with_timeout，60s TTL + --dns-timeout
+        // + --no-dns-cache）行为分叉；--bind-address 亦不生效。改为
+        // retriever 侧解析出 SocketAddr 传入（host 仅用于 SNI），
+        // 本地绑定经 tokio TcpSocket 完成。
+        let resolved = if let Some(cached) = crate::dns::cache_lookup(host, port) {
+            cached
+        } else {
+            let timeout = config.dns_timeout.or(config.timeout);
+            let addrs = crate::dns::resolve_with_timeout(host, port, timeout)
+                .map_err(|e| RetrieveError::Protocol(e))?;
+            if !config.no_dns_cache && !addrs.is_empty() {
+                crate::dns::cache_insert(host, port, addrs.clone());
+            }
+            addrs
+        };
+        let target = *resolved.first().ok_or_else(|| {
+            RetrieveError::Protocol(WgetError::DnsResolution(format!(
+                "no addresses for {}",
+                host
+            )))
+        })?;
+        let client = ut_http::h2::H2Client::connect_resolved(
+            host, port, Some(target), tls_config, connect_timeout, read_timeout,
+        )
+        .map_err(|e| map_h2_connect_error(e, connect_timeout))?;
 
         Ok(H2Retriever {
             client: Some(client),

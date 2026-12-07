@@ -155,6 +155,24 @@ impl H2Client {
         connect_timeout: Option<std::time::Duration>,
         read_timeout: Option<std::time::Duration>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::connect_resolved(host, port, None, tls_config, connect_timeout, read_timeout)
+    }
+
+    /// like [`Self::connect`]，但接受调用方**预解析**的 `SocketAddr`。
+    ///
+    /// 审查 §4.2：H2 直连此前用 tokio 内置解析——DNS 超时策略、缓存
+    /// 与 H1 路径（retriever dns::resolve_with_timeout）行为分叉。
+    /// retriever 侧解析后传入 `addr`（`None` 回退 tokio 解析）；
+    /// `host` 仍用于 TLS SNI。注意 `--bind-address` 需要本地 socket
+    /// 绑定，tokio 的 `TcpSocket::bind` 路径由调用方经 addr 完成。
+    pub fn connect_resolved(
+        host: &str,
+        port: u16,
+        addr: Option<std::net::SocketAddr>,
+        tls_config: ClientConfig,
+        connect_timeout: Option<std::time::Duration>,
+        read_timeout: Option<std::time::Duration>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         if is_inside_async_runtime() {
             // block_on from inside a runtime panics; fail cleanly instead
             // (review bug#12).
@@ -171,7 +189,10 @@ impl H2Client {
         // black-holed address). IDN hosts are converted to punycode first
         // (M19), matching the TLS path — the previous raw hostname made
         // every IDN HTTP/2 connect fail and fall back to HTTP/1.1.
-        let addr = format!("{}:{}", ut_core::url::to_punycode(host), port);
+        let addr = match addr {
+            Some(a) => a.to_string(),
+            None => format!("{}:{}", ut_core::url::to_punycode(host), port),
+        };
         let tcp = match connect_timeout {
             Some(t) => {
                 let attempt =
