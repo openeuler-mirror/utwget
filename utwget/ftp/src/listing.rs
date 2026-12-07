@@ -703,6 +703,17 @@ pub fn parse_permission_string(s: &str) -> Option<u32> {
             b'-' => 0,
             _ => return None,
         };
+        // 审查 §4.4 低危：特殊权限位此前全部丢失——s/S（owner 位）是
+        // setuid（0o4000）、s/S（group 位）是 setgid（0o2000）、t/T
+        // （other 位）是 sticky（0o1000）。
+        match (i, b) {
+            // owner exec 位（i=2）的 s/S = setuid，group（i=5）= setgid，
+            // other（i=8）的 t/T = sticky。
+            (2, b's') | (2, b'S') => mode |= 0o4000,
+            (5, b's') | (5, b'S') => mode |= 0o2000,
+            (8, b't') | (8, b'T') => mode |= 0o1000,
+            _ => {}
+        }
         mode |= digit << (6 - (i / 3) * 3);
     }
     Some(mode)

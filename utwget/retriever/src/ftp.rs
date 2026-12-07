@@ -706,14 +706,16 @@ impl Retriever {
             }
         }
 
-        // Preserve permissions if enabled
+        // Preserve permissions if enabled（审查 §4.4 低危）：单文件
+        // RETR 路径没有 LIST 权限串，此前写死 RemotePermissions::default()
+        //（0644）——umask 077 建出的 0600 文件被静默放宽。默认模式
+        // 没有信息量，应用（放宽）只会破坏用户 umask；目录递归路径
+        // 已用 LIST 权限串（F12）。
         if self.config.preserve_permissions {
-            // For FTP, we could potentially get permissions from LIST output
-            // For now, use default permissions
-            let perms = crate::xattr::RemotePermissions::default();
-            if let Err(e) = crate::xattr::apply_permissions(output_path, &perms) {
-                log::warn!("failed to set permissions on {}: {}", output_path.display(), e);
-            }
+            log::debug!(
+                "single-file FTP RETR has no permission metadata; skipping apply_permissions for {}",
+                output_path.display()
+            );
         }
 
         // Delete file after download if --delete-after is set
