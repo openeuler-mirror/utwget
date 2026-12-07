@@ -12,7 +12,7 @@ use log::{debug, info, warn};
 use ut_core::Config;
 use ut_progress::ProgressDisplay;
 
-use crate::recursive::{RecursiveExitStatus, RecursiveRetriever};
+use crate::recursive::RecursiveRetriever;
 
 /// Result of a spider operation.
 ///
@@ -47,6 +47,15 @@ pub struct SpiderResult {
 /// let mut spider = Spider::new(config, progress);
 /// let result = spider.spider_and_report("http://example.com/");
 /// ```
+/// 回调期间的统计累积（'static 闭包可持有；结束后并回 Spider）。
+#[derive(Default)]
+struct SpiderAccum {
+    total_checked: usize,
+    successful: usize,
+    redirected: usize,
+    broken: Vec<(String, String, String)>,
+}
+
 pub struct Spider {
     /// Inner recursive retriever configured for spider mode.
     inner: RecursiveRetriever,
@@ -108,10 +117,49 @@ impl Spider {
     pub fn spider(&mut self, url: &str) -> Result<SpiderResult, crate::RetrieveError> {
         info!("spidering: {}", url);
 
-        match self.inner.retrieve_tree(url) {
-            Ok(RecursiveExitStatus::Success) | Ok(RecursiveExitStatus::NoUrlsFound) | Ok(RecursiveExitStatus::Error) => {}
-            Err(e) => return Err(e),
-        }
+        // 审查 §4.6-M14：record_* 此前全工程无调用点——SpiderResult 恒
+        // 为空统计、broken-link 报告名存实亡。worker 循环把每次检索的
+        // outcome 经回调回报；回调经 Arc<Mutex> 收集（'static，不借
+        // self），retrieve_tree 返回后并回 self 统计。
+        let acc: std::sync::Arc<std::sync::Mutex<SpiderAccum>> =
+            std::sync::Arc::new(std::sync::Mutex::new(SpiderAccum::default()));
+
+        let acc_cb = acc.clone();
+        let cb: crate::recursive::SpiderOutcomeCallback = Box::new(move |url, snap| {
+            use crate::recursive::OutcomeKind;
+            let mut a = acc_cb.lock().unwrap_or_else(|e| e.into_inner());
+            match &snap.outcome {
+                OutcomeKind::Success | OutcomeKind::NotModified => {
+                    a.total_checked += 1;
+                    a.successful += 1;
+                }
+                OutcomeKind::Redirected(target) => {
+                    a.total_checked += 1;
+                    a.redirected += 1;
+                    let _ = target;
+                }
+                OutcomeKind::SpiderOnly => {
+                    a.total_checked += 1;
+                }
+                OutcomeKind::Error(e) => {
+                    a.total_checked += 1;
+                    a.broken.push((url.to_string(), String::new(), e.clone()));
+                }
+            }
+        });
+        self.inner.set_spider_callback(Some(cb));
+
+        let result_status = self.inner.retrieve_tree(url);
+        self.inner.set_spider_callback(None);
+
+        result_status?;
+
+        // 回收回调统计。
+        let acc = acc.lock().unwrap_or_else(|e| e.into_inner());
+        self.total_checked += acc.total_checked;
+        self.successful += acc.successful;
+        self.redirected += acc.redirected;
+        self.broken_links.extend(acc.broken.iter().cloned());
 
         let result = SpiderResult {
             broken_links: self.broken_links.clone(),
