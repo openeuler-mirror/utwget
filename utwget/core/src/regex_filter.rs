@@ -112,8 +112,12 @@ impl Default for CompositeFilter {
 ///
 /// URLs are accepted if their filename matches any of the patterns.
 pub struct PatternAcceptFilter {
-    /// Glob patterns to match (pre-lowercased for case-insensitive matching).
+    /// Glob patterns to match.
     patterns: Vec<String>,
+    /// Whether matching is case-insensitive (--ignore-case)。
+    ignore_case: bool,
+    /// Pre-lowercased patterns (only used when `ignore_case`).
+    patterns_lc: Vec<String>,
 }
 
 impl PatternAcceptFilter {
@@ -122,10 +126,17 @@ impl PatternAcceptFilter {
     /// # Arguments
     ///
     /// * `patterns` - Glob patterns to accept (e.g., "*.html").
-    pub fn new(patterns: Vec<String>) -> Self {
-        // Pre-lowercase patterns once to avoid repeated allocation on every match
-        let patterns = patterns.into_iter().map(|p| p.to_ascii_lowercase()).collect();
-        PatternAcceptFilter { patterns }
+    /// * `ignore_case` - Case-insensitive matching (--ignore-case)。
+    ///   GNU wget 默认大小写**敏感**（审查 §4.1：此前硬编码不敏感，
+    ///   默认行为与 wget 相反）。
+    pub fn new(patterns: Vec<String>, ignore_case: bool) -> Self {
+        // 预折小写避免每次匹配的重复分配（仅 ignore_case 路径使用）。
+        let patterns_lc = if ignore_case {
+            patterns.iter().map(|p| p.to_ascii_lowercase()).collect()
+        } else {
+            Vec::new()
+        };
+        PatternAcceptFilter { patterns, ignore_case, patterns_lc }
     }
 }
 
@@ -134,8 +145,12 @@ impl UrlFilter for PatternAcceptFilter {
         if self.patterns.is_empty() {
             return true;
         }
-        let filename_lc = filename.to_ascii_lowercase();
-        self.patterns.iter().any(|p| glob_match(&filename_lc, p))
+        if self.ignore_case {
+            let filename_lc = filename.to_ascii_lowercase();
+            self.patterns_lc.iter().any(|p| glob_match(&filename_lc, p))
+        } else {
+            self.patterns.iter().any(|p| glob_match(filename, p))
+        }
     }
 }
 
@@ -143,8 +158,12 @@ impl UrlFilter for PatternAcceptFilter {
 ///
 /// URLs are rejected if their filename matches any of the patterns.
 pub struct PatternRejectFilter {
-    /// Glob patterns to reject (pre-lowercased for case-insensitive matching).
+    /// Glob patterns to reject.
     patterns: Vec<String>,
+    /// Whether matching is case-insensitive (--ignore-case)。
+    ignore_case: bool,
+    /// Pre-lowercased patterns (only used when `ignore_case`).
+    patterns_lc: Vec<String>,
 }
 
 impl PatternRejectFilter {
@@ -153,9 +172,14 @@ impl PatternRejectFilter {
     /// # Arguments
     ///
     /// * `patterns` - Glob patterns to reject (e.g., "*.jpg").
-    pub fn new(patterns: Vec<String>) -> Self {
-        let patterns = patterns.into_iter().map(|p| p.to_ascii_lowercase()).collect();
-        PatternRejectFilter { patterns }
+    /// * `ignore_case` - Case-insensitive matching (--ignore-case)。
+    pub fn new(patterns: Vec<String>, ignore_case: bool) -> Self {
+        let patterns_lc = if ignore_case {
+            patterns.iter().map(|p| p.to_ascii_lowercase()).collect()
+        } else {
+            Vec::new()
+        };
+        PatternRejectFilter { patterns, ignore_case, patterns_lc }
     }
 }
 
@@ -164,8 +188,12 @@ impl UrlFilter for PatternRejectFilter {
         if self.patterns.is_empty() {
             return true;
         }
-        let filename_lc = filename.to_ascii_lowercase();
-        !self.patterns.iter().any(|p| glob_match(&filename_lc, p))
+        if self.ignore_case {
+            let filename_lc = filename.to_ascii_lowercase();
+            !self.patterns_lc.iter().any(|p| glob_match(&filename_lc, p))
+        } else {
+            !self.patterns.iter().any(|p| glob_match(filename, p))
+        }
     }
 }
 
