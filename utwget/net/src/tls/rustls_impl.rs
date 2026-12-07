@@ -735,31 +735,14 @@ impl Transport for TlsTransport {
 
         #[cfg(not(unix))]
         {
-            // Non-unix fallback: try non-blocking peek to check readiness.
-            // This is less efficient than poll(2) but correct.
-            stream.set_nonblocking(true)?;
-            let deadline = std::time::Instant::now() + timeout;
-            let result = loop {
-                if interest.readable {
-                    let mut buf = [0u8; 1];
-                    match stream.peek(&mut buf) {
-                        Ok(_) => break Ok(true),
-                        Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                        Err(e) => break Err(e),
-                    }
-                }
-                if interest.writable {
-                    // For write readiness, try a zero-byte write check
-                    // by checking if the stream is in a writable state
-                    break Ok(true);
-                }
-                if std::time::Instant::now() >= deadline {
-                    break Ok(false);
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            };
-            let _ = stream.set_nonblocking(false);
-            return result;
+            // 审查 §4.2：非 unix 的 writable 探测此前直接 break Ok(true)
+            //（伪成就绪，超时语义完全失效）——与 poll_fd 一致改为显式
+            // Unsupported，静默破坏不如明确失败。
+            let _ = (stream, interest, timeout);
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "poll_ready is only implemented on unix platforms",
+            ))
         }
     }
 

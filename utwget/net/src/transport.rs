@@ -466,20 +466,16 @@ pub(crate) fn poll_fd(fd: i32, interest: Interest, timeout: Duration) -> io::Res
 ///
 /// `Ok(true)` if interested in readable/writable, `Ok(false)` on timeout.
 #[cfg(not(unix))]
-pub(crate) fn poll_fd(_fd: i32, interest: Interest, timeout: Duration) -> io::Result<bool> {
-    let deadline = std::time::Instant::now() + timeout;
-    loop {
-        if interest.readable {
-            return Ok(true);
-        }
-        if interest.writable {
-            return Ok(true);
-        }
-        if std::time::Instant::now() >= deadline {
-            return Ok(false);
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+pub(crate) fn poll_fd(_fd: i32, _interest: Interest, _timeout: Duration) -> io::Result<bool> {
+    // 审查 §4.2：非 unix 的"假就绪"回退（interest 非 0 立即返回
+    // Ok(true)、超时逻辑永不生效）是静默的功能性破坏——后续阻塞
+    // 读写无限挂。改为显式 Unsupported，让调用方走错误路径而非
+    // 伪成就绪。net crate 的目标平台是 unix（utwget 本身即 unix
+    // 工具）；如需 Windows 支持应实现 IOCP/WSAPoll 而非伪造。
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "poll_fd is only implemented on unix platforms",
+    ))
 }
 
 impl std::fmt::Debug for TcpTransport {
