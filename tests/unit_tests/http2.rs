@@ -23,10 +23,9 @@ mod tests {
 
     #[test]
     fn test_http2_request_build() {
-        let req = HttpRequest::new(HttpMethod::Get, "/test".to_string(), "example.com".to_string());
+        let req = HttpRequest::new(HttpMethod::Get, "/test".to_string());
         assert_eq!(req.method, HttpMethod::Get);
         assert_eq!(req.path, "/test");
-        assert_eq!(req.host, "example.com");
     }
 
     #[test]
@@ -45,19 +44,19 @@ mod tests {
 
     #[test]
     fn test_http_request_method_variants() {
-        let get_req = HttpRequest::new(HttpMethod::Get, "/".to_string(), "example.com".to_string());
+        let get_req = HttpRequest::new(HttpMethod::Get, "/".to_string());
         assert_eq!(get_req.method, HttpMethod::Get);
 
-        let post_req = HttpRequest::new(HttpMethod::Post, "/submit".to_string(), "example.com".to_string());
+        let post_req = HttpRequest::new(HttpMethod::Post, "/".to_string());
         assert_eq!(post_req.method, HttpMethod::Post);
 
-        let head_req = HttpRequest::new(HttpMethod::Head, "/".to_string(), "example.com".to_string());
+        let head_req = HttpRequest::new(HttpMethod::Head, "/".to_string());
         assert_eq!(head_req.method, HttpMethod::Head);
     }
 
     #[test]
     fn test_http_request_headers() {
-        let mut req = HttpRequest::new(HttpMethod::Get, "/".to_string(), "example.com".to_string());
+        let mut req = HttpRequest::new(HttpMethod::Get, "/".to_string());
         req.headers.push(("Accept".to_string(), "application/json".to_string()));
         req.headers.push(("User-Agent".to_string(), "utwget/0.1.0".to_string()));
         

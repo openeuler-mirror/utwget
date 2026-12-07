@@ -184,49 +184,5 @@ impl TlsConfig {
     }
 }
 
-/// Error type for TLS transport operations.
-///
-/// This enum wraps the various errors that can occur during
-/// TLS operations.
-#[derive(Debug)]
-pub enum TlsTransportError {
-    /// A TLS-specific error (handshake, certificate, etc.).
-    Tls(TlsError),
-
-    /// An I/O error during read/write operations.
-    Io(std::io::Error),
-
-    /// A general transport error.
-    Transport(String),
-}
-
-impl std::fmt::Display for TlsTransportError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            TlsTransportError::Tls(e) => write!(f, "TLS error: {}", e),
-            TlsTransportError::Io(e) => write!(f, "I/O error: {}", e),
-            TlsTransportError::Transport(s) => write!(f, "transport error: {}", s),
-        }
-    }
-}
-
-impl std::error::Error for TlsTransportError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            TlsTransportError::Tls(e) => Some(e),
-            TlsTransportError::Io(e) => Some(e),
-            TlsTransportError::Transport(_) => None,
-        }
-    }
-}
-
-impl From<TlsError> for TlsTransportError {
-    fn from(e: TlsError) -> Self { TlsTransportError::Tls(e) }
-}
-
-impl From<std::io::Error> for TlsTransportError {
-    fn from(e: std::io::Error) -> Self { TlsTransportError::Io(e) }
-}
-
 #[cfg(feature = "tls-rustls")]
 pub use rustls_impl::RustlsConnector;

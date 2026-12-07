@@ -56,12 +56,10 @@ fn test_http_request_new_get() {
     let req = HttpRequest::new(
         HttpMethod::Get,
         "/path".to_string(),
-        "example.com".to_string(),
     );
 
     assert_eq!(req.method, HttpMethod::Get);
-    assert_eq!(req.path, "/path");
-    assert_eq!(req.host, "example.com");
+    assert_eq!(req.path, "/path");;
     assert_eq!(req.version, HttpVersion::Http11);
     assert!(req.headers.is_empty());
     assert!(req.body.is_none());
@@ -72,12 +70,10 @@ fn test_http_request_new_post() {
     let req = HttpRequest::new(
         HttpMethod::Post,
         "/api/users".to_string(),
-        "api.example.com".to_string(),
     );
 
     assert_eq!(req.method, HttpMethod::Post);
-    assert_eq!(req.path, "/api/users");
-    assert_eq!(req.host, "api.example.com");
+    assert_eq!(req.path, "/api/users");;
 }
 
 #[test]
@@ -85,7 +81,6 @@ fn test_http_request_new_head() {
     let req = HttpRequest::new(
         HttpMethod::Head,
         "/resource".to_string(),
-        "example.com".to_string(),
     );
 
     assert_eq!(req.method, HttpMethod::Head);
@@ -96,7 +91,6 @@ fn test_http_request_new_with_query() {
     let req = HttpRequest::new(
         HttpMethod::Get,
         "/search?q=rust&lang=en".to_string(),
-        "example.com".to_string(),
     );
 
     assert_eq!(req.path, "/search?q=rust&lang=en");
@@ -107,10 +101,7 @@ fn test_http_request_new_with_port() {
     let req = HttpRequest::new(
         HttpMethod::Get,
         "/".to_string(),
-        "example.com:8080".to_string(),
-    );
-
-    assert_eq!(req.host, "example.com:8080");
+    );;
 }
 
 // =============================================================================
@@ -122,7 +113,6 @@ fn test_http_request_header_add() {
     let mut req = HttpRequest::new(
         HttpMethod::Get,
         "/".to_string(),
-        "example.com".to_string(),
     );
 
     req.header("Host", "example.com");
@@ -138,7 +128,6 @@ fn test_http_request_header_case_insensitive() {
     let mut req = HttpRequest::new(
         HttpMethod::Get,
         "/".to_string(),
-        "example.com".to_string(),
     );
 
     req.header("Content-Type", "application/json");
@@ -153,7 +142,6 @@ fn test_http_request_header_duplicate() {
     let mut req = HttpRequest::new(
         HttpMethod::Get,
         "/".to_string(),
-        "example.com".to_string(),
     );
 
     // HTTP allows duplicate headers
@@ -170,7 +158,6 @@ fn test_http_request_header_remove() {
     let mut req = HttpRequest::new(
         HttpMethod::Get,
         "/".to_string(),
-        "example.com".to_string(),
     );
 
     req.header("Host", "example.com");
@@ -188,7 +175,6 @@ fn test_http_request_header_remove_case_insensitive() {
     let mut req = HttpRequest::new(
         HttpMethod::Get,
         "/".to_string(),
-        "example.com".to_string(),
     );
 
     req.header("Content-Type", "text/html");
@@ -202,7 +188,6 @@ fn test_http_request_header_not_found() {
     let req = HttpRequest::new(
         HttpMethod::Get,
         "/".to_string(),
-        "example.com".to_string(),
     );
 
     assert_eq!(req.get_header("Nonexistent"), None);
@@ -217,7 +202,6 @@ fn test_serialize_get_request() {
     let mut req = HttpRequest::new(
         HttpMethod::Get,
         "/path".to_string(),
-        "example.com".to_string(),
     );
     req.header("Host", "example.com");
     req.header("Accept", "*/*");
@@ -236,7 +220,6 @@ fn test_serialize_post_request_with_body() {
     let mut req = HttpRequest::new(
         HttpMethod::Post,
         "/api".to_string(),
-        "example.com".to_string(),
     );
     req.header("Host", "example.com");
     req.header("Content-Type", "application/json");
@@ -257,7 +240,6 @@ fn test_serialize_head_request() {
     let mut req = HttpRequest::new(
         HttpMethod::Head,
         "/resource".to_string(),
-        "example.com".to_string(),
     );
     req.header("Host", "example.com");
 
@@ -272,7 +254,6 @@ fn test_serialize_http10_request() {
     let mut req = HttpRequest::new(
         HttpMethod::Get,
         "/".to_string(),
-        "example.com".to_string(),
     );
     req.version = HttpVersion::Http10;
     req.header("Host", "example.com");
@@ -288,7 +269,6 @@ fn test_serialize_request_with_query() {
     let mut req = HttpRequest::new(
         HttpMethod::Get,
         "/search?q=rust&lang=en".to_string(),
-        "example.com".to_string(),
     );
     req.header("Host", "example.com");
 
@@ -303,7 +283,6 @@ fn test_serialize_request_with_encoded_path() {
     let mut req = HttpRequest::new(
         HttpMethod::Get,
         "/path%20with%20spaces".to_string(),
-        "example.com".to_string(),
     );
     req.header("Host", "example.com");
 
@@ -318,7 +297,6 @@ fn test_serialize_empty_body() {
     let mut req = HttpRequest::new(
         HttpMethod::Post,
         "/api".to_string(),
-        "example.com".to_string(),
     );
     req.header("Content-Length", "0");
     req.body = Some(Vec::new());
@@ -338,7 +316,6 @@ fn test_content_length_from_header() {
     let mut req = HttpRequest::new(
         HttpMethod::Post,
         "/".to_string(),
-        "example.com".to_string(),
     );
     req.header("Content-Length", "12345");
 
@@ -350,7 +327,6 @@ fn test_content_length_missing() {
     let req = HttpRequest::new(
         HttpMethod::Get,
         "/".to_string(),
-        "example.com".to_string(),
     );
 
     assert_eq!(req.content_length(), None);
@@ -361,7 +337,6 @@ fn test_content_length_invalid() {
     let mut req = HttpRequest::new(
         HttpMethod::Post,
         "/".to_string(),
-        "example.com".to_string(),
     );
     req.header("Content-Length", "not-a-number");
 
@@ -377,7 +352,6 @@ fn test_full_get_request() {
     let mut req = HttpRequest::new(
         HttpMethod::Get,
         "/index.html".to_string(),
-        "www.example.com".to_string(),
     );
     req.header(HOST, "www.example.com");
     req.header(USER_AGENT, "utwget/0.1.0");
@@ -400,7 +374,6 @@ fn test_full_post_request() {
     let mut req = HttpRequest::new(
         HttpMethod::Post,
         "/api/data".to_string(),
-        "api.example.com".to_string(),
     );
     req.header(HOST, "api.example.com");
     req.header(USER_AGENT, "utwget/0.1.0");
@@ -421,7 +394,6 @@ fn test_range_request() {
     let mut req = HttpRequest::new(
         HttpMethod::Get,
         "/large-file.bin".to_string(),
-        "example.com".to_string(),
     );
     req.header(HOST, "example.com");
     req.header(RANGE, "bytes=1000-1999");
@@ -437,7 +409,6 @@ fn test_conditional_request() {
     let mut req = HttpRequest::new(
         HttpMethod::Get,
         "/resource".to_string(),
-        "example.com".to_string(),
     );
     req.header(HOST, "example.com");
     req.header(IF_MODIFIED_SINCE, "Wed, 21 Oct 2015 07:28:00 GMT");

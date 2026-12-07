@@ -1794,7 +1794,6 @@ dependencies = [
  "h2",
  "http",
  "httparse",
- "indexmap",
  "log",
  "md-5",
  "rand 0.8.6",

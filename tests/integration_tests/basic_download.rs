@@ -723,7 +723,7 @@ fn test_extractors_implement_content_extractor() {
 fn test_http_request_serialize_get() {
     use ut_core::types::HttpMethod;
     use ut_http::HttpRequest;
-    let mut req = HttpRequest::new(HttpMethod::Get, "/path".into(), "example.com".into());
+    let mut req = HttpRequest::new(HttpMethod::Get, "/path".into());
     req.header("Host", "example.com");
     req.header("Accept", "*/*");
     let bytes = req.serialize().unwrap();
@@ -737,7 +737,7 @@ fn test_http_request_serialize_get() {
 fn test_http_request_serialize_post_with_body() {
     use ut_core::types::HttpMethod;
     use ut_http::HttpRequest;
-    let mut req = HttpRequest::new(HttpMethod::Post, "/api".into(), "example.com".into());
+    let mut req = HttpRequest::new(HttpMethod::Post, "/api".into());
     req.header("Content-Type", "application/json");
     req.body = Some(b"{}".to_vec());
     req.header("Content-Length", "2");
@@ -751,7 +751,7 @@ fn test_http_request_serialize_post_with_body() {
 fn test_http_request_header_case_insensitive() {
     use ut_core::types::HttpMethod;
     use ut_http::HttpRequest;
-    let mut req = HttpRequest::new(HttpMethod::Get, "/".into(), "host".into());
+    let mut req = HttpRequest::new(HttpMethod::Get, "/".into());
     req.header("X-Custom", "value");
     assert_eq!(req.get_header("x-custom"), Some("value"));
     req.remove_header("X-Custom");
