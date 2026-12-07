@@ -124,6 +124,16 @@ impl DownloadRegistry {
     pub fn remove_download(&mut self, url: &str) {
         let normalized = normalize_url(url);
         self.downloads.remove(&normalized);
+        self.url_to_local.remove(&normalized);
+        // 架构 C3 补全（审查 §4.6-M13）：robots.txt 经 retrieve() 注册
+        // 后仅从 downloads 移除会残留①url_to_local 指向已删除的临时
+        // 文件、②redirections 入向键使页面链接的 robots URL 永远被判
+        // visited 不再抓取。三表同删 + 反向索引清理。
+        self.redirect_sources.retain(|_, sources| {
+            sources.retain(|s| s != &normalized);
+            !sources.is_empty()
+        });
+        self.redirections.remove(&normalized);
     }
 
     /// Mark a local path as HTML (Content-Type text/html).
