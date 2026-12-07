@@ -366,38 +366,46 @@ impl Transport for TcpTransport {
 
     /// Checks if the TCP stream is still alive.
     ///
-    /// This performs a non-blocking peek to check if the connection
-    /// has been closed by the peer.
-    ///
-    /// # Returns
-    ///
-    /// `true` if the connection is alive, `false` otherwise.
+    /// Uses the shared [`probe_socket_alive`] helper（审查 §4.2：三处
+    /// 复制的 MSG_PEEK 探测收敛于此）。相较旧实现不再切换
+    /// nonblocking 状态——`&self` 内部可变的语义本就不可靠，raw
+    /// fd 的 MSG_DONTWAIT 探测无副作用。
     fn is_alive(&self) -> bool {
-        self.stream.as_ref().map_or(false, |s| {
-            s.set_nonblocking(true).is_ok()
-                && match s.peek(&mut [0u8]) {
-                    Ok(n) if n > 0 => {
-                        let _ = s.set_nonblocking(false);
-                        true
-                    }
-                    Ok(_) => {
-                        let _ = s.set_nonblocking(false);
-                        true
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                        let _ = s.set_nonblocking(false);
-                        true
-                    }
-                    Err(_) => {
-                        let _ = s.set_nonblocking(false);
-                        false
-                    }
-                }
-        })
+        use std::os::unix::io::AsRawFd;
+        self.stream
+            .as_ref()
+            .map_or(false, |s| crate::transport::probe_socket_alive(s.as_raw_fd()))
     }
 
     fn into_tcp_stream(&mut self) -> Option<TcpStream> {
         self.take_stream().ok()
+    }
+}
+
+/// Non-destructive liveness probe over a raw socket fd: MSG_PEEK |
+/// MSG_DONTWAIT recv. 对端关闭（EOF→0）、RST（ECONNRESET）判死；
+/// EAGAIN/EWOULDBLOCK 表示无数据但存活。审查 §4.2：transport 的
+/// TcpTransport、TLS 的 TlsTransport、retriever 的连接池三处复制的
+/// 探测逻辑收敛于此（连接池旧实现用阻塞 peek——空闲存活连接会让
+/// 探测真阻塞）。
+#[cfg(unix)]
+pub fn probe_socket_alive(fd: std::os::unix::io::RawFd) -> bool {
+    unsafe {
+        let mut buf = [0u8; 1];
+        let n = libc::recv(
+            fd,
+            buf.as_mut_ptr() as *mut libc::c_void,
+            1,
+            libc::MSG_PEEK | libc::MSG_DONTWAIT,
+        );
+        if n == 0 {
+            return false; // 对端关闭（EOF）
+        }
+        if n < 0 {
+            let errno = io::Error::last_os_error().raw_os_error().unwrap_or(0);
+            return errno == libc::EAGAIN || errno == libc::EWOULDBLOCK;
+        }
+        true // 有待读数据
     }
 }
 

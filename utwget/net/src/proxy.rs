@@ -358,8 +358,10 @@ fn connect_with_timeout(addr: &str, timeout: Duration) -> Result<TcpStream, Prox
             Ok(s) => {
                 s.set_read_timeout(Some(timeout))
                     .map_err(ProxyError::Io)?;
-                s.set_write_timeout(Some(timeout))
-                    .map_err(ProxyError::Io)?;
+                // 审查 §4.2：write timeout 此前也设为 connect 超时且
+                // 函数返回后残留——CONNECT 响应读取阶段的 read timeout
+                // 由调用方覆盖，但写超时残留在 socket 上影响后续 TLS
+                // 握手/数据写入的超时语义。connect 阶段仅读超时需要。
                 return Ok(s);
             }
             Err(e) => {
