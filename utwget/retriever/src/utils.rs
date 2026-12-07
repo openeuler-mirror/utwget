@@ -269,7 +269,14 @@ pub(crate) fn is_retryable(err: &RetrieveError, config: &Config) -> bool {
                 return true;
             }
             match e {
-                WgetError::ConnectionRefused => config.retry_connrefused,
+                // 连接建立阶段 IO 错误（SocketError，含 ECONNREFUSED）：
+                // wget 默认不重试拒连，--retry-connrefused 才开。
+                // 审查 §3.2 端到端测试揪出：此前 SocketError 在
+                // WgetError::is_retryable() 中被无条件判可重试，绕过
+                // 本门控，死站点被 --tries × --waitretry 锤击数分钟。
+                WgetError::SocketError(_) | WgetError::ConnectionRefused => {
+                    config.retry_connrefused
+                }
                 WgetError::HostNotFound(_) => config.retry_on_host_error,
                 _ => false,
             }
