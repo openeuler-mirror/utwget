@@ -589,3 +589,47 @@ fn secure_attribute_over_http_matches_non_secure_existing_normally() {
     jar.parse_set_cookie("sid=b; Secure", "example.com", "/", false);
     assert!(jar.match_request("example.com", "/", Scheme::Https).len() == 1);
 }
+
+// ============================================================================
+// Max-Age 优先于 Expires（RFC 6265 §5.3 step 3，审查 §4.1）
+// ============================================================================
+
+#[test]
+fn max_age_wins_over_expires_regardless_of_order() {
+    use ut_core::cookie::CookieJar;
+    use ut_core::types::Scheme;
+
+    let mut jar = CookieJar::new();
+    // Expires 在过去 + Max-Age 在未来：旧实现按出现顺序覆盖，
+    // Expires 后写即判过期。Max-Age 必须胜出。
+    jar.parse_set_cookie(
+        "a=1; Expires=Wed, 21 Oct 2015 07:28:00 GMT; Max-Age=600",
+        "example.com", "/", true,
+    );
+    let sent = jar.serialize_for_header("example.com", "/", Scheme::Https).expect("cookie alive");
+    assert!(sent.contains("a=1"), "Max-Age must keep the cookie alive, got: {}", sent);
+    let c = jar.match_request("example.com", "/", Scheme::Https);
+    assert!(c.iter().any(|c| c.expires.is_some()), "Max-Age must keep the cookie persistent");
+
+    // 反序同理。
+    let mut jar2 = CookieJar::new();
+    jar2.parse_set_cookie(
+        "b=2; Max-Age=600; Expires=Wed, 21 Oct 2015 07:28:00 GMT",
+        "example.com", "/", true,
+    );
+    assert!(!jar2.serialize_for_header("example.com", "/", Scheme::Https).is_none());
+}
+
+#[test]
+fn expires_still_works_without_max_age() {
+    use ut_core::cookie::CookieJar;
+    use ut_core::types::Scheme;
+
+    let mut jar = CookieJar::new();
+    jar.parse_set_cookie(
+        "c=3; Expires=Wed, 21 Oct 2015 07:28:00 GMT",
+        "example.com", "/", true,
+    );
+    // 已过期的 Expires → cookie 判死。
+    assert!(jar.serialize_for_header("example.com", "/", Scheme::Https).is_none());
+}
