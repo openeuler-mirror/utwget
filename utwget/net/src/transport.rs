@@ -119,6 +119,13 @@ pub trait Transport: Send {
     /// `true` if the connection is alive, `false` otherwise.
     fn is_alive(&self) -> bool;
 
+    /// CL 读满后的超发探测（审查 §4.2-H1/S4）：socket 级 MSG_PEEK
+    /// 非阻塞、不消费。默认 `None` = 无法探测（mock/缓冲型实现），
+    /// 调用方按 clean 处理。真持 socket 的实现覆写。
+    fn probe_over_send(&self) -> Option<crate::transport::OverSendProbe> {
+        None
+    }
+
     /// Take the underlying `TcpStream` out of the transport, for a TLS
     /// upgrade (FTPS / HTTPS CONNECT).
     ///
@@ -377,6 +384,13 @@ impl Transport for TcpTransport {
             .map_or(false, |s| crate::transport::probe_socket_alive(s.as_raw_fd()))
     }
 
+    fn probe_over_send(&self) -> Option<crate::transport::OverSendProbe> {
+        use std::os::unix::io::AsRawFd;
+        self.stream
+            .as_ref()
+            .map(|s| crate::transport::probe_socket_over_send(s.as_raw_fd()))
+    }
+
     fn into_tcp_stream(&mut self) -> Option<TcpStream> {
         self.take_stream().ok()
     }
@@ -406,6 +420,46 @@ pub fn probe_socket_alive(fd: std::os::unix::io::RawFd) -> bool {
             return errno == libc::EAGAIN || errno == libc::EWOULDBLOCK;
         }
         true // 有待读数据
+    }
+}
+
+/// CL 读满后的超发探测结果（审查 §4.2-H1/S4）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverSendProbe {
+    /// 有待读数据——服务器超发，连接带脏数据，不可回池。
+    DataPending,
+    /// 无数据且连接存活——干净，可回池。
+    Clean,
+    /// 对端关闭/连接重置——不可回池。
+    Dead,
+}
+
+/// Tri-state 超发探测 over a raw socket fd：MSG_PEEK | MSG_DONTWAIT
+/// recv，非阻塞且不消费数据（S4：旧探测消费 1 字节证据）。与
+/// [`probe_socket_alive`] 的区别：区分"有待读数据"与"干净"——
+/// alive 版两者都返回 true（连接池语义只需要 alive）。
+#[cfg(unix)]
+pub fn probe_socket_over_send(fd: std::os::unix::io::RawFd) -> OverSendProbe {
+    unsafe {
+        let mut buf = [0u8; 1];
+        let n = libc::recv(
+            fd,
+            buf.as_mut_ptr() as *mut libc::c_void,
+            1,
+            libc::MSG_PEEK | libc::MSG_DONTWAIT,
+        );
+        if n == 0 {
+            return OverSendProbe::Dead;
+        }
+        if n < 0 {
+            let errno = io::Error::last_os_error().raw_os_error().unwrap_or(0);
+            return if errno == libc::EAGAIN || errno == libc::EWOULDBLOCK {
+                OverSendProbe::Clean
+            } else {
+                OverSendProbe::Dead
+            };
+        }
+        OverSendProbe::DataPending
     }
 }
 

@@ -571,7 +571,21 @@ impl Retriever {
                     // or truncated bodies mean the server closed the connection;
                     // attempting to reuse it would yield stale bytes or immediate EOF.
                     if result.connection_reusable {
-                        inflight.return_connection(&mut self.connection_pool);
+                        // 审查 §4.2-H1/S4：CL 分支的超发探测移到这里——
+                        // socket 级 MSG_PEEK 非阻塞（旧实现是阻塞 read，
+                        // keep-alive 下载尾部挂起至 read-timeout）。
+                        let clean = if result.over_send_unverified {
+                            match source.probe_over_send() {
+                                Some(true) => true,
+                                Some(false) => false,
+                                None => true,
+                            }
+                        } else {
+                            true
+                        };
+                        if clean {
+                            inflight.return_connection(&mut self.connection_pool);
+                        }
                     }
                 }
                 Err(err) => {
@@ -980,28 +994,51 @@ impl Retriever {
 impl Retriever {
     /// 审查 §4.1：spider 模式把响应 body 读入内存（上限 32MB 防御
     /// 异常大页面），读完按 keep-alive 纪律归还连接。
-    fn read_spider_body(&mut self, _response: &HttpResponse) -> Result<Vec<u8>, RetrieveError> {
+    ///
+    /// 审查 §4.2-H1：改走 stream_response_body 的定界管线——旧的手写
+    /// 循环读至 EOF/n==0，keep-alive 的 CL 响应读满后下一次 read 阻塞
+    /// 至 read-timeout（与主路径 H1 同类）；chunked 响应也未经去块
+    /// （spider 解析到的是原始分块 wire 字节）。CappedBodyWriter 在
+    /// 32MB 防御上限处静默截断（保留旧语义：解析已有内容）。
+    fn read_spider_body(&mut self, response: &HttpResponse) -> Result<Vec<u8>, RetrieveError> {
         const MAX_SPIDER_BODY: usize = 32 * 1024 * 1024;
         let mut body_mem: Vec<u8> = Vec::new();
         if let Some(mut inflight) = self.inflight.take() {
             if let Some((leftover, mut source)) = inflight.body.take() {
                 let mut reader = io::Cursor::new(leftover).chain(&mut source);
-                let mut tmp = [0u8; 8192];
-                loop {
-                    if body_mem.len() >= MAX_SPIDER_BODY {
-                        break;
+                let mut capped = crate::response::CappedBodyWriter::new(
+                    &mut body_mem,
+                    MAX_SPIDER_BODY,
+                );
+                match stream_response_body(
+                    &mut reader,
+                    &mut capped,
+                    response,
+                    &mut *self.progress,
+                    0,
+                    false,
+                ) {
+                    Ok(result) => {
+                        if result.connection_reusable {
+                            // 审查 §4.2-H1/S4：超发探测 socket 级非阻塞。
+                            let clean = if result.over_send_unverified {
+                                matches!(source.probe_over_send(), Some(true) | None)
+                            } else {
+                                true
+                            };
+                            if clean {
+                                inflight.return_connection(&mut self.connection_pool);
+                            }
+                        }
                     }
-                    let want = tmp.len().min(MAX_SPIDER_BODY - body_mem.len());
-                    let n = reader
-                        .read(&mut tmp[..want])
-                        .map_err(RetrieveError::Io)?;
-                    if n == 0 {
-                        break;
+                    Err(e) => {
+                        if !capped.hit_cap() {
+                            return Err(e);
+                        }
+                        // 32MB 上限触发：连接状态不可信，丢弃（inflight
+                        // drop 即弃连）。
                     }
-                    body_mem.extend_from_slice(&tmp[..n]);
                 }
-                // 连接复用：读干净则归还。
-                inflight.return_connection(&mut self.connection_pool);
             }
         }
         Ok(body_mem)

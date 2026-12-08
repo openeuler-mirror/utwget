@@ -861,6 +861,13 @@ impl Transport for TlsTransport {
             None => false,
         }
     }
+
+    fn probe_over_send(&self) -> Option<crate::transport::OverSendProbe> {
+        use std::os::unix::io::AsRawFd;
+        self.stream
+            .as_ref()
+            .map(|s| crate::transport::probe_socket_over_send(s.as_raw_fd()))
+    }
 }
 
 impl std::fmt::Debug for TlsTransport {

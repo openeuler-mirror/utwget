@@ -361,6 +361,33 @@ impl Read for BodySource {
     }
 }
 
+impl BodySource {
+    /// CL 读满后的超发探测（审查 §4.2-H1/S4）：socket 级 MSG_PEEK
+    /// 非阻塞、不消费数据。
+    ///
+    /// 返回 `Some(true)` = 干净可回池；`Some(false)` = 超发或对端
+    /// 关闭（弃连）；`None` = 无法探测（代理隧道/H2 内存缓冲——
+    /// 无 socket 访问，按 clean 处理，已在模块文档记录）。
+    pub(crate) fn probe_over_send(&mut self) -> Option<bool> {
+        use ut_net::transport::OverSendProbe;
+        match self {
+            BodySource::Plain(_) => None,
+            BodySource::Tcp(s) => {
+                use std::os::unix::io::AsRawFd;
+                Some(matches!(
+                    ut_net::transport::probe_socket_over_send(s.as_raw_fd()),
+                    OverSendProbe::Clean
+                ))
+            }
+            BodySource::Tls(t) => t
+                .inner
+                .as_ref()
+                .and_then(|tr| tr.probe_over_send())
+                .map(|probe| matches!(probe, OverSendProbe::Clean)),
+        }
+    }
+}
+
 /// Information needed to return a connection to the TLS connection pool
 /// after the response body is fully consumed.
 ///
