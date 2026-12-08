@@ -24,9 +24,9 @@ pub fn bar_success_line(
     total: Option<u64>,
     elapsed: Duration,
     speed: f64,
-    report_speed_bytes: bool,
+    report_speed_bits: bool,
 ) -> String {
-    let speed_str = if report_speed_bytes {
+    let speed_str = if report_speed_bits {
         // 架构 P-1：bits 模式按比特显示（×8）
         crate::format_speed_bits(speed)
     } else {

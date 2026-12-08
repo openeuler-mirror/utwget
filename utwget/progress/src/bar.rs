@@ -29,7 +29,7 @@ pub struct BarProgress {
     last_update: Instant,
     tick_count: usize,
     force_noscroll: bool,
-    report_speed_bytes: bool,
+    report_speed_bits: bool,
     finished: bool,
     /// Sliding-window samples (instant, cumulative_downloaded) for the
     /// speed estimate (report 8.3-2): a whole-run average misrepresents
@@ -89,7 +89,7 @@ impl BarProgress {
             last_update: Instant::now(),
             tick_count: 0,
             force_noscroll,
-            report_speed_bytes: false,
+            report_speed_bits: false,
             samples: std::collections::VecDeque::new(),
             initial_bytes: 0,
             finished: false,
@@ -106,8 +106,8 @@ impl BarProgress {
     /// # Returns
     ///
     /// The modified `BarProgress` instance for method chaining.
-    pub fn with_report_speed_bytes(mut self, enabled: bool) -> Self {
-        self.report_speed_bytes = enabled;
+    pub fn with_report_speed_bits(mut self, enabled: bool) -> Self {
+        self.report_speed_bits = enabled;
         self
     }
 
@@ -160,7 +160,7 @@ impl BarProgress {
 
         let speed_str = if self.downloaded == 0 || elapsed_secs <= 0.0 {
             "  --.-KB/s".to_string()
-        } else if self.report_speed_bytes {
+        } else if self.report_speed_bits {
             // 架构 P-1：bits 模式按比特显示（×8），不再是字节
             crate::format_speed_bits(speed)
         } else {
@@ -183,7 +183,10 @@ impl BarProgress {
                 label
             }
         } else if total > self.downloaded && elapsed_secs > 3.0 && speed > 1.0 {
-            let remaining = total - self.downloaded;
+            // 审查 §4.6-L13：ETA 基于剩余字节（total - 已传输总量）。
+            // 此前用 total - downloaded（downloaded 从 0 计），续传时
+            // 剩余被多算 initial_bytes → ETA 翻倍。
+            let remaining = total - (self.initial_bytes + self.downloaded);
             let eta_secs = (remaining as f64 / speed) as u64;
             let time_str = format_eta(eta_secs);
             let label = ut_core::i18n::translate_with_args("utwget.progress_eta", &[("time", time_str)]);
@@ -294,7 +297,7 @@ impl BarProgress {
 
         let speed_str = if self.downloaded == 0 || elapsed_secs <= 0.0 {
             "  --.-KB/s".to_string()
-        } else if self.report_speed_bytes {
+        } else if self.report_speed_bits {
             format!("{:.0} B/s", speed)
         } else {
             crate::format_speed_with_prefix(speed)
@@ -461,7 +464,7 @@ impl ProgressDisplay for BarProgress {
                         self.total_size,
                         elapsed,
                         speed,
-                        self.report_speed_bytes,
+                        self.report_speed_bits,
                     )
                 );
             }

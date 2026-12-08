@@ -148,7 +148,7 @@ pub fn create_progress_display_with_bps(
 ) -> Box<dyn ProgressDisplay> {
     match style {
         ProgressStyle::Bar => Box::new(
-            bar::BarProgress::new(force_noscroll).with_report_speed_bytes(report_bps),
+            bar::BarProgress::new(force_noscroll).with_report_speed_bits(report_bps),
         ),
         ProgressStyle::Dot { bytes_per_dot, dots_per_line, spacing } => {
             Box::new(dot::DotProgress::new(bytes_per_dot, dots_per_line, spacing))
