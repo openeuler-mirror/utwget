@@ -78,6 +78,10 @@ pub struct WarcWriterImpl {
     /// CDX dedup table (--warc-dedup, M: mirrors GNU wget's
     /// warc_cdx_dedup_table): payload digest (sha1:base32) → (uuid, date)
     /// of the original response record. Loaded from a prior CDX file.
+    /// CDX dedup 表：键 = "{url}\n{payload-digest}"（wget
+    /// warc_find_duplicate_cdx_record 按 URL+digest 匹配——审查
+    /// §4.7-M5(b)：仅 digest 匹配会让不同 URL 的相同 payload（同一
+    /// 404 页/统计像素）误写 revisit。
     dedup_table: std::collections::HashMap<String, (String, String)>,
     /// payload digest → original target URI (for revisit WARC-Target-URI).
     dedup_urls: std::collections::HashMap<String, String>,
@@ -344,6 +348,8 @@ impl WarcWriterImpl {
             target_uri: String::new(),
             gzip_compressed: self.gzip_enabled,
             truncated: None,
+            refers_to: None,
+            profile: None,
             wagon: None,
             payload_digest: None,
             block_digest: self.block_digest_for(body_bytes.as_slice()),
@@ -608,6 +614,8 @@ impl WarcWriterImpl {
             target_uri: target_uri.to_string(),
             gzip_compressed: self.gzip_enabled,
             truncated: None,
+            refers_to: None,
+            profile: None,
             wagon: None,
             payload_digest,
             // WARC-Block-Digest: computed over the block content (the bytes
@@ -616,7 +624,9 @@ impl WarcWriterImpl {
             block_digest,
             ip_address,
             warcinfo_id: self.warcinfo_id.clone(),
-            warc_filename: Some(self.filename.clone()),
+            // 审查 §4.7-M4：WARC-Filename 只在 warcinfo 记录写
+            //（wget warc.c:799）——此前每条记录都带，严格校验器告警。
+            warc_filename: None,
         })
     }
     /// Compute the `WARC-Payload-Digest` header value for a payload.
@@ -677,7 +687,7 @@ impl WarcWriterImpl {
         headers: &[u8],
         body: &[u8],
         date: chrono::DateTime<Utc>,
-    ) -> Result<()> {
+    ) -> Result<String> {
         let crlf: &[u8] = b"\r\n";
         let mut payload = Vec::new();
         payload.extend_from_slice(method.as_bytes());
@@ -707,7 +717,9 @@ impl WarcWriterImpl {
 
         self.write_record(&header, &payload)?;
 
-        Ok(())
+        // 审查 §4.7-M2：返回 Request 记录 UUID 供 response 记录写
+        // WARC-Concurrent-To（wget 每条 response 都写，warc.c:1549）。
+        Ok(header.record_id)
     }
 
     /// Writes a WARC response record.
@@ -743,20 +755,40 @@ impl WarcWriterImpl {
         date: chrono::DateTime<Utc>,
         server_ip: Option<&str>,
     ) -> Result<()> {
+        self.write_response_linked(url, http_version, status_code, headers, body, content_type, date, server_ip, None)
+    }
+
+    /// like [`Self::write_response`] + WARC-Concurrent-To（审查
+    /// §4.7-M2）：response 记录指向配对 request 记录的 UUID——replay
+    /// 工具靠它关联请求/响应对（wget 每条 response 写，warc.c:1549）。
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_response_linked(
+        &mut self,
+        url: &str,
+        http_version: &str,
+        status_code: u16,
+        headers: &[u8],
+        body: &[u8],
+        content_type: &str,
+        date: chrono::DateTime<Utc>,
+        server_ip: Option<&str>,
+        concurrent_to: Option<String>,
+    ) -> Result<()> {
         // CDX deduplication (--warc-dedup, mirrors GNU wget
         // warc_write_response_record warc.c:1498-1523): when the payload
         // digest matches an entry in the dedup table (loaded from a prior
         // CDX file), write a revisit record instead of a full duplicate.
         if !self.dedup_table.is_empty() {
             let payload_digest = compute_sha1(body);
-            if let Some((refers_to, original_date)) = self.dedup_table.get(&payload_digest).cloned() {
+            let dedup_key = format!("{}\n{}", url, payload_digest);
+            if let Some((refers_to, original_date)) = self.dedup_table.get(&dedup_key).cloned() {
                 let original_uri = self
                     .dedup_urls
                     .get(&payload_digest)
                     .cloned()
                     .unwrap_or_else(|| url.to_string());
                 log::info!(
-                    "dedup: payload digest found in CDX table; writing revisit record (refers to {})",
+                    "dedup: URL+payload digest found in CDX table; writing revisit record (refers to {})",
                     refers_to
                 );
                 return self.write_revisit(
@@ -786,6 +818,9 @@ impl WarcWriterImpl {
             self.block_digest_for(&payload),
         )?;
         header.ip_address = server_ip.map(|s| s.to_string());
+        if let Some(id) = concurrent_to {
+            header.concurrent_to = vec![id];
+        }
 
         self.write_record(&header, &payload)?;
 
@@ -813,17 +848,17 @@ impl WarcWriterImpl {
         original_date: &str,
         date: chrono::DateTime<Utc>,
     ) -> Result<()> {
-        // 架构 W2：revisit 记录的 block 此前为空——wget warc.c:1450-1460
-        // 在 revisit block 中存**原始响应头**，并以 WARC-Truncated: length
-        // 标注 payload 被截断。这里同样把原始响应头写入 block；原始记录
-        // 的 URI 与日期通过 WARC-Original-URI / WARC-Original-Date 传达。
+        // 架构 W2（审查 §4.7-M3 重写）：revisit block 存原始响应头
+        //（warc.c:1450-1460，此处以原始 URI/日期伪头近似——与旧实现
+        // 一致但不再做 header_bytes.truncate(-4) 字节手术）；refers_to
+        // / profile / truncated 走 WarcHeader 正规字段序列化；并经
+        // write_record 走 max_size 轮转检查（此前绕过，revisit 可令
+        // 单文件溢出 --warc-max-size）。
         let block = format!(
             "HTTP/1.1 200 OK\r\n\
              WARC-Original-URI: {}\r\n\
-             WARC-Original-Date: {}\r\n\
-             X-WARC-Dedup-Refers-To: <urn:uuid:{}>\r\n",
-            original_uri, original_date,
-            refers_to.trim_start_matches("<urn:uuid:").trim_end_matches('>')
+             WARC-Original-Date: {}\r\n",
+            original_uri, original_date
         )
         .into_bytes();
         let mut header = self.make_header(
@@ -835,45 +870,16 @@ impl WarcWriterImpl {
             Some(payload_digest.to_string()),
             self.block_digest_for(&block),
         )?;
-        header.concurrent_to = Vec::new();
-        // WARC-Refers-To + profile via truncated? The header struct lacks
-        // dedicated fields; encode both into user headers via serialize
-        // extension below (WarcHeader has no refers_to field, so append
-        // through truncated + a custom mechanism is not available).
-        // Instead, serialize manually with the extra headers appended.
-        let mut header_bytes = header.serialize();
-        // Insert WARC-Refers-To / WARC-Profile / WARC-Truncated before the
-        // final \r\n\r\n.
-        let extra = format!(
-            "WARC-Refers-To: <urn:uuid:{}>\r\n\
-             WARC-Profile: http://netpreserve.org/warc/1.0/revisit/identical-payload-digest\r\n\
-             WARC-Truncated: length\r\n",
-            refers_to.trim_start_matches("<urn:uuid:").trim_end_matches('>')
+        header.refers_to = Some(refers_to.trim_start_matches("<urn:uuid:").trim_end_matches('>').to_string());
+        header.profile = Some(
+            "http://netpreserve.org/warc/1.0/revisit/identical-payload-digest".into(),
         );
-        let trim_len = header_bytes.len() - 4;
-        header_bytes.truncate(trim_len);
-        header_bytes.extend_from_slice(extra.as_bytes());
-        header_bytes.extend_from_slice(b"\r\n\r\n");
+        header.truncated = Some("length".into());
 
-        self.last_record_offset = self.current_size;
-        if self.gzip_enabled {
-            let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-            encoder.write_all(&header_bytes).map_err(WarcError::Io)?;
-            encoder.write_all(&block).map_err(WarcError::Io)?;
-            encoder.write_all(record_separator()).map_err(WarcError::Io)?;
-            let member = encoder.finish().map_err(WarcError::Io)?;
-            if let Some(ref mut f) = self.file {
-                f.write_all(&member).map_err(WarcError::Io)?;
-            }
-            self.current_size += member.len() as u64;
-        } else if let Some(ref mut f) = self.file {
-            f.write_all(&header_bytes).map_err(WarcError::Io)?;
-            f.write_all(&block).map_err(WarcError::Io)?;
-            f.write_all(record_separator()).map_err(WarcError::Io)?;
-            self.current_size += header_bytes.len() as u64 + block.len() as u64 + 4;
-        }
+        self.write_record(&header, &block)?;
         Ok(())
     }
+
 
     /// Writes a WARC resource record.
     ///
@@ -900,6 +906,7 @@ impl WarcWriterImpl {
     /// gzip 语义与 [`Self::write_record`] 一致（每记录一个 gzip
     /// member，header+body+separator 一起压缩）。digest 在流过时
     /// 顺带计算；dedup 命中走 [`Self::write_revisit`]。
+    #[allow(clippy::too_many_arguments)]
     pub fn write_response_streaming(
         &mut self,
         url: &str,
@@ -910,6 +917,7 @@ impl WarcWriterImpl {
         content_type: &str,
         date: chrono::DateTime<Utc>,
         server_ip: Option<&str>,
+        concurrent_to: Option<String>,
     ) -> Result<()> {
         use sha1::{Digest as _, Sha1};
 
@@ -933,11 +941,12 @@ impl WarcWriterImpl {
 
         // dedup 命中 → revisit（与 write_response 相同路径）。
         if !self.dedup_table.is_empty() {
-            if let Some((refers_to, original_date)) = self.dedup_table.get(&payload_digest).cloned() {
+            let dedup_key = format!("{}\n{}", url, payload_digest);
+            if let Some((refers_to, original_date)) = self.dedup_table.get(&dedup_key).cloned() {
                 return self.write_revisit(
                     url,
                     self.dedup_urls
-                        .get(&payload_digest)
+                        .get(&dedup_key)
                         .cloned()
                         .unwrap_or_else(|| url.to_string())
                         .as_str(),
@@ -968,7 +977,7 @@ impl WarcWriterImpl {
         };
         let block_digest = block_digest_opt;
 
-        let header = self.make_header_with_ip(
+        let mut header = self.make_header_with_ip(
             WarcRecordType::Response,
             url,
             response_content_type(),
@@ -978,6 +987,9 @@ impl WarcWriterImpl {
             block_digest,
             server_ip.map(|s| s.to_string()),
         )?;
+        if let Some(id) = concurrent_to {
+            header.concurrent_to = vec![id];
+        }
 
         if let Some(max) = self.max_size {
             let header_size = header.serialize().len() as u64;

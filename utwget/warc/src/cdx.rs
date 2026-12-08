@@ -41,7 +41,9 @@ pub(crate) fn parse_cdx_dedup(
             continue;
         }
         // Re-add the sha1: prefix stripped when the CDX was written.
-        let key = format!("sha1:{}", checksum);
+        // 审查 §4.7-M5(b)：键 = URL + digest（wget
+        // warc_find_duplicate_cdx_record 按 URL+digest 匹配）。
+        let key = format!("{}\nsha1:{}", url, checksum);
         table.insert(key.clone(), (uuid.to_string(), date.to_string()));
         // Keep the target URI for revisit WARC-Target-URI.
         urls.insert(key, url.to_string());
