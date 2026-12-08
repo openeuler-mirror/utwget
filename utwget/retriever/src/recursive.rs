@@ -701,17 +701,35 @@ fn check_robots_parallel(
     let host_key = format!("{}:{}", host_lc, parsed.port);
 
     // Double-checked lazy fetch: avoid the network on the hot path.
-    let needs_fetch = !store
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .contains_key(&host_key);
+    // 审查 §4.2-H3：needs_fetch 必须同时检查 TTL 过期——此前只查
+    // contains_key，key 一旦插入不再刷新；运行超过 ROBOTS_CACHE_TTL
+    // 的长爬取在过期后 is_allowed 恒返回 None → unwrap_or(true) →
+    // robots 限制整体失效且永不恢复。TTL 过期后重新抓取。
+    let needs_fetch = {
+        let p = parser.lock().unwrap_or_else(|e| e.into_inner());
+        !store
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(&host_key)
+            || p.is_stale(&host_key)
+    };
     if needs_fetch {
         let robots_url =
             format!("{}://{}:{}/robots.txt", parsed.scheme.as_str(), host_lc, parsed.port);
         let content = fetch_robots_content(retriever, &robots_url);
+        if content.is_none() {
+            // 审查 §4.2-H3：刷新失败时显式警告（限制随之失效直至
+            // 下次成功抓取——与 GNU 语义一致：robots.txt 不可达 =
+            // 无限制，但不应静默）。
+            warn!("robots.txt re-fetch failed for {}; robots restrictions lifted until next successful fetch", host_key);
+        }
         let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(ref c) = content {
-            parser.lock().unwrap_or_else(|e| e.into_inner()).load(&host_key, c);
+        {
+            let mut p = parser.lock().unwrap_or_else(|e| e.into_inner());
+            p.invalidate(&host_key);
+            if let Some(ref c) = content {
+                p.load(&host_key, c);
+            }
         }
         s.insert(host_key.clone(), content);
     }
