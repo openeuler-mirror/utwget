@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use log::{debug, info, warn};
+use log::info;
 use ut_core::Config;
 use crate::ProgressDisplay;
 
@@ -199,42 +199,9 @@ impl Spider {
         Ok(result)
     }
 
-    /// Record a successful URL check.
-    ///
-    /// # Arguments
-    ///
-    /// * `url` - The URL that was checked successfully.
-    /// * `referer` - Optional referer URL where this link was found.
-    pub fn record_success(&mut self, url: &str, referer: Option<&str>) {
-        self.total_checked += 1;
-        self.successful += 1;
-        debug!("spider OK: {} (referer: {:?})", url, referer);
-    }
-
-    /// Record a URL redirect.
-    ///
-    /// # Arguments
-    ///
-    /// * `url` - The URL that redirected.
-    /// * `target` - The redirect target URL.
-    pub fn record_redirect(&mut self, url: &str, target: &str) {
-        self.total_checked += 1;
-        self.redirected += 1;
-        debug!("spider redirect: {} -> {}", url, target);
-    }
-
-    /// Record a broken link.
-    ///
-    /// # Arguments
-    ///
-    /// * `url` - The broken URL.
-    /// * `referer` - The page containing the broken link.
-    /// * `error` - The error message describing the failure.
-    pub fn record_broken(&mut self, url: &str, referer: &str, error: &str) {
-        self.total_checked += 1;
-        self.broken_links.push((url.to_string(), referer.to_string(), error.to_string()));
-        warn!("broken link: {} (from {}, error: {})", url, referer, error);
-    }
+    // 审查 §3.7：record_success/record_redirect/record_broken 死 API 已
+    // 删除——SpiderOutcomeCallback（审查 §4.6-M14）取代了逐条手工记账，
+    // 三个方法全工程无调用点。
 
     /// Print a summary of broken links to the log.
     ///
