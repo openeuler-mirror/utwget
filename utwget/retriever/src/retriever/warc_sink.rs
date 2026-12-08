@@ -6,13 +6,20 @@
 //! when the `warc` feature is enabled (the methods carry their own cfg
 //! gates so the module itself can be unconditional).
 
+#[cfg(feature = "warc")]
+use chrono::Utc;
+#[cfg(feature = "warc")]
 use log::warn;
-use chrono::{Utc};
+#[cfg(feature = "warc")]
 use ut_core::url::ParsedUrl;
-use ut_http::request::{HttpRequest};
-use ut_http::response::{HttpResponse};
-use crate::types::{ResponseMeta};
-use crate::utils::{serialize_headers};
+#[cfg(feature = "warc")]
+use ut_http::request::HttpRequest;
+#[cfg(feature = "warc")]
+use ut_http::response::HttpResponse;
+#[cfg(feature = "warc")]
+use crate::types::ResponseMeta;
+#[cfg(feature = "warc")]
+use crate::utils::serialize_headers;
 use crate::download_registry::DownloadRegistry;
 use super::Retriever;
 #[cfg(feature = "warc")]

@@ -13,7 +13,9 @@ use std::io::{self, Read, Write};
 use std::fs;
 use std::path::{Path};
 use std::time::Instant;
-use ut_core::{Scheme, WgetError};
+use ut_core::WgetError;
+#[cfg(feature = "hsts")]
+use ut_core::Scheme;
 use ut_core::url::ParsedUrl;
 use ut_http::auth::{AuthChallenge, AuthScheme};
 use ut_http::request::{build_request, HttpRequest};
@@ -811,7 +813,7 @@ impl Retriever {
         {
             if self.config.hsts.enabled && url.scheme == Scheme::Https {
                 if let Some(sts) = response.headers.get("strict-transport-security") {
-                    self.hsts
+                    self.session.hsts
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .add_from_header(&url.host, url.port, sts);
@@ -832,7 +834,7 @@ impl Retriever {
         }
         for cookie_header in headers.set_cookies() {
             // RFC 6265bis §5.5：非安全连接收到的 cookie 不得覆写 Secure cookie
-            self.cookie_jar
+            self.session.cookie_jar
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .parse_set_cookie(
@@ -867,7 +869,7 @@ impl Retriever {
         if let (Some(ref u), Some(ref p)) = (&self.config.http.user, &self.config.http.password) {
             return Some(ut_core::types::Credentials::new(u.clone(), p.as_str()));
         }
-        self.netrc
+        self.session.netrc
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .lookup(&url.host)

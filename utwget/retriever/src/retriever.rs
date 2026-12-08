@@ -4,7 +4,9 @@
 //! from HTTP, HTTPS, FTP, and FTPS URLs.
 
 use std::fs::{self, File};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(feature = "warc")]
+use std::path::Path;
 use std::sync::Arc;
 use log::{debug, info, warn};
 use ut_core::url::ParsedUrl;
@@ -55,18 +57,13 @@ pub struct Retriever {
     pub(crate) config: Arc<Config>,
     /// Progress display for reporting download progress to the user.
     pub(crate) progress: Box<dyn ProgressDisplay>,
-    /// Cookie jar for managing received and sent cookies.
-    ///
-    /// Behind `Arc<Mutex<>>` so multiple Retrievers can adopt the SAME
-    /// session state (review bug#4): previously every parallel/batch
-    /// worker loaded its own jar, cookies received by one worker were
-    /// invisible to the others, and worker cookies were never persisted.
-    cookie_jar: std::sync::Arc<std::sync::Mutex<CookieJar>>,
-    /// .netrc credentials database for automatic authentication.
-    netrc: std::sync::Arc<std::sync::Mutex<NetrcDb>>,
-    /// HSTS (HTTP Strict Transport Security) cache for HTTPS upgrade policy.
-    #[cfg(feature = "hsts")]
-    hsts: std::sync::Arc<std::sync::Mutex<HstsStore>>,
+    /// Shared session state (cookie jar / .netrc / HSTS). Behind
+    /// `Arc<Mutex<>>` so multiple Retrievers can adopt the SAME session
+    /// state (review bug#4): previously every parallel/batch worker loaded
+    /// its own jar, cookies received by one worker were invisible to the
+    /// others, and worker cookies were never persisted.
+    /// See `retriever/session.rs::SessionContext` (arch review §3.1).
+    session: SessionContext,
     /// Composite filter for URL inclusion/exclusion rules.
     url_filter: CompositeFilter,
     /// Registry tracking downloaded files and URL redirections.
@@ -288,13 +285,17 @@ impl Retriever {
             ));
         }
 
-        let mut retriever = Retriever {
-            config,
-            progress,
+        let session = SessionContext {
             cookie_jar: std::sync::Arc::new(std::sync::Mutex::new(cookie_jar)),
             netrc: std::sync::Arc::new(std::sync::Mutex::new(netrc)),
             #[cfg(feature = "hsts")]
             hsts: std::sync::Arc::new(std::sync::Mutex::new(hsts_store)),
+        };
+
+        let mut retriever = Retriever {
+            config,
+            progress,
+            session,
             url_filter,
             download_registry: std::sync::Arc::new(std::sync::Mutex::new(DownloadRegistry::new())),
             auth_dispatcher: AuthDispatcher::new(),
@@ -480,6 +481,7 @@ impl Retriever {
         {
             if self.config.hsts.enabled {
                 let upgraded = self
+                    .session
                     .hsts
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -598,6 +600,8 @@ mod wire;
 mod session;
 mod warc_sink;
 
+use self::session::SessionContext;
+
 /// Whether a URL's file part contains glob metacharacters
 /// (`*`, `?`, `[`), indicating FTP glob expansion is needed.
 pub(crate) fn ftp_url_has_glob(url: &ParsedUrl) -> bool {
@@ -714,7 +718,7 @@ impl Retriever {
     /// `Arc<Mutex<>>` so parallel/batch workers can adopt the same session
     /// state via [`SessionContext`] (review bug#4).
     pub fn cookie_jar(&self) -> std::sync::Arc<std::sync::Mutex<CookieJar>> {
-        self.cookie_jar.clone()
+        self.session.cookie_jar.clone()
     }
 
     /// Get a reference to the URL filter.
@@ -790,7 +794,7 @@ impl Retriever {
             // open-then-chmod sequence left a world/group-readable window
             // containing session auth tokens (arch M2 — same fix as the
             // HSTS writer, hsts.rs).
-            let jar = self.cookie_jar.lock().unwrap_or_else(|e| e.into_inner());
+            let jar = self.session.cookie_jar.lock().unwrap_or_else(|e| e.into_inner());
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt;
@@ -839,7 +843,7 @@ impl Retriever {
                     std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".wget-hsts"))
                 });
                 if let Some(ref path) = hsts_path {
-                    let store = self.hsts.lock().unwrap_or_else(|e| e.into_inner());
+                    let store = self.session.hsts.lock().unwrap_or_else(|e| e.into_inner());
                     if let Err(e) = store.save_to_file(path) {
                         warn!("failed to save HSTS to {}: {}", path.display(), e);
                     }

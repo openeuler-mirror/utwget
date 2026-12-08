@@ -146,7 +146,7 @@ impl Retriever {
     ) -> (Option<String>, Option<ut_core::types::Credentials>, HttpRequest) {
         // Remove expired cookies before each request
         let cookie_str = {
-            let mut jar = self.cookie_jar.lock().unwrap_or_else(|e| e.into_inner());
+            let mut jar = self.session.cookie_jar.lock().unwrap_or_else(|e| e.into_inner());
             jar.remove_expired();
             jar.serialize_for_header(&url.host, &url.path, url.scheme)
         };
