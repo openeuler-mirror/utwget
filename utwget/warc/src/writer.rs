@@ -521,7 +521,9 @@ impl WarcWriterImpl {
             .chars()
             .filter(|c| c.is_ascii_digit())
             .collect();
-        let ts = ts[..14].to_string();
+        // 审查 §4.7-L8：date 不足 14 位数字时 ts[..14] 会 panic——
+        // 内部生成虽安全，仍做防御截断。
+        let ts = format!("{:0<14}", ts)[..14.min(ts.len().max(14))].to_string();
         let mime = if mime.trim().is_empty() {
             "-"
         } else {
@@ -1316,7 +1318,10 @@ impl WarcWriterImpl {
     ///
     /// A URN UUID string in the format `<urn:uuid:...>`.
     pub fn uuid(&self) -> String {
-        format_record_id().unwrap_or_else(|_| "<urn:uuid:00000000-0000-0000-0000-000000000000>".to_string())
+        // 审查 §4.7-L8：RNG 失败曾静默回退全零 UUID（潜在碰撞/非法
+        // 记录）——失败时 panic（RNG 失败本质是系统级故障，写非法
+        // WARC 记录比中止更糟）。
+        format_record_id().expect("failed to generate WARC record UUID")
     }
 
     /// Generates a timestamp for the current time.
@@ -1345,6 +1350,9 @@ impl WarcWriterImpl {
     ///
     /// Returns `WarcError::Io` if the file cannot be created.
     pub fn open(&mut self, prefix: &str) -> Result<()> {
+        // 审查 §4.7-L9：open 此前复制 open_file 逻辑且 File::create
+        // 直接截断覆盖同名文件；改走 create_restricted_file 单一实现
+        //（O_EXCL 防覆盖）。
         let stem = if prefix.is_empty() { "wget" } else { prefix };
         let ext = if self.gzip_enabled { ".warc.gz" } else { ".warc" };
         let name = format!("{}{}", stem, ext);
@@ -1360,7 +1368,6 @@ impl WarcWriterImpl {
 
         let raw = create_restricted_file(&path).map_err(WarcError::Io)?;
         self.file = Some(Box::new(raw));
-        self.current_size = 0;
         self.cdx_entries.clear();
         self.write_warcinfo()?;
 
