@@ -424,3 +424,13 @@ fn sanity_output_document_with_convert_and_recursive_is_fatal() {
     let err = utwget_cli::app::sanity_checks(&mut config, &args);
     assert!(err.is_err(), "-O + -k + -r must be rejected (GNU main.c:1662)");
 }
+
+#[test]
+fn retry_on_http_error_accepts_comma_list() {
+    // 审查 §4.3-M8：缺 value_delimiter 时 "404,500" 整体解析失败
+    // exit 2（GNU main.c:423 逗号列表语法）。
+    use clap::Parser as _;
+    let args = Args::try_parse_from(["utwget", "--retry-on-http-error=404,500"])
+        .expect("comma list must parse");
+    assert_eq!(args.retry_on_http_error, vec![404, 500]);
+}
