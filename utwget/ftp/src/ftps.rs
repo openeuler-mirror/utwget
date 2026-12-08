@@ -997,7 +997,15 @@ impl FtpsClient {
             resp.text.trim().parse::<u64>().map(Some).map_err(|_| {
                 FtpError::ParseError(format!("cannot parse SIZE response: {}", resp.text))
             })
+        } else if resp.text.starts_with("550") {
+            // 550 = 文件不存在（与 RETR 的 FileNotFound→exit 8 映射
+            // 一致）。审查 §4.4-F1：FTPS 侧此前未同步 plain FTP 已修
+            // 的 550→FileNotFound 修复（client.rs），-N 会把文件缺失
+            // 误当"服务器不支持"静默跳过下载。
+            Err(FtpError::FileNotFound(format!("SIZE {}", filename)))
         } else {
+            // 502（SIZE 未实现）等：None 表示"服务器不支持"，调用方
+            // 降级处理。
             Ok(None)
         }
     }
@@ -1040,6 +1048,10 @@ impl FtpsClient {
                 Some(dt) => Ok(Some(dt)),
                 None => Ok(None),
             }
+        } else if resp.text.starts_with("550") {
+            // 审查 §4.4-F1：同 SIZE——文件不存在不能与"不支持 MDTM"
+            // 混谈（未同步 plain FTP 已修的 550→FileNotFound）。
+            Err(FtpError::FileNotFound(format!("MDTM {}", filename)))
         } else {
             Ok(None)
         }
