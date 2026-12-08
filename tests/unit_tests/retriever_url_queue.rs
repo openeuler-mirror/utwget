@@ -639,3 +639,77 @@ fn queue_entry_tracks_redirect_count() {
     let popped = q.pop().unwrap();
     assert_eq!(popped.redirect_count, 1);
 }
+
+// ============================================================================
+// 默认端口归一 + -p 第二 pseudo-level（审查 §4.6 L21/M9）
+// ============================================================================
+
+#[test]
+fn normalize_strips_default_port() {
+    use ut_retriever::url_queue::UrlQueue;
+    let mut q = UrlQueue::new(None);
+    q.push(ut_retriever::QueueEntry::new(
+        "http://example.com:80/page".into(),
+        None,
+        0,
+    ));
+    // http://x:80/page 与 http://x/page 同一资源（blacklist 去重生效）。
+    assert!(q.is_visited("http://example.com/page"));
+    assert!(!q.is_visited("http://example.com:443/page"));
+}
+
+#[test]
+fn inline_requisite_oversteps_two_pseudo_levels() {
+    use ut_retriever::{QueueEntry, UrlQueue};
+    let mut q = UrlQueue::new(Some(1));
+    q.push(QueueEntry {
+        url: "http://x/a".into(),
+        referer: None,
+        depth: 1,
+        expect_html: false,
+        expect_css: false,
+        redirect_count: 0,
+        inline_requisite: false,
+        redirect_follow: false,
+    });
+    q.push(QueueEntry {
+        url: "http://x/b".into(),
+        referer: None,
+        depth: 2,
+        expect_html: false,
+        expect_css: false,
+        redirect_count: 0,
+        inline_requisite: true,
+        redirect_follow: false,
+    });
+    q.push(QueueEntry {
+        url: "http://x/c".into(),
+        referer: None,
+        depth: 3,
+        expect_html: false,
+        expect_css: false,
+        redirect_count: 0,
+        inline_requisite: true,
+        redirect_follow: false,
+    });
+    q.push(QueueEntry {
+        url: "http://x/d".into(),
+        referer: None,
+        depth: 4,
+        expect_html: false,
+        expect_css: false,
+        redirect_count: 0,
+        inline_requisite: true,
+        redirect_follow: false,
+    });
+    // depth 1（普通）、depth 2/3（-p inline，md+1 与 md+2）入队；
+    // depth 4（md+3）被拒——wget recur.c:390-414 在 reclevel+2 才不下钻。
+    let mut got = Vec::new();
+    while let Some(e) = q.pop() {
+        got.push(e.url);
+    }
+    assert!(got.contains(&"http://x/a".to_string()));
+    assert!(got.contains(&"http://x/b".to_string()));
+    assert!(got.contains(&"http://x/c".to_string()), "md+2 requisite must pass");
+    assert!(!got.contains(&"http://x/d".to_string()), "md+3 must be rejected");
+}
