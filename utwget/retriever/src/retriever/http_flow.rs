@@ -21,7 +21,7 @@ use ut_core::url::ParsedUrl;
 use ut_http::auth::{AuthChallenge, AuthScheme};
 use ut_http::request::{build_request, HttpRequest};
 use ut_http::response::{HeaderMap, HttpResponse};
-use crate::types::{BodyResult, DocumentFlags, ProtocolState, RequestOptions, ResponseMeta, RetrieveError, RetrieveOutcome, determine_document_flags, parse_http_date};
+use crate::types::{content_type_is_css, content_type_is_html, BodyResult, DocumentFlags, ProtocolState, RequestOptions, ResponseMeta, RetrieveError, RetrieveOutcome, determine_document_flags, parse_http_date};
 use crate::utils::{resolve_proxy};
 use crate::protocol::apply_rate_limit;
 use crate::dns::is_private_ip;
@@ -232,37 +232,62 @@ impl Retriever {
             // "Remote file exists.").
             eprintln!("{}", ut_core::i18n::translate("utwget.spider_exists"));
 
-            // 取回文档体入内存（复用正文管线的去块/CL 逻辑；上限
-            // 32MB 防御异常大页面）。
-            const MAX_SPIDER_BODY: usize = 32 * 1024 * 1024;
-            let mut body_mem: Vec<u8> = Vec::new();
-            if let Some(mut inflight) = self.inflight.take() {
-                if let Some((leftover, mut source)) = inflight.body.take() {
-                    let mut reader = io::Cursor::new(leftover).chain(&mut source);
-                    let mut tmp = [0u8; 8192];
-                    loop {
-                        if body_mem.len() >= MAX_SPIDER_BODY {
-                            break;
-                        }
-                        let want = tmp.len().min(MAX_SPIDER_BODY - body_mem.len());
-                        let n = reader
-                            .read(&mut tmp[..want])
-                            .map_err(RetrieveError::Io)?;
-                        if n == 0 {
-                            break;
-                        }
-                        body_mem.extend_from_slice(&tmp[..n]);
-                    }
-                    // 连接复用：读干净则归还（HTML 页已知长度，多半干净）。
-                    inflight.return_connection(&mut self.connection_pool);
+            // 审查 §4.1（P0）：RFC 9110 服务器对 HEAD 不返回 body——
+            // 此前直接从 HEAD 响应读 body，符合 RFC 的服务器上恒为空
+            // → 递归 spider 提取 0 链接、止步于种子 URL。GNU wget 的
+            // 递归 spider 在文档可能含链接（TEXTHTML/TEXTCSS）时落到
+            // 完整 GET 检索（http.c:4665-4680 "Remote file exists and
+            // could contain links to other resources -- retrieving"）。
+            let ct = response.headers.content_type().map(|s| s.to_string());
+            let doc_may_contain_links =
+                content_type_is_html(ct.as_deref()) || content_type_is_css(ct.as_deref());
+            if doc_may_contain_links {
+                // 按 keep-alive 纪律排空 HEAD 响应（RFC 下 header-only），
+                // 连接归还池后由后续 GET 复用。
+                self.discard_pending_body(&response, 64 * 1024);
+                // 二段式：对 HTML/CSS 资源再发 GET 取回 body。
+                let mut get_opts = opts.clone();
+                get_opts.method = ut_core::types::HttpMethod::Get;
+                get_opts.range_start = None;
+                let (cookie_str, creds, get_req) = self.prepare_request(url, &get_opts);
+                debug!("spider: document may contain links, re-retrieving with GET");
+                let get_response = self.send_request(url, &get_req)?;
+                self.log_response_phase(&get_response);
+                // GET 响应同样经鉴权重试（401 challenge → NTLM/Digest/Basic）。
+                let get_response = self.handle_auth_retry(
+                    url,
+                    &mut get_opts,
+                    state,
+                    get_response,
+                    cookie_str.as_deref(),
+                    creds.as_ref(),
+                )?;
+                self.update_session_state(url, &get_response);
+                if !(get_response.status_code >= 200 && get_response.status_code < 300) {
+                    return Err(RetrieveError::Response(WgetError::Http {
+                        status: get_response.status_code,
+                        message: get_response.reason.clone(),
+                    }));
                 }
+                let body_mem = self.read_spider_body(&get_response)?;
+                return Ok(RetrieveOutcome::Success(BodyResult {
+                    bytes_read: body_mem.len() as u64,
+                    elapsed: start.elapsed(),
+                    local_file: None,
+                    content_type: get_response.headers.content_type().map(|s| s.to_string()),
+                    body_mem: Some(body_mem),
+                }));
             }
+
+            // 非 HTML/CSS（或非 RFC 服务器的 HEAD 回 body）：从当前
+            // 响应读 body（GNU 对不含链接的资源直接 RETROK）。
+            let body_mem = self.read_spider_body(&response)?;
 
             return Ok(RetrieveOutcome::Success(BodyResult {
                 bytes_read: body_mem.len() as u64,
                 elapsed: start.elapsed(),
                 local_file: None,
-                content_type: response.headers.content_type().map(|s| s.to_string()),
+                content_type: ct,
                 body_mem: Some(body_mem),
             }));
         }
@@ -949,5 +974,36 @@ impl Retriever {
     pub(crate) fn resolve_effective_url(&self, url: &ParsedUrl) -> Option<ParsedUrl> {
         self.registry().resolve_redirect(&url.display())
             .and_then(|s| ParsedUrl::parse(&s).ok())
+    }
+}
+
+impl Retriever {
+    /// 审查 §4.1：spider 模式把响应 body 读入内存（上限 32MB 防御
+    /// 异常大页面），读完按 keep-alive 纪律归还连接。
+    fn read_spider_body(&mut self, _response: &HttpResponse) -> Result<Vec<u8>, RetrieveError> {
+        const MAX_SPIDER_BODY: usize = 32 * 1024 * 1024;
+        let mut body_mem: Vec<u8> = Vec::new();
+        if let Some(mut inflight) = self.inflight.take() {
+            if let Some((leftover, mut source)) = inflight.body.take() {
+                let mut reader = io::Cursor::new(leftover).chain(&mut source);
+                let mut tmp = [0u8; 8192];
+                loop {
+                    if body_mem.len() >= MAX_SPIDER_BODY {
+                        break;
+                    }
+                    let want = tmp.len().min(MAX_SPIDER_BODY - body_mem.len());
+                    let n = reader
+                        .read(&mut tmp[..want])
+                        .map_err(RetrieveError::Io)?;
+                    if n == 0 {
+                        break;
+                    }
+                    body_mem.extend_from_slice(&tmp[..n]);
+                }
+                // 连接复用：读干净则归还。
+                inflight.return_connection(&mut self.connection_pool);
+            }
+        }
+        Ok(body_mem)
     }
 }
