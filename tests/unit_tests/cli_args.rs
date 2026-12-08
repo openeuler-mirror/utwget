@@ -16,7 +16,7 @@ use utwget_cli::args::Args;
 fn apply_args_no_check_certificate_disables_verification() {
     let mut config = Config::default();
     let args = Args::try_parse_from(["utwget", "--no-check-certificate"]).unwrap();
-    apply_args(&mut config, &args);
+    let _ = apply_args(&mut config, &args);
     assert_eq!(
         config.tls.check_certificate,
         ut_core::CheckCertMode::Off,
@@ -28,7 +28,7 @@ fn apply_args_no_check_certificate_disables_verification() {
 fn apply_args_default_keeps_certificate_verification() {
     let mut config = Config::default();
     let args = Args::try_parse_from(["utwget", "http://example.com/file"]).unwrap();
-    apply_args(&mut config, &args);
+    let _ = apply_args(&mut config, &args);
     assert_eq!(config.tls.check_certificate, ut_core::CheckCertMode::On);
 }
 
@@ -37,7 +37,7 @@ fn apply_args_check_certificate_enables_verification() {
     let mut config = Config::default();
     // Explicit positive flag (no-op vs default, but must not disable).
     let args = Args::try_parse_from(["utwget", "--check-certificate", "http://example.com/"]).unwrap();
-    apply_args(&mut config, &args);
+    let _ = apply_args(&mut config, &args);
     assert_eq!(config.tls.check_certificate, ut_core::CheckCertMode::On);
 }
 
@@ -48,7 +48,7 @@ fn apply_args_ca_certificate_sets_path() {
         "utwget", "--ca-certificate", "/tmp/opencode/ca.pem", "http://example.com/",
     ])
     .unwrap();
-    apply_args(&mut config, &args);
+    let _ = apply_args(&mut config, &args);
     assert_eq!(
         config.tls.ca_cert,
         Some(std::path::PathBuf::from("/tmp/opencode/ca.pem"))
@@ -62,7 +62,7 @@ fn apply_args_no_check_certificate_survives_wgetrc_overrides() {
     let mut config = Config::default();
     config.tls.check_certificate = ut_core::CheckCertMode::On;
     let args = Args::try_parse_from(["utwget", "--no-check-certificate", "http://example.com/"]).unwrap();
-    apply_args(&mut config, &args);
+    let _ = apply_args(&mut config, &args);
     assert_eq!(config.tls.check_certificate, ut_core::CheckCertMode::Off);
 }
 
@@ -180,7 +180,7 @@ fn declared_long_options_include_no_forms() {
 fn progress_dot_default_form_accepted() {
     let mut config = Config::default();
     let args = Args::try_parse_from(["utwget", "--progress=dot:default", "http://x/"]).unwrap();
-    utwget_cli::app::apply_args(&mut config, &args);
+    let _ = utwget_cli::app::apply_args(&mut config, &args);
     assert!(
         matches!(config.progress.style, ut_core::ProgressStyle::Dot { .. }),
         "dot:default must select Dot style"
@@ -191,7 +191,7 @@ fn progress_dot_default_form_accepted() {
 fn progress_dot_bytes_form_customizes_geometry() {
     let mut config = Config::default();
     let args = Args::try_parse_from(["utwget", "--progress=dot:bytes=2048,5,40", "http://x/"]).unwrap();
-    utwget_cli::app::apply_args(&mut config, &args);
+    let _ = utwget_cli::app::apply_args(&mut config, &args);
     match config.progress.style {
         ut_core::ProgressStyle::Dot { bytes_per_dot, dots_per_line, spacing } => {
             assert_eq!(bytes_per_dot, 2048);
@@ -206,7 +206,7 @@ fn progress_dot_bytes_form_customizes_geometry() {
 fn progress_bar_force_overrides_noscroll() {
     let mut config = Config::default();
     let args = Args::try_parse_from(["utwget", "--progress=bar:force", "http://x/"]).unwrap();
-    utwget_cli::app::apply_args(&mut config, &args);
+    let _ = utwget_cli::app::apply_args(&mut config, &args);
     // 测试进程的 stdout 不是 tty：无 force 时 force_noscroll 应为 true，
     // bar:force 必须显式覆盖为 false（非 tty 也绘制进度条）。
     assert!(!config.progress.force_noscroll,
@@ -214,7 +214,7 @@ fn progress_bar_force_overrides_noscroll() {
 
     let mut config2 = Config::default();
     let args2 = Args::try_parse_from(["utwget", "--progress=bar", "http://x/"]).unwrap();
-    utwget_cli::app::apply_args(&mut config2, &args2);
+    let _ = utwget_cli::app::apply_args(&mut config2, &args2);
     assert!(config2.progress.force_noscroll,
         "non-tty default should keep noscroll");
     let (style, force) = utwget_cli::app::parse_progress_style_full("bar:force");
@@ -232,7 +232,7 @@ fn strict_comments_flag_wired_into_config() {
     // not in Config — skip"). Now it must flow into config.recursive.
     let mut config = Config::default();
     let args = Args::try_parse_from(["utwget", "--strict-comments", "http://x/"]).unwrap();
-    utwget_cli::app::apply_args(&mut config, &args);
+    let _ = utwget_cli::app::apply_args(&mut config, &args);
     assert!(config.recursive.strict_comments, "--strict-comments must set the flag");
 }
 
@@ -240,7 +240,7 @@ fn strict_comments_flag_wired_into_config() {
 fn strict_comments_default_is_off() {
     let mut config = Config::default();
     let args = Args::try_parse_from(["utwget", "http://x/"]).unwrap();
-    utwget_cli::app::apply_args(&mut config, &args);
+    let _ = utwget_cli::app::apply_args(&mut config, &args);
     assert!(!config.recursive.strict_comments, "default must be lenient (wget default)");
 }
 

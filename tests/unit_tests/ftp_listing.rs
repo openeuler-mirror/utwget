@@ -1,7 +1,6 @@
 // FTP 目录列表解析单元测试
 
 use ut_ftp::listing::{parse_listing, parse_unix_listing, parse_windows_listing, parse_vms_listing};
-use ut_ftp::{FtpClient, FtpError};
 use chrono::{Datelike, Timelike};
 
 // ========== UNIX 格式列表解析测试 ==========
