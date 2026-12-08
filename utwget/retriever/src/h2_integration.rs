@@ -3,6 +3,15 @@
 //! This module provides integration between the HTTP/2 client and the retriever,
 //! allowing transparent use of HTTP/2 when available, including over proxies.
 //!
+//! # Async 边界（审查 §3.4）
+//!
+//! 本模块是引擎侧**唯一**允许接触 tokio runtime 的桥接层（`http2`
+//! feature 门控）：同步 retriever 经 `h2_runtime()`（委托
+//! `ut_http::h2::shared_h2_runtime()` 单例）`block_on` 进入 H2 世界。
+//! tokio 依赖与 async 语法不得越过本模块与 `ut_http::h2` 之外的任何
+//! 边界；`--bind-address`/代理/SSRF 检查等引擎策略在本层以同步代码
+//! 复用（connect_resolved / proxy 直连路径），避免在 async 侧重写。
+//!
 //! # Connection Multiplexing
 //!
 //! HTTP/2 supports multiple streams over a single connection. This module

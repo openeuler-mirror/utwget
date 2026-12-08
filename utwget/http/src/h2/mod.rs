@@ -7,6 +7,42 @@
 //! - Server push
 //! - Stream priorities
 //!
+//! # Async 边界声明（审查 §3.4）
+//!
+//! 本模块是 workspace 中**唯一**的 tokio/async 消费者（`http2` feature
+//! 门控）。其余全部代码路径——HTTP/1.1、FTP/FTPS、DNS、TLS、文件 IO
+//! ——均为同步阻塞模型，不接触任何 runtime。原因：h2 crate 只提供
+//! async API，而 wget 的并发度天然有限（`-j` worker 数），不值得为
+//! H2 之外的路径引入 async 传染。
+//!
+//! 同步世界经 `shared_h2_runtime()`（本模块底部的 `OnceLock<Runtime>`
+//! 单例）+ `runtime.block_on(...)` 桥接进入本模块。规则：
+//!
+//! 1. **tokio 依赖不得泄漏出本模块**（及其在 retriever 的
+//!    `h2_integration.rs` 桥接层）——其他 crate 的 Cargo.toml 不出现
+//!    tokio；`async fn`/`.await` 不出现在本模块之外。
+//! 2. 同步线程内 `block_on` 会独占调度线程：调用方（worker 线程）
+//!    本就是"一线程一请求"的阻塞模型，此代价可接受；禁止在 runtime
+//!    线程内再 `block_on`（本模块已在桥接点防御性检测）。
+//! 3. "连接复用"概念因此分裂为两个池：H1 走 retriever 的
+//!    `tls_pool.rs`（阻塞 socket，空闲 300s + MSG_PEEK 探活），H2 走
+//!    `h2_integration.rs` 的 `H2ConnectionPool`（LRU 8 条 + in-flight
+//!    感知驱逐）。这是 H1/H2 传输类型不可互通的结构性结果（与上文
+//!    TLS 三处封装同因），池**策略**组件化见审查报告 §3.5。
+//!
+//! # Features
+//!
+//! - Connection coalescing
+//! - Stream multiplexing
+//! - Header compression
+//! - Flow control
+//! - TLS with ALPN negotiation
+//!
+//! # Limitations
+//!
+//! - Server push is not currently supported
+//! - Stream priorities are not implemented
+//!
 //! # Features
 //!
 //! - Connection coalescing
