@@ -328,7 +328,7 @@ impl RecursiveRetriever {
                 &shared,
                 self.stats_bytes.clone(),
                 self.stats_files.clone(),
-                None,
+                self.spider_callback.as_mut(),
             );
         } else {
             // Review bug#4: all workers adopt the parent retriever's session
@@ -471,6 +471,17 @@ impl RecursiveRetriever {
 ///
 /// A MIME type string based on the file extension, or
 /// `application/octet-stream` for unknown extensions.
+/// 按 URL 路径后缀判定 MIME（spider 内存体没有本地文件路径）。
+fn detect_content_type_from_name(url_path: &str) -> String {
+    let name = url_path.split('?').next().unwrap_or(url_path);
+    let ext = name.rsplit('.').next().map(|e| e.to_ascii_lowercase());
+    match ext.as_deref() {
+        Some("html") | Some("htm") | Some("xhtml") => "text/html".to_string(),
+        Some("css") => "text/css".to_string(),
+        _ => "application/octet-stream".to_string(),
+    }
+}
+
 fn detect_content_type(path: &std::path::Path) -> String {
     let ext = path.extension()
         .and_then(|e| e.to_str())
@@ -755,6 +766,40 @@ fn extract_links_from_file(
     Some(results)
 }
 
+/// Extract links from an in-memory document（spider 模式：wget
+/// --spider 取回文档到内存解析，不入盘）。与
+/// [`extract_links_from_file`] 共享解析逻辑。
+fn extract_links_from_bytes(
+    content: &[u8],
+    base_url: &str,
+    entry: &QueueEntry,
+    html_extractor: &HtmlExtractor,
+    css_extractor: &CssExtractor,
+    config: &Config,
+) -> Option<Vec<UrlPosition>> {
+    let mut file = std::io::Cursor::new(content);
+    let parsed_url = ParsedUrl::parse(base_url).ok()?;
+
+    let base = parsed_url.display();
+    let opts = ExtractOptions {
+        follow_tags: config.recursive.follow_tags.clone(),
+        ignore_tags: config.recursive.ignore_tags.clone(),
+        strict_comments: config.recursive.strict_comments,
+        ..Default::default()
+    };
+
+    let content_type = detect_content_type_from_name(base_url);
+    let results = if content_type_is_html(Some(&content_type)) || entry.expect_html {
+        html_extractor.extract_urls(&mut file, &base, &opts).ok()?
+    } else if content_type_is_css(Some(&content_type)) || entry.expect_css {
+        css_extractor.extract_urls(&mut file, &base, &opts).ok()?
+    } else {
+        return None;
+    };
+
+    Some(results)
+}
+
 /// Compute the effective document base URL from extracted links.
 ///
 /// When the page declares `<base href="...">`, relative links (including
@@ -779,7 +824,8 @@ fn effective_base_url(links: &[UrlPosition], document_url: &str) -> Option<Strin
 /// The caller holds the queue lock (parallel) or owns the queue (serial);
 /// `queue` is the locked/unwrapped view.
 fn descend_and_enqueue_into(
-    local_path: &std::path::Path,
+    local_path: Option<&std::path::Path>,
+    body_mem: Option<&[u8]>,
     url_str: &str,
     entry: &QueueEntry,
     queue: &mut UrlQueue,
@@ -798,14 +844,18 @@ fn descend_and_enqueue_into(
     if !descend {
         return;
     }
-    let Some(links) = extract_links_from_file(
-        local_path,
-        url_str,
-        entry,
-        html_extractor,
-        css_extractor,
-        config,
-    ) else {
+    // 链接来源：磁盘文件（常规下载）或内存体（spider 模式，wget
+    // --spider 取回文档解析后丢弃）。
+    let links = match (local_path, body_mem) {
+        (Some(lpath), _) => {
+            extract_links_from_file(lpath, url_str, entry, html_extractor, css_extractor, config)
+        }
+        (None, Some(bytes)) => {
+            extract_links_from_bytes(bytes, url_str, entry, html_extractor, css_extractor, config)
+        }
+        (None, None) => None,
+    };
+    let Some(links) = links else {
         return;
     };
     // <base href> overrides the merge base for relative links on this page
@@ -1162,18 +1212,20 @@ fn run_worker_loop(
                 // 架构 #7：累加下载统计
                 stats_bytes.fetch_add(body_result.bytes_read, std::sync::atomic::Ordering::Relaxed);
                 stats_files.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                // spider 模式不下钻（spider 只检查链接，不递归抓取）。
-                if !shared.config.recursive.spider {
-                    if let Some(lpath) = body_result.local_file.as_deref() {
-                        let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
-                        descend_and_enqueue_into(
-                            lpath, &url_str, &entry, &mut q,
-                            shared.max_depth, &shared.config, &shared.start_url_parsed,
-                            html_extractor, css_extractor,
-                        );
-                        // 唤醒等队列的 worker。
-                        shared.queue_cv.notify_all();
-                    }
+                // 审查 §4.6-M14 补完：spider 模式与常规模式都下钻——
+                // wget --spider 取回文档解析链接、逐个检查子 URL（body
+                // 走内存）；此前不下钻使递归 spider 止步于种子 URL。
+                if body_result.local_file.is_some() || body_result.body_mem.is_some() {
+                    let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
+                    descend_and_enqueue_into(
+                        body_result.local_file.as_deref(),
+                        body_result.body_mem.as_deref(),
+                        &url_str, &entry, &mut q,
+                        shared.max_depth, &shared.config, &shared.start_url_parsed,
+                        html_extractor, css_extractor,
+                    );
+                    // 唤醒等队列的 worker。
+                    shared.queue_cv.notify_all();
                 }
             }
             Ok(RetrieveOutcome::NotModified) => {
@@ -1188,16 +1240,14 @@ fn run_worker_loop(
                     .download_registry()
                     .get_local(&url_str)
                     .cloned();
-                if !shared.config.recursive.spider {
-                    if let Some(lpath) = local {
-                        let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
-                        descend_and_enqueue_into(
-                            &lpath, &url_str, &entry, &mut q,
-                            shared.max_depth, &shared.config, &shared.start_url_parsed,
-                            html_extractor, css_extractor,
-                        );
-                        shared.queue_cv.notify_all();
-                    }
+                if let Some(lpath) = local {
+                    let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
+                    descend_and_enqueue_into(
+                        Some(&lpath), None, &url_str, &entry, &mut q,
+                        shared.max_depth, &shared.config, &shared.start_url_parsed,
+                        html_extractor, css_extractor,
+                    );
+                    shared.queue_cv.notify_all();
                 }
             }
             Ok(RetrieveOutcome::Redirected(target)) => {

@@ -12,7 +12,7 @@ use log::{debug, info, warn};
 use ut_core::Config;
 use ut_progress::ProgressDisplay;
 
-use crate::recursive::RecursiveRetriever;
+use crate::recursive::{RecursiveExitStatus, RecursiveRetriever};
 
 /// Result of a spider operation.
 ///
@@ -27,6 +27,10 @@ pub struct SpiderResult {
     pub successful: usize,
     /// Number of redirected URLs.
     pub redirected: usize,
+    /// 递归检索的退出状态（审查 §4.6-M14 补完：此前
+    /// `RecursiveExitStatus::Error` 被 spider() 吞掉——broken-link 报告
+    /// 有输出但退出码恒 Success，无人值守脚本无法感知失败）。
+    pub exit_status: RecursiveExitStatus,
 }
 
 /// Spider for checking URLs without downloading content.
@@ -152,7 +156,7 @@ impl Spider {
         let result_status = self.inner.retrieve_tree(url);
         self.inner.set_spider_callback(None);
 
-        result_status?;
+        let exit_status = result_status?;
 
         // 回收回调统计。
         let acc = acc.lock().unwrap_or_else(|e| e.into_inner());
@@ -166,6 +170,7 @@ impl Spider {
             total_checked: self.total_checked,
             successful: self.successful,
             redirected: self.redirected,
+            exit_status,
         };
 
         Ok(result)
