@@ -6,7 +6,7 @@
 use std::io::Read;
 use std::path::Path;
 
-use md5::Digest;
+
 
 use crate::MetalinkError;
 
@@ -104,23 +104,10 @@ impl FileChecksum {
         Ok(actual.eq_ignore_ascii_case(&self.expected))
     }
 
-    /// Computes the MD5 hash of data from a reader.
-    ///
-    /// Reads all data from the reader and computes its MD5 hash.
-    ///
-    /// # Arguments
-    ///
-    /// * `reader` - A reader providing the data to hash.
-    ///
-    /// # Returns
-    ///
-    /// The MD5 hash as a lowercase hexadecimal string.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if reading from the reader fails.
-    pub fn compute_md5(mut reader: impl Read) -> Result<String, MetalinkError> {
-        let mut hasher = md5::Md5::new();
+    /// 泛型哈希计算（审查 §4.8-L12）：六个 compute_* 函数体此前完全
+    /// 相同仅 hasher 类型不同——复制粘贴。统一走本函数。
+    fn compute_with<D: md5::Digest>(mut reader: impl Read) -> Result<String, MetalinkError> {
+        let mut hasher = D::new();
         let mut buf = [0u8; 8192];
         loop {
             let n = reader.read(&mut buf).map_err(MetalinkError::Io)?;
@@ -128,94 +115,36 @@ impl FileChecksum {
             hasher.update(&buf[..n]);
         }
         Ok(to_hex(&hasher.finalize()))
+    }
+
+    /// Computes the MD5 hash of data from a reader.
+    pub fn compute_md5(reader: impl Read) -> Result<String, MetalinkError> {
+        Self::compute_with::<md5::Md5>(reader)
     }
 
     /// Computes the SHA-1 hash of data from a reader.
-    ///
-    /// Reads all data from the reader and computes its SHA-1 hash.
-    ///
-    /// # Arguments
-    ///
-    /// * `reader` - A reader providing the data to hash.
-    ///
-    /// # Returns
-    ///
-    /// The SHA-1 hash as a lowercase hexadecimal string.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if reading from the reader fails.
-    pub fn compute_sha1(mut reader: impl Read) -> Result<String, MetalinkError> {
-        let mut hasher = sha1::Sha1::new();
-        let mut buf = [0u8; 8192];
-        loop {
-            let n = reader.read(&mut buf).map_err(MetalinkError::Io)?;
-            if n == 0 { break; }
-            hasher.update(&buf[..n]);
-        }
-        Ok(to_hex(&hasher.finalize()))
+    pub fn compute_sha1(reader: impl Read) -> Result<String, MetalinkError> {
+        Self::compute_with::<sha1::Sha1>(reader)
     }
 
     /// Computes the SHA-256 hash of data from a reader.
-    ///
-    /// Reads all data from the reader and computes its SHA-256 hash.
-    ///
-    /// # Arguments
-    ///
-    /// * `reader` - A reader providing the data to hash.
-    ///
-    /// # Returns
-    ///
-    /// The SHA-256 hash as a lowercase hexadecimal string.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if reading from the reader fails.
-    pub fn compute_sha256(mut reader: impl Read) -> Result<String, MetalinkError> {
-        let mut hasher = sha2::Sha256::new();
-        let mut buf = [0u8; 8192];
-        loop {
-            let n = reader.read(&mut buf).map_err(MetalinkError::Io)?;
-            if n == 0 { break; }
-            hasher.update(&buf[..n]);
-        }
-        Ok(to_hex(&hasher.finalize()))
+    pub fn compute_sha256(reader: impl Read) -> Result<String, MetalinkError> {
+        Self::compute_with::<sha2::Sha256>(reader)
     }
 
     /// Computes the SHA-224 hash of data from a reader.
-    pub fn compute_sha224(mut reader: impl Read) -> Result<String, MetalinkError> {
-        let mut hasher = sha2::Sha224::new();
-        let mut buf = [0u8; 8192];
-        loop {
-            let n = reader.read(&mut buf).map_err(MetalinkError::Io)?;
-            if n == 0 { break; }
-            hasher.update(&buf[..n]);
-        }
-        Ok(to_hex(&hasher.finalize()))
+    pub fn compute_sha224(reader: impl Read) -> Result<String, MetalinkError> {
+        Self::compute_with::<sha2::Sha224>(reader)
     }
 
     /// Computes the SHA-384 hash of data from a reader.
-    pub fn compute_sha384(mut reader: impl Read) -> Result<String, MetalinkError> {
-        let mut hasher = sha2::Sha384::new();
-        let mut buf = [0u8; 8192];
-        loop {
-            let n = reader.read(&mut buf).map_err(MetalinkError::Io)?;
-            if n == 0 { break; }
-            hasher.update(&buf[..n]);
-        }
-        Ok(to_hex(&hasher.finalize()))
+    pub fn compute_sha384(reader: impl Read) -> Result<String, MetalinkError> {
+        Self::compute_with::<sha2::Sha384>(reader)
     }
 
     /// Computes the SHA-512 hash of data from a reader.
-    pub fn compute_sha512(mut reader: impl Read) -> Result<String, MetalinkError> {
-        let mut hasher = sha2::Sha512::new();
-        let mut buf = [0u8; 8192];
-        loop {
-            let n = reader.read(&mut buf).map_err(MetalinkError::Io)?;
-            if n == 0 { break; }
-            hasher.update(&buf[..n]);
-        }
-        Ok(to_hex(&hasher.finalize()))
+    pub fn compute_sha512(reader: impl Read) -> Result<String, MetalinkError> {
+        Self::compute_with::<sha2::Sha512>(reader)
     }
 
     /// Computes a hash of data from a reader using the specified algorithm.

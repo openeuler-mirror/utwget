@@ -267,6 +267,18 @@ impl MetalinkParser {
                             if let (Some(length), Some(ht)) = (piece_length, piece_hash_type) {
                                 pieces_ctx = Some((length, ht));
                             }
+                            // 审查 §4.8-L10：<pieces> 缺 length/type 属性时
+                            // pieces_ctx 保持 None，子 <hash> 会落入顶层
+                            // 分支被误当整文件哈希——无效 piece 声明下的
+                            // 子哈希必须跳过（警示后仍可整体忽略）。
+                            else {
+                                log::warn!(
+                                    "metalink <pieces> missing length/type attributes; skipping child <hash> elements"
+                                );
+                                pieces_ctx = Some((0, ChecksumType::Sha1));
+                                // 用 0 长度占位：piece 校验器会因 length=0
+                                // 跳过该 piece（见 checksum 阶段）。
+                            }
                         }
                         "resources" => {}
                         "url" => {
