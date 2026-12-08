@@ -9,6 +9,7 @@ default = []
 
 [dependencies]
 ut-core = { path = "../core" }
+ut-retriever = { path = "../retriever" }
 terminal_size = "0.4"
 unicode-width = "0.2"
 chrono = "0.4"

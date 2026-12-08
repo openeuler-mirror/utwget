@@ -1,7 +1,7 @@
 use std::io::{self, Read, Write};
 use std::time::Duration;
 
-use ut_progress::ProgressDisplay;
+use crate::ProgressDisplay;
 
 pub trait RateLimitedWrite: Write {
     fn limit(&mut self, bytes: usize);
@@ -222,7 +222,7 @@ pub fn apply_rate_limit<W: Write + 'static>(writer: W, limit: Option<u64>) -> Bo
 /// FTP 是缺口)。
 pub(crate) struct FtpProgressWriter<'a, W: Write> {
     inner: W,
-    progress: &'a mut dyn ut_progress::ProgressDisplay,
+    progress: &'a mut dyn ProgressDisplay,
     resume_from: u64,
     written: u64,
     start: std::time::Instant,
@@ -231,7 +231,7 @@ pub(crate) struct FtpProgressWriter<'a, W: Write> {
 impl<'a, W: Write> FtpProgressWriter<'a, W> {
     pub(crate) fn new(
         inner: W,
-        progress: &'a mut dyn ut_progress::ProgressDisplay,
+        progress: &'a mut dyn ProgressDisplay,
         resume_from: u64,
         start: std::time::Instant,
     ) -> Self {

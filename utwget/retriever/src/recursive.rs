@@ -20,7 +20,7 @@ use ut_html::css_extractor::CssExtractor;
 use ut_html::html_extractor::HtmlExtractor;
 use ut_html::types::ContentExtractor;
 use ut_html::url_position::{ExtractOptions, LinkType, UrlPosition};
-use ut_progress::ProgressDisplay;
+use crate::ProgressDisplay;
 
 use crate::retriever::Retriever;
 use crate::types::{content_type_is_css, content_type_is_html, RetrieveError, RetrieveOutcome};
@@ -113,7 +113,7 @@ pub fn test_guard(counter: &AtomicUsize) -> impl Drop + '_ {
 /// use std::sync::Arc;
 ///
 /// let config = Arc::new(Config::default());
-/// let progress = ut_progress::create_progress_display(ut_core::ProgressStyle::Silent, true);
+/// let progress = Box::new(ut_retriever::progress_port::NoopProgress);
 /// let mut retriever = RecursiveRetriever::new(config, progress);
 /// let result = retriever.retrieve_tree("http://example.com/");
 /// ```
@@ -371,9 +371,7 @@ impl RecursiveRetriever {
                             // Each worker has its own Retriever + extractors.
                             // The TLS pool is shared via Arc
                             // (TlsConnectionPool::Clone).
-                            let progress = ut_progress::create_progress_display(
-                                ut_core::ProgressStyle::Silent, true,
-                            );
+                            let progress = Box::new(crate::progress_port::NoopProgress);
                             let mut retriever = Retriever::with_connection_pool(
                                 shared.config.clone(), progress, tls_pool,
                             );

@@ -10,51 +10,14 @@ pub use verbose::VerboseProgress;
 pub use dot::DotProgress;
 pub use silent::SilentProgress;
 
+// 审查 §3.3（依赖倒置修复）：ProgressDisplay trait / FinishStatus /
+// format_size 的所有权已迁至引擎（ut-retriever::progress_port）——
+// 端口归引擎所有，UI crate 实现端口。此处 re-export 保持
+// `ut_progress::ProgressDisplay` / `ut_progress::FinishStatus` /
+// `ut_progress::format_size` 等既有调用路径稳定。
+pub use ut_retriever::progress_port::{format_size, FinishStatus, ProgressDisplay};
+
 use std::time::Duration;
-
-pub trait ProgressDisplay: Send {
-    fn begin(&mut self, url: &str, total_size: Option<u64>, resume_from: Option<u64>);
-    fn begin_with_output_path(&mut self, url: &str, _output_path: &str, total_size: Option<u64>, resume_from: Option<u64>) {
-        self.begin(url, total_size, resume_from);
-    }
-    fn update(&mut self, downloaded: u64, elapsed: Duration);
-    fn finish(&mut self, status: FinishStatus);
-    fn set_redirected(&mut self, new_url: &str);
-    fn reset(&mut self);
-    fn is_interactive(&self) -> bool;
-}
-
-#[derive(Debug)]
-pub enum FinishStatus {
-    Success { downloaded: u64, elapsed: Duration },
-    Error(String),
-    AlreadyExists,
-    /// 架构 #11：`None` 使用默认"已完整获取"文案；`Some` 携带
-    /// wget 风格的 -N 跳过文案（"远程文件比本地文件 %s 更老 -- 不获取"）。
-    NotModified(Option<String>),
-    Redirected(String),
-}
-
-pub fn format_size(bytes: u64) -> String {
-    const UNITS: &[&str] = &["K", "M", "G", "T", "P", "E"];
-
-    if bytes < 1024 {
-        return format!("{}", bytes);
-    }
-
-    let mut value = bytes as f64 / 1024.0;
-    let mut unit_idx = 0;
-    while value >= 1024.0 && unit_idx < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit_idx += 1;
-    }
-
-    if value < 1000.0 {
-        format!("{:.2}{}", value, UNITS[unit_idx])
-    } else {
-        format!("{:.0}{}", value, UNITS[unit_idx])
-    }
-}
 
 pub fn format_speed(bytes_per_sec: f64) -> String {
     const UNITS: &[&str] = &[" B/s", "KB/s", "MB/s", "GB/s", "TB/s"];

@@ -5,6 +5,7 @@
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
+use crate::FinishStatus;
 use std::fs;
 use std::path::{Path};
 use log::warn;
@@ -168,7 +169,7 @@ impl Retriever {
         // 架构 #2：-nv（verbose==0）抑制长度/保存行。
         if !self.config.quiet && self.config.verbose > 0 {
             if let Some(len) = response.content_length() {
-                let human = ut_progress::format_size(len);
+                let human = crate::progress_port::format_size(len);
                 let ct = response.headers.content_type().unwrap_or("unknown");
                 // 架构 #12（功能实测）：-c 续传时显示"剩余 Y"
                 //（wget http.c: "Length: 102400 (100K), 62400 remaining"）。
@@ -221,7 +222,7 @@ impl Retriever {
         }
         // 架构 #12：finish 的 downloaded 含续传起点（wget 显示
         // [102400/102400] 全量计数）。
-        self.progress.finish(ut_progress::FinishStatus::Success {
+        self.progress.finish(FinishStatus::Success {
             downloaded: body_bytes_read + self.transfer_resume_for_bar.take().unwrap_or(0),
             elapsed,
         });

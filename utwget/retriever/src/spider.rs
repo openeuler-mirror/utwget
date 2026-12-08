@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use log::{debug, info, warn};
 use ut_core::Config;
-use ut_progress::ProgressDisplay;
+use crate::ProgressDisplay;
 
 use crate::recursive::{RecursiveExitStatus, RecursiveRetriever};
 
@@ -47,7 +47,7 @@ pub struct SpiderResult {
 /// use std::sync::Arc;
 ///
 /// let config = Arc::new(Config::default());
-/// let progress = ut_progress::create_progress_display(ut_core::ProgressStyle::Silent, true);
+/// let progress = Box::new(ut_retriever::progress_port::NoopProgress);
 /// let mut spider = Spider::new(config, progress);
 /// let result = spider.spider_and_report("http://example.com/");
 /// ```

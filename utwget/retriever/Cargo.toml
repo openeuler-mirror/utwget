@@ -22,7 +22,6 @@ ut-net = { path = "../net" }
 ut-http = { path = "../http" }
 ut-ftp = { path = "../ftp" }
 ut-html = { path = "../html" }
-ut-progress = { path = "../progress" }
 ut-warc = { path = "../warc", optional = true }
 ut-metalink = { path = "../metalink", optional = true }
 base64 = "0.22"

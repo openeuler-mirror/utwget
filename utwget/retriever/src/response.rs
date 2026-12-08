@@ -13,7 +13,7 @@ use std::io::{Read, Write};
 use log::debug;
 use ut_core::WgetError;
 use ut_http::response::HttpResponse;
-use ut_progress::ProgressDisplay;
+use crate::ProgressDisplay;
 
 use crate::types::RetrieveError;
 

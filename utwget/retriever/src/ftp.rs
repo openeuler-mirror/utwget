@@ -6,6 +6,7 @@
 //! Provided as an inherent `impl Retriever` block so call sites are
 //! unchanged; `retriever.rs` keeps the HTTP engine.
 
+use crate::FinishStatus;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -452,7 +453,7 @@ impl Retriever {
                                 url.display()
                             );
                             ftps_client.quit().ok();
-                            self.progress.finish(ut_progress::FinishStatus::NotModified(None));
+                            self.progress.finish(FinishStatus::NotModified(None));
                             return Ok(RetrieveOutcome::NotModified);
                         }
                     }
@@ -482,7 +483,7 @@ impl Retriever {
                 .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS quit error: {}", e))))?;
 
             let elapsed = start.elapsed();
-            self.progress.finish(ut_progress::FinishStatus::Success {
+            self.progress.finish(FinishStatus::Success {
                 downloaded: total_bytes,
                 elapsed,
             });
@@ -649,7 +650,7 @@ impl Retriever {
                             url.display()
                         );
                         ftp_client.quit().ok();
-                        self.progress.finish(ut_progress::FinishStatus::NotModified(None));
+                        self.progress.finish(FinishStatus::NotModified(None));
                         return Ok(RetrieveOutcome::NotModified);
                     }
                 }
@@ -677,7 +678,7 @@ impl Retriever {
             .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP quit error: {}", e))))?;
 
         let elapsed = start.elapsed();
-        self.progress.finish(ut_progress::FinishStatus::Success {
+        self.progress.finish(FinishStatus::Success {
             downloaded: total_bytes,
             elapsed,
         });
