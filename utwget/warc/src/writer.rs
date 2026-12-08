@@ -1215,7 +1215,12 @@ impl WarcWriterImpl {
         // 此前 header 先以 block_digest=None 写入文件，摘要算完后只
         // 赋回内存对象，导致文件里该 resource 记录缺 WARC-Block-Digest。
         // 第二遍流读临时文件计算 block digest（payload digest 已用掉
-        // 第一遍）。
+        // 第一遍）。审查 §4.7 高危：第二遍此前未回卷——payload 第一遍
+        // 读完后文件指针已在 EOF，block digest 实际是 sha1(空串)。
+        use std::io::Seek as _;
+        data_file
+            .seek(std::io::SeekFrom::Start(0))
+            .map_err(WarcError::Io)?;
         let block_digest = if self.digest_enabled {
             use std::io::Read as _;
             let mut hasher = crate::digest::WarcDigest::new();
