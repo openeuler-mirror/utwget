@@ -968,158 +968,32 @@ impl WgetrcParser {
         Ok(())
     }
 }
-
-/// Parse a secure protocol string into a `SecureProtocol` enum value.
-///
-/// Accepts the following values (case-insensitive):
-/// - `auto` or `pfs` - Automatically select the best protocol
-/// - `tlsv1_2`, `tlsv1.2`, `tls1.2` - TLS 1.2 only
-/// - `tlsv1_3`, `tlsv1.3`, `tls1.3` - TLS 1.3 only
-///
-/// # Arguments
-///
-/// * `s` - The protocol string to parse.
-///
-/// # Returns
-///
-/// `Ok(SecureProtocol)` on success.
-///
-/// # Errors
-///
-/// Returns `ConfigError::InvalidValue` for unrecognized protocol strings.
+/// Shared parser（审查 §3.2）：取值解析单源化到 `value_parsers`。
+/// 此处仅做错误类型适配（`String` → `ConfigError::InvalidValue`）。
 fn parse_secure_protocol(s: &str) -> Result<ut_core::SecureProtocol, ConfigError> {
-    match s.to_ascii_lowercase().as_str() {
-        "auto" | "pfs" => Ok(ut_core::SecureProtocol::Auto),
-        "tlsv1_2" | "tlsv1.2" | "tls1.2" => Ok(ut_core::SecureProtocol::TlsV1_2),
-        "tlsv1_3" | "tlsv1.3" | "tls1.3" => Ok(ut_core::SecureProtocol::TlsV1_3),
-        other => Err(ConfigError::InvalidValue {
-            option: "secure_protocol".to_string(),
-            reason: format!("unknown value: {}", other),
-        }),
-    }
+    crate::value_parsers::parse_secure_protocol(s).map_err(|reason| ConfigError::InvalidValue {
+        option: "secure_protocol".to_string(),
+        reason,
+    })
 }
 
-
-
-/// Parse a duration string into an optional `Duration`.
-///
-/// Supports the following suffixes:
-/// - `ms` - Milliseconds (e.g., `500ms` = 0.5 seconds)
-/// - `s` - Seconds (e.g., `30s` = 30 seconds)
-/// - `m` - Minutes (e.g., `5m` = 300 seconds)
-/// - `h` - Hours (e.g., `1h` = 3600 seconds)
-///
-/// If no suffix is provided, the value is interpreted as seconds.
-/// A value of 0 or negative returns `None`.
-///
-/// # Arguments
-///
-/// * `s` - The duration string to parse.
-///
-/// # Returns
-///
-/// `Ok(Some(Duration))` on success, `Ok(None)` for zero/negative values.
-///
-/// # Errors
-///
-/// Returns `ConfigError::InvalidValue` if the string cannot be parsed.
-///
-/// # Examples
-///
-/// ```ignore
-/// assert_eq!(parse_duration("30")?, Some(Duration::from_secs(30)));
-/// assert_eq!(parse_duration("500ms")?, Some(Duration::from_millis(500)));
-/// assert_eq!(parse_duration("5m")?, Some(Duration::from_secs(300)));
-/// ```
+/// Shared parser（审查 §3.2）：ms/s/m/h 后缀解析单源化到
+/// `value_parsers::parse_duration_str`，此处仅做错误类型适配。
 fn parse_duration(s: &str) -> Result<Option<std::time::Duration>, ConfigError> {
-    let s = s.trim();
-    let seconds: f64 = if s.ends_with("ms") {
-        s.strip_suffix("ms")
-            .unwrap()
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| ConfigError::InvalidValue {
-                option: "duration".to_string(),
-                reason: "not a number".to_string(),
-            })? / 1000.0
-    } else if s.ends_with('s') {
-        s.strip_suffix('s')
-            .unwrap()
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| ConfigError::InvalidValue {
-                option: "duration".to_string(),
-                reason: "not a number".to_string(),
-            })?
-    } else if s.ends_with('m') {
-        s.strip_suffix('m')
-            .unwrap()
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| ConfigError::InvalidValue {
-                option: "duration".to_string(),
-                reason: "not a number".to_string(),
-            })? * 60.0
-    } else if s.ends_with('h') {
-        s.strip_suffix('h')
-            .unwrap()
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| ConfigError::InvalidValue {
-                option: "duration".to_string(),
-                reason: "not a number".to_string(),
-            })? * 3600.0
-    } else {
-        s.parse().map_err(|_| ConfigError::InvalidValue {
-            option: "duration".to_string(),
-            reason: "not a number".to_string(),
-        })?
-    };
-
-    if !seconds.is_finite() || seconds < 0.0 {
-        return Err(ConfigError::InvalidValue {
-            option: "duration".to_string(),
-            reason: format!("invalid duration value: {}", seconds),
-        });
-    }
-
-    if seconds <= 0.0 {
-        Ok(None)
-    } else {
-        Ok(Some(std::time::Duration::from_secs_f64(seconds)))
-    }
+    crate::value_parsers::parse_duration_str(s).map_err(|reason| ConfigError::InvalidValue {
+        option: "duration".to_string(),
+        reason,
+    })
 }
 
-/// Parse an address family preference string into an `AddressFamily` enum value.
-///
-/// Accepts the following values (case-insensitive):
-/// - `ipv4` or `4` - IPv4 only
-/// - `ipv6` or `6` - IPv6 only
-/// - `prefer_ipv4` or `prefer-ipv4` - Prefer IPv4, fall back to IPv6
-/// - `prefer_ipv6` or `prefer-ipv6` - Prefer IPv6, fall back to IPv4
-///
-/// # Arguments
-///
-/// * `s` - The address family string to parse.
-///
-/// # Returns
-///
-/// `Ok(AddressFamily)` on success.
-///
-/// # Errors
-///
-/// Returns `ConfigError::InvalidValue` for unrecognized family strings.
+/// Shared parser（审查 §3.2）：`--prefer-family` 取值解析单源化到
+/// `value_parsers::parse_address_family`（GNU 语义：`IPv4` 意为
+/// *优先* IPv4），此处仅做错误类型适配。
 fn parse_address_family(s: &str) -> Result<ut_core::AddressFamily, ConfigError> {
-    match s.to_ascii_lowercase().as_str() {
-        "ipv4" | "4" => Ok(ut_core::AddressFamily::Ipv4),
-        "ipv6" | "6" => Ok(ut_core::AddressFamily::Ipv6),
-        "prefer_ipv4" | "prefer-ipv4" => Ok(ut_core::AddressFamily::PreferIpv4),
-        "prefer_ipv6" | "prefer-ipv6" => Ok(ut_core::AddressFamily::PreferIpv6),
-        other => Err(ConfigError::InvalidValue {
-            option: "prefer_family".to_string(),
-            reason: format!("unknown value: {}", other),
-        }),
-    }
+    crate::value_parsers::parse_address_family(s).map_err(|reason| ConfigError::InvalidValue {
+        option: "prefer_family".to_string(),
+        reason,
+    })
 }
 
 /// Normalize wgetrc key names from original wget short format to long format.
