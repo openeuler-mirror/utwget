@@ -5,9 +5,18 @@
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
-// Inherit the parent module's imports and items (child sees private items).
-#[allow(unused_imports)]
-use super::*;
+use std::fs;
+use std::path::{Path};
+use log::warn;
+use chrono::{Local};
+use ut_core::{WgetError};
+use ut_core::url::ParsedUrl;
+use ut_http::request::{HttpRequest};
+use ut_http::response::{HttpResponse};
+use crate::types::{BodyResult, ProtocolState, ResponseMeta, RetrieveError, RetrieveOutcome};
+use crate::utils::{adjust_file_extension};
+use super::Retriever;
+
 
 impl Retriever {
     /// 请求阶段 UI：时间戳行、--debug 请求头打印（脱敏）、DNS 解析与

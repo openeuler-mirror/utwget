@@ -8,8 +8,6 @@ use std::time::Instant;
 use ut_core::error::WgetError;
 use ut_core::url::ParsedUrl;
 use ut_retriever::{Retriever, RetrieveOutcome, RecursiveRetriever};
-use ut_html::converter::{LinkConverter, ConvertOptions};
-use std::collections::HashMap;
 
 #[cfg(feature = "metalink")]
 use ut_metalink::{MetalinkParser, MetalinkDownloader};

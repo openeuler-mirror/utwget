@@ -5,9 +5,16 @@
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
-// Inherit the parent module's imports and items (child sees private items).
-#[allow(unused_imports)]
-use super::*;
+use log::{debug, info};
+use std::io;
+use std::fs;
+use std::path::{Path, PathBuf};
+use ut_core::url::ParsedUrl;
+use ut_http::response::{HttpResponse};
+use crate::types::{ResponseMeta, RetrieveError};
+use crate::utils::{apply_file_timestamp, parse_content_disposition, sanitize_filename};
+use super::Retriever;
+
 
 impl Retriever {
     /// Content-Disposition 文件名覆盖（--content-disposition）、目录创建

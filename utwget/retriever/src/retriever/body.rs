@@ -12,9 +12,14 @@
 //! 收敛为单一 `Option<InFlightResponse>` 后：send 侧整体构造（Some），
 //! 消费侧整体 `take()`（move 语义），不存在"半新半旧"的组合状态。
 
-// Inherit the parent module's imports and items (child sees private items).
-#[allow(unused_imports)]
-use super::*;
+use std::io::{self, Read};
+use ut_http::response::{HttpResponse};
+#[cfg(feature = "http2")]
+use ut_http::h2::H2BodyStream;
+use crate::tls_pool::TlsConnectionPool;
+use super::connect::{BodySource, ReturnInfo};
+use super::Retriever;
+
 
 /// Wire state of the response whose body has not yet been consumed.
 ///

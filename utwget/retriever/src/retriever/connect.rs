@@ -6,9 +6,13 @@
 //! a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
-// Inherit the parent module's imports and items (child sees private items).
-#[allow(unused_imports)]
-use super::*;
+use log::{debug, warn};
+use std::io::{self, Read};
+use ut_core::{WgetError};
+use crate::types::{RetrieveError};
+use crate::dns::is_private_ip;
+use super::Retriever;
+
 
 impl Retriever {
     /// Create a TCP connection with optional timeout, bind address, and address family restrictions.

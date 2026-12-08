@@ -6,9 +6,15 @@
 //! wget retr.c: `--tries` loop, `--waitretry` linear backoff,
 //! `--random-wait` jitter between retrievals.
 
-// Inherit the parent module's imports and items (child sees private items).
-#[allow(unused_imports)]
-use super::*;
+use rand::Rng;
+use log::info;
+use std::time::Duration;
+use ut_core::{WgetError};
+use ut_core::url::ParsedUrl;
+use crate::types::{ProtocolState, RetrieveError, RetrieveOutcome};
+use crate::utils::{is_retryable};
+use super::Retriever;
+
 
 impl Retriever {
     /// Shared retry loop for `retrieve_with_retry` /

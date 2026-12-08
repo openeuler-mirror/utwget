@@ -5,9 +5,11 @@
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
-// Inherit the parent module's imports and items (child sees private items).
-#[allow(unused_imports)]
-use super::*;
+use ut_core::{CookieJar, NetrcDb};
+#[cfg(feature = "hsts")]
+use ut_core::HstsStore;
+use super::Retriever;
+
 
 /// Shared per-session state: cookie jar, .netrc credentials and the HSTS
 /// store. Retriever owns these behind `Arc<Mutex<>>`; `session_context()`

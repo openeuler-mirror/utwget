@@ -6,9 +6,26 @@
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
-// Inherit the parent module's imports and items (child sees private items).
-#[allow(unused_imports)]
-use super::*;
+use std::io::Write;
+use ut_net::TlsConnector;
+use log::debug;
+#[cfg(feature = "http2")]
+use log::info;
+use std::fs;
+use ut_core::{WgetError};
+use ut_core::url::ParsedUrl;
+use ut_http::request::{build_request, HttpRequest};
+use ut_http::response::{HttpResponse};
+#[cfg(feature = "http2")]
+use ut_http::h2::H2BodyStream;
+use crate::types::{RequestOptions, RetrieveError};
+use crate::utils::{base64_encode, build_proxy_request, is_url_proxied, resolve_proxy};
+use crate::response::{read_response_head};
+use super::body::InFlightResponse;
+use super::connect::{BodySource, OwnedTransportRead, ReturnInfo, TransportRead};
+use super::Retriever;
+use super::basic_auth_host_key;
+
 
 impl Retriever {
     /// Build the set of request options for a given URL.
