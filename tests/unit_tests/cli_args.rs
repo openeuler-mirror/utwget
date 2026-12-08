@@ -217,7 +217,7 @@ fn progress_bar_force_overrides_noscroll() {
     let _ = utwget_cli::app::apply_args(&mut config2, &args2);
     assert!(config2.progress.force_noscroll,
         "non-tty default should keep noscroll");
-    let (style, force) = utwget_cli::app::parse_progress_style_full("bar:force");
+    let Ok((style, force)) = utwget_cli::app::parse_progress_style_full("bar:force") else { panic!("bar:force must parse"); };
     assert!(matches!(style, ut_core::ProgressStyle::Bar));
     assert_eq!(force, Some(false));
 }
