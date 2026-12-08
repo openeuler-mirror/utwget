@@ -227,9 +227,14 @@ impl RegexAcceptFilter {
 }
 
 impl UrlFilter for RegexAcceptFilter {
-    fn is_accepted(&self, _url: &str, filename: &str) -> bool {
+    // 审查 §4.3-M2：--accept-regex 匹配**完整 URL**（GNU accept_url
+    // utils.c:1076-1084 对整个 URL 串做 regexec，与 -A glob 的
+    // basename 匹配 acceptable() 不同）——此前只匹配 filename，
+    // `--accept-regex '^https://.*\.css$'` 这类按 URL 结构写的
+    // 正则全部失配。
+    fn is_accepted(&self, url: &str, _filename: &str) -> bool {
         match &self.regex {
-            Some(re) => re.is_match(filename),
+            Some(re) => re.is_match(url),
             None => true,
         }
     }
@@ -237,7 +242,8 @@ impl UrlFilter for RegexAcceptFilter {
 
 /// Reject filter using regular expressions.
 ///
-/// URLs are rejected if their filename matches the regex pattern.
+/// URLs are rejected if the **full URL** matches the regex pattern
+/// (GNU accept_url semantics, utils.c:1076-1084).
 pub struct RegexRejectFilter {
     /// The compiled regex pattern.
     regex: Option<Regex>,
@@ -265,9 +271,10 @@ impl RegexRejectFilter {
 }
 
 impl UrlFilter for RegexRejectFilter {
-    fn is_accepted(&self, _url: &str, filename: &str) -> bool {
+    // 审查 §4.3-M2：--reject-regex 匹配完整 URL（同 accept 一侧）。
+    fn is_accepted(&self, url: &str, _filename: &str) -> bool {
         match &self.regex {
-            Some(re) => !re.is_match(filename),
+            Some(re) => !re.is_match(url),
             None => true,
         }
     }
@@ -706,5 +713,30 @@ mod glob_match_tests {
         assert!(glob_match("", ""));
         assert!(!glob_match("a", ""));
         assert!(glob_match("", "*"));
+    }
+}
+
+/// 审查 §4.3-M2：--accept-regex/--reject-regex 匹配完整 URL 回归。
+#[cfg(test)]
+mod regex_url_filter_tests {
+    use super::{RegexAcceptFilter, RegexRejectFilter, UrlFilter};
+
+    #[test]
+    fn accept_regex_matches_full_url_not_basename() {
+        // 按 URL 结构写的正则必须命中完整 URL（GNU accept_url）；
+        // 旧实现只匹配 basename，`^https://` 前缀正则全部失配。
+        let f = RegexAcceptFilter::new(r"^https://.*\.css$").unwrap();
+        assert!(f.is_accepted("https://example.com/static/style.css", "style.css"));
+        assert!(!f.is_accepted("http://example.com/static/style.css", "style.css"));
+        assert!(!f.is_accepted("https://example.com/static/style.txt", "style.txt"));
+    }
+
+    #[test]
+    fn reject_regex_matches_full_url_not_basename() {
+        let f = RegexRejectFilter::new(r"\.pdf$").unwrap();
+        assert!(!f.is_accepted("https://example.com/doc.pdf", "doc.pdf"));
+        assert!(f.is_accepted("https://example.com/doc.html", "doc.html"));
+        // basename 恰好同名但 URL 不同——URL 才是匹配对象。
+        assert!(f.is_accepted("https://example.com/pdf-viewer.html", "doc.pdf"));
     }
 }
