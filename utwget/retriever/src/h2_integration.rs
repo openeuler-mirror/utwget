@@ -79,6 +79,9 @@ impl H2PoolEntry for ut_http::h2::H2Client {
 ///
 /// Generic over the connection type `T` so the pool logic can be unit-tested
 /// with a mock connection type. In production, `T = ut_http::h2::H2Client`.
+///
+/// 与 H1 侧 `tls_pool.rs` 的分工及未合并原因见该模块头注释
+/// （审查 §3.5：键/条目数/容量/驱逐/探活五维均不同，属结构性差异）。
 pub struct ConnectionPool<T> {
     cache: Mutex<std::collections::HashMap<(String, u16), T>>,
     order: Mutex<std::collections::VecDeque<(String, u16)>>,

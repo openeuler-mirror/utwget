@@ -599,45 +599,22 @@ fn parse_rfc5987_value(value: &str) -> Option<String> {
 /// - Control characters
 ///
 /// Returns a safe filename that can be safely joined with a directory path.
+/// 审查 §3.5（文件名消毒单源化）：Content-Disposition 文件名的消毒
+/// 与 URL 派生路径统一委托 core 的 `safe_filename`（分隔符替换而非
+/// 丢弃、控制字符 \xHH 转义、Windows 保留设备名前缀）。此前两套
+/// 实现语义分叉：CD 路径丢弃分隔符/控制字符并 trim 前导点，URL 路径
+/// 替换/转义——同一文件名经两条路径落盘结果不同。
+///
+/// 丢弃前导点的旧规则随之移除，安全性不回退：路径穿越依赖分隔符，
+/// 而 `safe_filename` 将分隔符替换为 `_` 且 "."/".." 整串换占位符
+/// （GNU wget 也不 trim CD 前导点，unix 隐藏文件名合法）。
 pub(crate) fn sanitize_filename(filename: &str) -> String {
-    let mut result = String::with_capacity(filename.len());
-
-    for ch in filename.chars() {
-        match ch {
-            // Reject path separators
-            '/' | '\\' => continue,
-            // Reject null bytes and control characters
-            '\0'..='\x1f' => continue,
-            // Keep other characters
-            _ => result.push(ch),
-        }
-    }
-
-    // Remove leading dots to prevent hidden files and ".." tricks
-    let trimmed = result.trim_start_matches('.');
-
-    // If the result is empty after sanitization, return a default
-    if trimmed.is_empty() {
+    let sanitized = ut_core::utils::safe_filename(filename);
+    if sanitized.is_empty() {
+        // CD 文件名可能整串为控制字符等非法内容——消毒后为空时回退。
         return "download".to_string();
     }
-
-    // Check for Windows reserved device names (CON, NUL, AUX, PRN, COM1-9, LPT1-9)
-    let stem = trimmed.split('.').next().unwrap_or(trimmed);
-    let stem_upper = stem.to_ascii_uppercase();
-    let is_reserved = matches!(
-        stem_upper.as_str(),
-        "CON" | "PRN" | "AUX" | "NUL"
-            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5"
-            | "COM6" | "COM7" | "COM8" | "COM9"
-            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5"
-            | "LPT6" | "LPT7" | "LPT8" | "LPT9"
-    );
-
-    if is_reserved {
-        format!("_{}", trimmed)
-    } else {
-        trimmed.to_string()
-    }
+    sanitized
 }
 
 /// URL percent-decoding for filename derivation (Content-Disposition,
@@ -1147,5 +1124,24 @@ mod proxy_uri_tests {
         );
         let proxy_req = build_proxy_request(&req, &url.host, url.port, None, None);
         assert_eq!(proxy_req.path, "http://127.0.0.1:8080/x");
+    }
+}
+
+/// 审查 §3.5：文件名消毒单源化回归——Content-Disposition 路径与
+/// URL 派生路径统一走 `ut_core::utils::safe_filename` 语义。
+#[cfg(test)]
+mod sanitize_filename_tests {
+    use super::sanitize_filename;
+
+    #[test]
+    fn delegates_to_core_replacement_semantics() {
+        // 分隔符替换（而非旧实现的丢弃）：同一文件名经 CD 与 URL
+        // 两条路径落盘结果一致。
+        assert_eq!(sanitize_filename("a/b.txt"), "a_b.txt");
+        assert_eq!(sanitize_filename("normal.txt"), "normal.txt");
+        // "."/".." 整串换占位符（防路径穿越纵深）。
+        assert_eq!(sanitize_filename(".."), "_");
+        // 空输入（CD 空文件名等）→ 回退 "download"。
+        assert_eq!(sanitize_filename(""), "download");
     }
 }

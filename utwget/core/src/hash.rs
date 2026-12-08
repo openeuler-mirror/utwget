@@ -3,7 +3,7 @@
 //! This module provides SHA-1, SHA-256, and MD5 hash computation
 //! for verifying downloaded file integrity.
 
-use md5::{Digest, Md5};
+use md5::Md5;
 use sha2::Sha256;
 use std::fs::File;
 use std::io::{BufReader, Read};
@@ -51,16 +51,7 @@ pub fn sha1_file(path: &std::path::Path) -> std::io::Result<String> {
 ///
 /// Returns an IO error if the reader fails.
 pub fn sha1_reader<R: Read>(reader: &mut R) -> std::io::Result<String> {
-    let mut hasher = sha1::Sha1::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        let n = reader.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hex_encode(hasher.finalize().as_slice()))
+    hash_reader::<sha1::Sha1>(reader)
 }
 
 /// Computes SHA-256 hash of a file.
@@ -106,16 +97,7 @@ pub fn sha256_file(path: &std::path::Path) -> std::io::Result<String> {
 ///
 /// Returns an IO error if the reader fails.
 pub fn sha256_reader<R: Read>(reader: &mut R) -> std::io::Result<String> {
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        let n = reader.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hex_encode(hasher.finalize().as_slice()))
+    hash_reader::<Sha256>(reader)
 }
 
 /// Computes MD5 hash of a file.
@@ -161,10 +143,19 @@ pub fn md5_file(path: &std::path::Path) -> std::io::Result<String> {
 ///
 /// Returns an IO error if the reader fails.
 pub fn md5_reader<R: Read>(reader: &mut R) -> std::io::Result<String> {
-    // P2 (arch 3.2): use the vetted `md-5` crate instead of the hand-rolled
-    // RFC 1321 implementation (which carried 3 try_into().unwrap() sites and
-    // duplicated crypto already present in the dependency tree).
-    let mut hasher = Md5::new();
+    hash_reader::<Md5>(reader)
+}
+
+/// Generic streaming hash-to-hex (审查 §3.5 单源化)：8192 缓冲逐块
+/// 喂入任意 `Digest` 并输出小写十六进制——此前 core 内 sha1/sha256/md5
+/// 三份相同循环、metalink 又一份，现统一收敛于此（metalink 的
+/// compute_with 亦委托本函数）。
+///
+/// # Errors
+///
+/// Returns an IO error if the reader fails.
+pub fn hash_reader<D: md5::Digest>(mut reader: impl Read) -> std::io::Result<String> {
+    let mut hasher = D::new();
     let mut buf = [0u8; 8192];
     loop {
         let n = reader.read(&mut buf)?;
@@ -185,7 +176,7 @@ pub fn md5_reader<R: Read>(reader: &mut R) -> std::io::Result<String> {
 /// # Returns
 ///
 /// A string of two hex digits per byte.
-fn hex_encode(bytes: &[u8]) -> String {
+pub fn hex_encode(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
         let _ = write!(out, "{:02x}", b);

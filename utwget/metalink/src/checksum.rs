@@ -104,17 +104,12 @@ impl FileChecksum {
         Ok(actual.eq_ignore_ascii_case(&self.expected))
     }
 
-    /// 泛型哈希计算（审查 §4.8-L12）：六个 compute_* 函数体此前完全
-    /// 相同仅 hasher 类型不同——复制粘贴。统一走本函数。
-    fn compute_with<D: md5::Digest>(mut reader: impl Read) -> Result<String, MetalinkError> {
-        let mut hasher = D::new();
-        let mut buf = [0u8; 8192];
-        loop {
-            let n = reader.read(&mut buf).map_err(MetalinkError::Io)?;
-            if n == 0 { break; }
-            hasher.update(&buf[..n]);
-        }
-        Ok(to_hex(&hasher.finalize()))
+    /// 泛型哈希计算（审查 §4.8-L12：六个 compute_* 函数体此前完全
+    /// 相同仅 hasher 类型不同——复制粘贴。审查 §3.5 单源化：流式
+    /// 读取 + hex 编码逻辑再收敛到 `ut_core::hash::hash_reader`，
+    /// metalink 只负责算法类型与 MetalinkError 适配）。
+    fn compute_with<D: md5::Digest>(reader: impl Read) -> Result<String, MetalinkError> {
+        ut_core::hash::hash_reader::<D>(reader).map_err(MetalinkError::Io)
     }
 
     /// Computes the MD5 hash of data from a reader.
@@ -175,12 +170,3 @@ impl FileChecksum {
     }
 }
 
-
-/// Lowercase hex encoding shared by all checksum formatters.
-fn to_hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
-        let _ = write!(out, "{:02x}", b);
-        out
-    })
-}
