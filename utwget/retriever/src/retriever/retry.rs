@@ -7,7 +7,7 @@
 //! `--random-wait` jitter between retrievals.
 
 use rand::Rng;
-use log::info;
+use log::{debug, info};
 use std::time::Duration;
 use ut_core::{WgetError};
 use ut_core::url::ParsedUrl;
@@ -71,6 +71,22 @@ impl Retriever {
                 Err(e) => {
                     let retryable = is_retryable(&e, &self.config);
                     if retryable && attempt + 1 < max_tries {
+                        // 审查 §4.3-M1：重试续传——GNU http.c:4395-4408
+                        // 重试（count>1）从上次收到的字节继续（restval =
+                        // hstat.len）；此前每次重试从头截断重下，弱网 +
+                        // --tries=20 传输量可达 20×。数据流式落盘，文件
+                        // 大小即已接收字节；gzip 解压传输的落盘是解压后
+                        // 尺寸（Range 不适用，维持从头重下）。
+                        if !self.transfer_was_decompressed {
+                            if let Some(ref out) = self.chain_output_path {
+                                if let Ok(md) = std::fs::metadata(out) {
+                                    if md.len() > 0 {
+                                        debug!("retry resumes from {} bytes", md.len());
+                                        self.retry_resume_from = Some(md.len());
+                                    }
+                                }
+                            }
+                        }
                         let wait = self.calculate_backoff(attempt);
                         info!("retry {} after {:?}: {}", attempt + 1, wait, e);
                         std::thread::sleep(wait);

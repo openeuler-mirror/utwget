@@ -103,6 +103,13 @@ pub struct Retriever {
     /// 与单次传输绑定（传输开始时设置、finalize 时取走），不属于
     /// InFlightResponse 的 wire 状态。
     transfer_resume_for_bar: Option<u64>,
+    /// 审查 §4.3-M1：重试续传——无 -c 时重试从上次收到的字节继续
+    /// （GNU http.c:4395-4408 "continue where the previous try left
+    /// off"）。数据流式落盘，文件大小即已接收字节；gzip 解压路径的
+    /// 落盘字节是解压后尺寸、Range 语义不适用（该场景维持从头重下）。
+    retry_resume_from: Option<u64>,
+    /// 最近一次传输是否经 gzip 解压（retry_resume_from 的门控）。
+    transfer_was_decompressed: bool,
     /// IP of the server the most recent connection reached (for
     /// WARC-IP-Address, report 8.1-2). Captured in create_tcp_stream
     /// (&self method → Cell).
@@ -308,6 +315,8 @@ impl Retriever {
             connection_pool: pool,
             inflight: None,
             transfer_resume_for_bar: None,
+            retry_resume_from: None,
+            transfer_was_decompressed: false,
             basic_authed_hosts: std::collections::HashSet::new(),
             redirect_get_method_urls: std::collections::HashSet::new(),
             redirect_method_suspended: false,
@@ -540,7 +549,12 @@ impl Retriever {
         // 把 file 移到 file.1 后 compute_resume_position 发现文件不存在
         // → resume=0 → -c 全量重下。wget 的 restval 在 rotate/open 之前
         // 确定（http.c:2541-2556）。rotate 仅在无续传时执行。
-        let resume_pos = self.compute_resume_position(&output_path)?;
+        // 审查 §4.3-M1：重试续传优先（重试循环按上次已接收字节设置），
+        // 无覆盖时按 -c 的常规计算。
+        let resume_pos = match self.retry_resume_from.take() {
+            Some(pos) => pos,
+            None => self.compute_resume_position(&output_path)?,
+        };
         state.resume_position = resume_pos;
 
         if output_path.exists() {
