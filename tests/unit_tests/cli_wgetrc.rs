@@ -202,6 +202,36 @@ fn test_parse_nonexistent_file() {
     assert!(result.is_err());
 }
 
+// 审查 §4.2-H5 回归：GNU 语义——逐行收集错误并继续应用其余行
+// （此前 ? 首错即停，其后合法配置全部丢失），错误携带行号。
+#[test]
+fn test_apply_continues_after_error_line() {
+    let numbered = vec![
+        (1, WgetrcCommand::Set("tries".to_string(), "10".to_string())),
+        // 非法值：bogus 不是合法的 tries 数字
+        (2, WgetrcCommand::Set("tries".to_string(), "bogus".to_string())),
+        (3, WgetrcCommand::OnOff("quiet".to_string(), true)),
+    ];
+    let mut config = Config::default();
+    let errors = WgetrcParser::apply_numbered(&numbered, &mut config);
+    // 恰好第 2 行报错，且带行号。
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].0, 2);
+    // 首错之后的合法行（第 3 行）仍然生效。
+    assert!(config.quiet);
+}
+
+#[test]
+fn test_parse_numbered_carries_line_numbers() {
+    let content = "# comment\n\ntries = 10\nquiet = on\n";
+    // parse_str 不带行号（compat）；带行号版本经文件路径。此处直接
+    // 验证行号语义：手工构造的 numbered 输入已由上一用例覆盖，本
+    // 用例验证 parse_str 兼容路径仍工作。
+    let commands = WgetrcParser::parse_str(content).unwrap();
+    assert_eq!(commands.len(), 2);
+    assert_eq!(commands[0], WgetrcCommand::Set("tries".to_string(), "10".to_string()));
+}
+
 // ============================================================================
 // Command Application Tests (On/Off)
 // ============================================================================

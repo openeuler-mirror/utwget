@@ -411,21 +411,39 @@ pub fn cli_main() -> ExitCode {
     }
 
     // First, load wgetrc files to get defaults
+    // 审查 §4.2-H5：GNU run_wgetrc 语义——逐行应用、错误带行号逐条
+    // 报告（init.c:712-713），存在错误时 exit 2（init.c:806-808）。
+    // 此前仅 warning 继续，且与 --execute 未知键的 fatal 自相矛盾。
     let mut config = ut_core::Config::default();
     let config_paths = load_wgetrc_paths(&args);
+    let mut wgetrc_errors: Vec<String> = Vec::new();
     for path in &config_paths {
         if path.exists() {
-            match crate::wgetrc::WgetrcParser::parse(path) {
+            match crate::wgetrc::WgetrcParser::parse_numbered(path) {
                 Ok(commands) => {
-                    if let Err(e) = crate::wgetrc::WgetrcParser::apply(&commands, &mut config) {
-                        safe_eprintln!("utwget: warning: error applying {}: {}", path.display(), e);
+                    for (ln, e) in
+                        crate::wgetrc::WgetrcParser::apply_numbered(&commands, &mut config)
+                    {
+                        // GNU run_wgetrc 报文格式（init.c:712-713）。
+                        safe_eprintln!(
+                            "utwget: Error in {} at line {}.",
+                            path.display(),
+                            ln
+                        );
+                        safe_eprintln!("utwget:   {}", e);
+                        wgetrc_errors.push(e.to_string());
                     }
                 }
                 Err(e) => {
-                    safe_eprintln!("utwget: warning: error reading {}: {}", path.display(), e);
+                    wgetrc_errors.push(format!("{}: {}", path.display(), e));
+                    safe_eprintln!("utwget: error reading {}: {}", path.display(), e);
                 }
             }
         }
+    }
+    if !wgetrc_errors.is_empty() {
+        // GNU init.c:806-808: WGET_EXIT_PARSE_ERROR。
+        return ExitCode::from(2);
     }
 
     // Then apply command-line arguments (they override wgetrc).
