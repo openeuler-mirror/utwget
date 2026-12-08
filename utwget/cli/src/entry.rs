@@ -490,6 +490,13 @@ pub fn cli_main() -> ExitCode {
         }
     }
 
+    // 审查 §4.2-H6：互斥/组合 sanity check（GNU main.c:1600-1930）在
+    // 全部选项应用后运行；致命冲突 exit 1（WGET_EXIT_GENERIC_ERROR）。
+    if let Err(e) = crate::app::sanity_checks(&mut config, &args) {
+        safe_eprintln!("utwget: {}", e);
+        return ExitCode::from(1);
+    }
+
     // Daemonize if --background is set
     if config.background {
         // GNU wget validates URLs before backgrounding so that errors like

@@ -1050,3 +1050,152 @@ pub fn apply_execute_commands(config: &mut ut_core::Config, commands: &[String])
     }
     Ok(())
 }
+
+/// 审查 §4.2-H6：互斥/组合 sanity check（GNU wget main.c:1600-1930）。
+///
+/// 在全部选项（wgetrc + CLI + -e）应用后运行；致命冲突返回 `Err`
+/// （GNU exit WGET_EXIT_GENERIC_ERROR，main.c 各 check 的 print_usage
+/// + exit 1），可调和的组合打警告并按 GNU 语义禁用其一。此前
+/// utwget 全部缺失（唯一 clap 冲突是 -q/-v）。
+pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
+    // main.c:1603-1612: -nc 与 -k/--convert-file-only → 警告并禁用 -nc。
+    if config.noclobber && (config.convert_links || config.convert_file_only) {
+        let which = if config.convert_links { "--convert-links" } else { "--convert-file-only" };
+        eprintln!(
+            "utwget: Both --no-clobber and {} were specified, only {} will be used.",
+            which, which
+        );
+        config.noclobber = false;
+    }
+
+    // main.c:1617-1618: --spider/--delete-after → 强制 no-dirstruct。
+    if config.recursive.spider || args.delete_after {
+        config.no_directories = true;
+    }
+
+    // main.c:1620-1628: -p 无 -r → reclevel=0 + dirstruct=1。
+    if args.page_requisites && !args.recursive {
+        config.recursive.max_level = Some(0);
+        if !config.no_directories {
+            config.force_directories = true;
+        }
+    }
+
+    // main.c:1646-1652: -N + -nc → exit。
+    if config.timestamping && config.noclobber {
+        return Err("Can't timestamp and not clobber old files at the same time.".to_string());
+    }
+
+    // main.c:1653-1661: -4 + -6 → exit。
+    if args.inet4_only && args.inet6_only {
+        return Err("Cannot specify both --inet4-only and --inet6-only.".to_string());
+    }
+
+    // main.c:1662-1694 + 2007-2018: -O 组合族。
+    if let Some(ref doc) = config.output_document {
+        if (config.convert_links || config.convert_file_only)
+            && (args.urls.len() > 1 || args.page_requisites || args.recursive)
+        {
+            return Err(
+                "Cannot specify both -k or --convert-file-only and -O if multiple URLs are given, or in combination with -p or -r. See the manual for details."
+                    .to_string(),
+            );
+        }
+        if args.page_requisites || args.recursive {
+            eprintln!(
+                "utwget: WARNING: combining -O with -r or -p will mean that all downloaded content\nwill be placed in the single file you specified.\n"
+            );
+        }
+        if config.timestamping {
+            eprintln!(
+                "utwget: WARNING: timestamping does nothing in combination with -O. See the manual\nfor details.\n"
+            );
+            config.timestamping = false;
+        }
+        if config.noclobber && std::path::Path::new(doc).exists() {
+            return Err(format!("File {} already there; not retrieving.", doc.display()));
+        }
+        if doc.as_os_str() == "-"
+            && (config.convert_links || config.convert_file_only || args.recursive || args.page_requisites)
+        {
+            return Err(
+                "-O - is not compatible with -k, -r, or -p. See the manual for details.".to_string(),
+            );
+        }
+    }
+
+    // main.c:1697-1737: WARC 组合族。
+    if config.warc.enabled {
+        if config.noclobber {
+            eprintln!("utwget: WARC output does not work with --no-clobber, --no-clobber will be disabled.");
+            config.noclobber = false;
+        }
+        if config.timestamping {
+            eprintln!("utwget: WARC output does not work with timestamping, timestamping will be disabled.");
+            config.timestamping = false;
+        }
+        if config.recursive.spider {
+            return Err("WARC output does not work with --spider.".to_string());
+        }
+        if config.continue_download || config.start_position.is_some() {
+            eprintln!("utwget: WARC output does not work with --continue or --start-pos, they will be disabled.");
+            config.continue_download = false;
+            config.start_position = None;
+        }
+        if config.warc.cdx_dedup_filename.is_some() && !config.warc.digests {
+            eprintln!("utwget: Digests are disabled; WARC deduplication will not find duplicate records.");
+        }
+    }
+
+    // main.c:1739-1757: compression 与 -c/--start-pos。
+    #[cfg(feature = "compression")]
+    if config.continue_download || config.start_position.is_some() {
+        match config.compression {
+            // 未显式设置（auto 来自默认）→ 静默禁用压缩。
+            ut_core::types::CompressionMode::Auto => {
+                config.compression = ut_core::types::CompressionMode::None;
+            }
+            ut_core::types::CompressionMode::None => {}
+            ut_core::types::CompressionMode::Gzip => {
+                eprintln!("utwget: Compression does not work with --continue or --start-pos, they will be disabled.");
+                config.continue_download = false;
+                config.start_position = None;
+            }
+        }
+    }
+
+    // main.c:1759-1765: --ask-password 与 --password → exit。
+    if args.ask_password && (args.password.is_some() || config.http.password.is_some()) {
+        return Err("Cannot specify both --ask-password and --password.".to_string());
+    }
+    // main.c:1767-1771: --ask-password 无用户名 → warning。
+    if args.ask_password
+        && args.http_user.is_none()
+        && args.ftp_user.is_none()
+        && args.user.is_none()
+    {
+        eprintln!(
+            "utwget: WARNING: No username set with --ask-password. This is usually not what you want."
+        );
+    }
+
+    // main.c:1866-1868: --method=HEAD → spider 模式。
+    if config.http.method == Some(ut_core::types::HttpMethod::Head) {
+        config.recursive.spider = true;
+    }
+
+    // main.c:1821-1826: 非法 accept/reject regex → exit（GNU regcomp
+    // 失败即退出；utwget 此前在 Retriever 构造时静默忽略编译失败）。
+    if let Some(ref re) = config.recursive.accept_regex {
+        if ut_core::regex_filter::RegexAcceptFilter::new(re).is_err() {
+            return Err(format!("invalid --accept-regex: {}", re));
+        }
+    }
+    if let Some(ref re) = config.recursive.reject_regex {
+        if ut_core::regex_filter::RegexRejectFilter::new(re).is_err() {
+            return Err(format!("invalid --reject-regex: {}", re));
+        }
+    }
+
+    Ok(())
+}
