@@ -135,9 +135,23 @@ pub(crate) fn stream_response_body<R: Read, W: Write>(
                 received += n as u64;
                 progress.update(resume_from + received, start.elapsed());
             }
+            // 审查 §4.6-L22：读满即回池——服务器超发（多写的尾部
+            // 字节）滞留 socket，连接带脏数据回池污染下一次请求。
+            // 非阻塞多读一字节探测：读到数据 = 超发 → 弃连；EOF/
+            // WouldBlock = 干净 → 回池。
+            let over_sent = {
+                let probe = |r: &mut dyn std::io::Read| -> Option<u8> {
+                    let mut b = [0u8; 1];
+                    match r.read(&mut b) {
+                        Ok(1) => Some(b[0]),
+                        _ => None,
+                    }
+                };
+                probe(reader)
+            };
             Ok(BodyReadResult {
                 bytes: received,
-                connection_reusable: true,
+                connection_reusable: over_sent.is_none(),
             })
         } else {
             read_until_eof(reader, writer, progress, resume_from)

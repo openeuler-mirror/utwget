@@ -260,15 +260,14 @@ impl Retriever {
             RetrieveError::Protocol(WgetError::Other(format!("proxy CONNECT: {}", e)))
         })?;
 
-        // Validate leftover bytes: a well-formed CONNECT 200 response has
-        // no body. Leftover data could be a malicious proxy injecting into
-        // the TLS handshake — warn (H1 路径保持既有 warn-but-proceed 语义).
+        // 审查 §4.6-L23：恶意代理在 CONNECT 响应头后注入的字节若继续
+        // 送入 TLS 握手，握手输入被污染——fail-closed（与 H2 路径一致）。
         if !leftover.is_empty() {
-            warn!(
+            return Err(RetrieveError::Protocol(WgetError::Other(format!(
                 "proxy CONNECT response contained {} unexpected bytes after header; \
-                 this may indicate a misconfigured or malicious proxy",
+                 refusing to start TLS handshake out of sync (possible malicious proxy)",
                 leftover.len()
-            );
+            ))));
         }
 
         // Return the stream and any leftover bytes for TLS wrapping

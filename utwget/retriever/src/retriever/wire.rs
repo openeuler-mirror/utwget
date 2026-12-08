@@ -77,9 +77,18 @@ impl Retriever {
         // timestamping is false so no conditional GET is sent — the default
         // "always re-download" behavior is preserved.
         if self.config.timestamping && self.config.if_modified_since {
-            if let Ok(metadata) = fs::metadata(self.determine_output_path(url).unwrap_or_default()) {
-                if let Ok(mtime) = metadata.modified() {
-                    opts.if_modified_since = Some(mtime.into());
+            // 审查 §4.6-L20：条件请求的 mtime 应来自**实际**输出路径
+            //（重定向链首记录的 chain_output_path），重算
+            // determine_output_path 出错时会静默丢条件请求。
+            let target = self
+                .chain_output_path
+                .clone()
+                .or_else(|| self.determine_output_path(url).ok());
+            if let Some(path) = target {
+                if let Ok(metadata) = fs::metadata(&path) {
+                    if let Ok(mtime) = metadata.modified() {
+                        opts.if_modified_since = Some(mtime.into());
+                    }
                 }
             }
         }

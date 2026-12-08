@@ -240,7 +240,11 @@ impl Retriever {
             if let Some(home) = std::env::var_os("HOME") {
                 let netrc_path = PathBuf::from(home).join(".netrc");
                 if netrc_path.exists() {
-                    let _ = netrc.load_from_file(&netrc_path);
+                    // 审查 §4.6-L19：凭据源失效时静默吞错——401 无从
+                    // 排查。load_from_file 内部仅 debug 级；此处 warn。
+                    if let Err(e) = netrc.load_from_file(&netrc_path) {
+                        log::warn!("failed to load {}: {}", netrc_path.display(), e);
+                    }
                 }
             }
         }
