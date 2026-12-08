@@ -244,6 +244,9 @@ pub fn build_request(
     if_none_match: Option<&str>,
     cookies: Option<&str>,
     authorization: Option<&str>,
+    // Per-request Referer（审查 §4.3-M5）：递归爬取传入父页面 URL，
+    // 优先于 config 的 --referer（GNU set_referer 每请求覆写语义）。
+    referer: Option<&str>,
     // Whether the request goes through an HTTP proxy (adds
     // Proxy-Connection: Keep-Alive, wget http.c:1983).
     use_proxy: bool,
@@ -322,7 +325,7 @@ pub fn build_request(
         req.header(crate::headers::IF_NONE_MATCH, etag);
     }
 
-    if let Some(ref referer) = config.http.referer {
+    if let Some(referer) = referer.or(config.http.referer.as_deref()) {
         req.header(crate::headers::REFERER, referer);
     }
 
@@ -433,8 +436,33 @@ mod no_body_post_tests {
         let url = ParsedUrl::parse("http://example.com/upload").unwrap();
         let config = Config::default();
         build_request(
-            &url, &config, &[], Some(method), None, None, None, None, None, None, false,
+            &url, &config, &[], Some(method), None, None, None, None, None, None, None, false,
         )
+    }
+
+    #[test]
+    fn per_request_referer_overrides_config() {
+        // 审查 §4.3-M5：递归爬取的父页面 Referer（per-request 参数）
+        // 优先于 --referer 配置值；仅配置时用配置；都无时不发送。
+        let url = ParsedUrl::parse("http://example.com/sub/page").unwrap();
+        let mut config = Config::default();
+        config.http.referer = Some("http://config.example/".to_string());
+        let req = build_request(
+            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None,
+            Some("http://parent.example/"), false,
+        );
+        assert_eq!(req.get_header("Referer"), Some("http://parent.example/"));
+        let req = build_request(
+            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None,
+            None, false,
+        );
+        assert_eq!(req.get_header("Referer"), Some("http://config.example/"));
+        let config = Config::default();
+        let req = build_request(
+            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None,
+            None, false,
+        );
+        assert_eq!(req.get_header("Referer"), None);
     }
 
     #[test]

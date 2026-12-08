@@ -707,6 +707,7 @@ impl Retriever {
                             opts.if_none_match.as_deref(),
                             cookie_str,
                             Some(&auth_val),
+                            opts.referer.as_deref(),
                             opts.use_proxy,
                         );
                         response = {

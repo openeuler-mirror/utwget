@@ -230,7 +230,7 @@ mod proxy_uri_tests {
         let url = ParsedUrl::parse("http://[::1]:8080/x").unwrap();
         let config = Config::default();
         let req = build_request(
-            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None, false,
+            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None, None, false,
         );
         let proxy_req = build_proxy_request(&req, &url.host, url.port, None, None);
         assert!(
@@ -250,7 +250,7 @@ mod proxy_uri_tests {
         let url = ParsedUrl::parse("http://127.0.0.1:8080/x").unwrap();
         let config = Config::default();
         let req = build_request(
-            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None, false,
+            &url, &config, &[], Some(HttpMethod::Get), None, None, None, None, None, None, None, false,
         );
         let proxy_req = build_proxy_request(&req, &url.host, url.port, None, None);
         assert_eq!(proxy_req.path, "http://127.0.0.1:8080/x");
