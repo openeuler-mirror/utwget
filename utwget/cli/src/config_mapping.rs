@@ -40,7 +40,7 @@ fn safe_duration_f64(secs: f64) -> Option<Duration> {
 /// Accepts plain byte counts and values with K/M/G/T suffixes (e.g.
 /// "100K", "2.5G"). The special value "inf" means unlimited, which
 /// wget represents as 0.
-fn parse_warc_maxsize(s: &str) -> Option<u64> {
+pub fn parse_warc_maxsize(s: &str) -> Option<u64> {
     if s.trim().eq_ignore_ascii_case("inf") {
         return Some(0);
     }

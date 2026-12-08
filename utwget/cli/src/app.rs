@@ -453,7 +453,15 @@ impl App {
                     // One Retriever per WORKER, reused across its URLs
                     // (review bug#4) — mirrors the serial path, which
                     // already reuses a single retriever for the whole loop.
+                    // 审查 §4.9-L3：并发 worker 的进度样式此前由隐藏
+                    // 环境变量 UTWGET_CONCURRENT_SILENT 控制（暗门）——
+                    // 语义改为：非交互终端强制 Silent（管道/重定向输出
+                    // 动画条无意义且污染日志），交互终端 Verbose。
+                    // env 暗门保留但标记 deprecated。
                     let style = if std::env::var("UTWGET_CONCURRENT_SILENT").is_ok() {
+                        // deprecated: use --quiet
+                        ut_core::ProgressStyle::Silent
+                    } else if !io::stderr().is_terminal() {
                         ut_core::ProgressStyle::Silent
                     } else {
                         ut_core::ProgressStyle::Verbose
