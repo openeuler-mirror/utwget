@@ -153,10 +153,20 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     if args.append_output.is_some() {
         config.append_output = args.append_output.clone();
     }
-    config.tries = args.tries;
-    config.retry_connrefused = args.retry_connrefused;
-    config.retry_on_host_error = args.retry_on_host_error;
-    config.retry_on_http_error = args.retry_on_http_error.clone();
+    // 审查 §4.2-H4：仅当 CLI 显式给值时覆盖——此前 clap 默认值
+    // 无条件冲掉 wgetrc 的对应设置。
+    if let Some(t) = args.tries {
+        config.tries = t;
+    }
+    if args.retry_connrefused {
+        config.retry_connrefused = true;
+    }
+    if args.retry_on_host_error {
+        config.retry_on_host_error = true;
+    }
+    if !args.retry_on_http_error.is_empty() {
+        config.retry_on_http_error = args.retry_on_http_error.clone();
+    }
 
     if args.output_document.is_some() {
         config.output_document = args.output_document.clone();
@@ -296,7 +306,9 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     if args.referer.is_some() {
         config.http.referer = args.referer.clone();
     }
-    config.http.save_headers = args.save_headers;
+    if args.save_headers {
+        config.http.save_headers = true;
+    }
 
     Ok(())
 }
@@ -313,11 +325,21 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Resu
         config.iri.remote_encoding = Some(enc.clone());
     }
 
-    config.http.save_headers = args.save_headers;
-    config.http.content_on_error = args.content_on_error;
-    config.http.https_only = args.https_only;
-    config.http.force_http2 = args.http2;
-    config.http.force_http1_1 = args.http1_1;
+    if args.save_headers {
+        config.http.save_headers = true;
+    }
+    if args.content_on_error {
+        config.http.content_on_error = true;
+    }
+    if args.https_only {
+        config.http.https_only = true;
+    }
+    if args.http2 {
+        config.http.force_http2 = true;
+    }
+    if args.http1_1 {
+        config.http.force_http1_1 = true;
+    }
 
     if args.no_http_keep_alive || args.http_keep_alive {
         if args.no_http_keep_alive { config.http.keep_alive = false; }
@@ -425,10 +447,18 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Resu
 /// TLS（证书/协议版本/pinnedpubkey/CRL）与 FTP/FTPS 选项。
 fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
     // FTPS options
-    config.ftp.ftps_implicit = args.ftps_implicit;
-    config.ftp.ftps_resume_ssl = args.ftps_resume_ssl;
-    config.ftp.ftps_clear_data = args.ftps_clear_data_connection;
-    config.ftp.ftps_fallback = args.ftps_fallback_to_ftp;
+    if args.ftps_implicit {
+        config.ftp.ftps_implicit = true;
+    }
+    if args.ftps_resume_ssl {
+        config.ftp.ftps_resume_ssl = true;
+    }
+    if args.ftps_clear_data_connection {
+        config.ftp.ftps_clear_data = true;
+    }
+    if args.ftps_fallback_to_ftp {
+        config.ftp.ftps_fallback = true;
+    }
 
     if args.no_check_certificate {
         config.tls.check_certificate = ut_core::CheckCertMode::Off;
@@ -501,7 +531,9 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
     // clap's default_value is "5" (wget's own default), so args.level is
     // always populated and needs no default-detection guard — the previous
     // `if args.level != 1` guard silently discarded an explicit `-l 1`.
-    config.recursive.max_level = if args.level == 0 { None } else { Some(args.level) };
+    if let Some(l) = args.level {
+        config.recursive.max_level = if l == 0 { None } else { Some(l) };
+    }
     if args.page_requisites { config.page_requisites = true; }
 
     Ok(())
@@ -593,7 +625,9 @@ fn apply_recursive_options(config: &mut ut_core::Config, args: &Args) -> Result<
 /// 网络层：超时族、DNS 缓存、绑定地址、并发、重定向上限等。
 fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
 
-    config.max_redirect = args.max_redirect;
+    if let Some(m) = args.max_redirect {
+        config.max_redirect = m;
+    }
 
     if let Some(s) = args.timeout {
         if let Some(t) = safe_duration_f64(s) {
@@ -621,18 +655,24 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
     }
     if args.no_dns_cache { config.no_dns_cache = true; }
 
-    config.cookie.enabled = !args.no_cookies;
+    if args.no_cookies {
+        config.cookie.enabled = false;
+    }
     if args.load_cookies.is_some() {
         config.cookie.input_file = args.load_cookies.clone();
     }
     if args.save_cookies.is_some() {
         config.cookie.output_file = args.save_cookies.clone();
     }
-    config.cookie.keep_session_cookies = args.keep_session_cookies;
+    if args.keep_session_cookies {
+        config.cookie.keep_session_cookies = true;
+    }
 
     #[cfg(feature = "hsts")]
     {
-        config.hsts.enabled = !args.no_hsts;
+        if args.no_hsts {
+            config.hsts.enabled = false;
+        }
         if args.hsts_file.is_some() {
             config.hsts.file = args.hsts_file.clone();
         }
@@ -779,12 +819,18 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
 
     // --progress may carry colon params (bar:force, dot:bytes=N...); the
     // force_noscroll override applies on top of the tty detection (8.3-4).
-    let (style, force_override) = parse_progress_style_full(&args.progress);
-    config.progress.style = style;
+    // 审查 §4.2-H4：--progress 未给出时不覆盖 wgetrc 的 progress
+    // 样式（此前默认 "bar" 无条件冲掉）。force_noscroll 的默认计算
+    // （--show-progress 与 tty 状态）不受影响。
+    let force_override = args
+        .progress
+        .as_ref()
+        .and_then(|p| parse_progress_style_full(p).1);
+    if let Some(ref p) = args.progress {
+        config.progress.style = parse_progress_style_full(p).0;
+    }
     // 8.3-4: `bar:force` 等显式 force 参数优先于 tty 探测；未给出时
-    // 默认按 --show-progress 与 tty 状态决定。此前第二行无条件覆盖
-    // if-let 的结果，force 参数实际是死代码（clippy 对测试中恒真
-    // 断言的 overly_complex_bool_expr 报警暴露了这一掩盖）。
+    // 默认按 --show-progress 与 tty 状态决定。
     config.progress.force_noscroll = force_override
         .unwrap_or(!args.show_progress || !io::stderr().is_terminal());
 
