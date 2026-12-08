@@ -1,0 +1,985 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: utwget 0.1.0\n"
+"Report-Msgid-Bugs-To: https://github.com/anomalyco/utwget/issues\n"
+"POT-Creation-Date: 2026-09-24 00:31+0000\n"
+"PO-Revision-Date: 2026-09-24 00:31+0000\n"
+"Last-Translator: utwget maintainers\n"
+"Language-Team: utwget i18n <i18n@uniontech.com>\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+#: src/auth_password_prompt
+msgid "utwget.auth_password_prompt"
+msgstr "%{user} 的密码: "
+
+#: src/auth_password_prompt_default
+msgid "utwget.auth_password_prompt_default"
+msgstr "密码: "
+
+#: src/auth_username_prompt
+msgid "utwget.auth_username_prompt"
+msgstr "用户名: "
+
+#: src/checksum_unverified
+msgid "utwget.checksum_unverified"
+msgstr "未验证"
+
+#: src/checksum_verified
+msgid "utwget.checksum_verified"
+msgstr "已验证"
+
+#: src/downloaded_info
+msgid "utwget.downloaded_info"
+msgstr "已下载: %{url}（%{size} 字节，校验和: %{checksum}）"
+
+#: src/downloading_to
+msgid "utwget.downloading_to"
+msgstr "正在将 %{url} 下载到 %{path}"
+
+#: src/error
+msgid "utwget.error"
+msgstr "错误: %{reason}"
+
+#: src/error_auth_failed
+msgid "utwget.error_auth_failed"
+msgstr "认证失败"
+
+#: src/error_connection_refused
+msgid "utwget.error_connection_refused"
+msgstr "连接被拒绝"
+
+#: src/error_dns_failure
+msgid "utwget.error_dns_failure"
+msgstr "DNS 解析失败: %{host}"
+
+#: src/error_downloading
+msgid "utwget.error_downloading"
+msgstr "utwget: 下载 %{url} 时出错: %{error}"
+
+#: src/error_file_not_found
+msgid "utwget.error_file_not_found"
+msgstr "文件未找到: %{file}"
+
+#: src/error_invalid_header
+msgid "utwget.error_invalid_header"
+msgstr "无效的文件头 \"%{header}\"。"
+
+#: src/error_invalid_url
+msgid "utwget.error_invalid_url"
+msgstr "无效的 URL: %{url}"
+
+#: src/error_network
+msgid "utwget.error_network"
+msgstr "网络错误: %{reason}"
+
+#: src/error_no_url
+msgid "utwget.error_no_url"
+msgstr "未指定 URL"
+
+#: src/error_read_failed
+msgid "utwget.error_read_failed"
+msgstr "读取失败: %{reason}"
+
+#: src/error_ssl
+msgid "utwget.error_ssl"
+msgstr "SSL 错误: %{reason}"
+
+#: src/error_timeout
+msgid "utwget.error_timeout"
+msgstr "连接超时"
+
+#: src/error_too_many_redirects
+msgid "utwget.error_too_many_redirects"
+msgstr "重定向次数过多"
+
+#: src/error_write_failed
+msgid "utwget.error_write_failed"
+msgstr "写入失败: %{reason}"
+
+#: src/help_accept
+msgid "utwget.help_accept"
+msgstr "逗号分隔的接受扩展名列表"
+
+#: src/help_accept_regex
+msgid "utwget.help_accept_regex"
+msgstr "匹配接受 URL 的正则表达式"
+
+#: src/help_adjust_extension
+msgid "utwget.help_adjust_extension"
+msgstr "以正确的扩展名保存 HTML/CSS 文档"
+
+#: src/help_append_output
+msgid "utwget.help_append_output"
+msgstr "将消息追加到 FILE"
+
+#: src/help_ask_password
+msgid "utwget.help_ask_password"
+msgstr "交互式询问密码"
+
+#: src/help_auth_no_challenge
+msgid "utwget.help_auth_no_challenge"
+msgstr "使用 Basic 认证无需质询"
+
+#: src/help_background
+msgid "utwget.help_background"
+msgstr "启动后立即转入后台运行"
+
+#: src/help_backup_converted
+msgid "utwget.help_backup_converted"
+msgstr "转换文件 X 前，备份为 X.orig"
+
+#: src/help_backups
+msgid "utwget.help_backups"
+msgstr "覆盖前保留编号备份 .1/.2…（N=1..9，默认 1）"
+
+#: src/help_base
+msgid "utwget.help_base"
+msgstr "基础 URL 解析 HTML 中的 <base> 标签"
+
+#: src/help_bind_address
+msgid "utwget.help_bind_address"
+msgstr "出站连接的绑定地址"
+
+#: src/help_block_private_redirects
+msgid "utwget.help_block_private_redirects"
+msgstr "阻断重定向到私有/回环 IP（SSRF 防护）"
+
+#: src/help_body_data
+msgid "utwget.help_body_data"
+msgstr "发送 STRING 作为数据。需要设置 --method"
+
+#: src/help_body_file
+msgid "utwget.help_body_file"
+msgstr "发送 FILE 的内容作为数据。需要设置 --method"
+
+#: src/help_ca_certificate
+msgid "utwget.help_ca_certificate"
+msgstr "CA 证书包文件"
+
+#: src/help_ca_directory
+msgid "utwget.help_ca_directory"
+msgstr "CA 证书目录"
+
+#: src/help_certificate
+msgid "utwget.help_certificate"
+msgstr "客户端证书文件"
+
+#: src/help_certificate_type
+msgid "utwget.help_certificate_type"
+msgstr "证书类型"
+
+#: src/help_ciphers
+msgid "utwget.help_ciphers"
+msgstr "直接设置优先级字符串（GnuTLS）或密码列表字符串（OpenSSL）。"
+
+#: src/help_compression
+msgid "utwget.help_compression"
+msgstr "选择压缩方式，可选 auto、gzip 或 none"
+
+#: src/help_concurrency
+msgid "utwget.help_concurrency"
+msgstr "并发下载数量（utwget 扩展）"
+
+#: src/help_config
+msgid "utwget.help_config"
+msgstr "指定自定义配置文件"
+
+#: src/help_connect_timeout
+msgid "utwget.help_connect_timeout"
+msgstr "设置连接超时为 SECS"
+
+#: src/help_content_disposition
+msgid "utwget.help_content_disposition"
+msgstr "使用 Content-Disposition 确定文件名"
+
+#: src/help_content_on_error
+msgid "utwget.help_content_on_error"
+msgstr "即使服务器错误也输出内容"
+
+#: src/help_continue
+msgid "utwget.help_continue"
+msgstr "继续下载部分下载的文件"
+
+#: src/help_convert_file_only
+msgid "utwget.help_convert_file_only"
+msgstr "只转换链接的文件名部分"
+
+#: src/help_convert_links
+msgid "utwget.help_convert_links"
+msgstr "使下载的 HTML 或 CSS 中的链接指向本地文件"
+
+#: src/help_crl_file
+msgid "utwget.help_crl_file"
+msgstr "证书吊销列表文件"
+
+#: src/help_cut_dirs
+msgid "utwget.help_cut_dirs"
+msgstr "忽略 NUMBER 个远程目录组件"
+
+#: src/help_debug
+msgid "utwget.help_debug"
+msgstr "输出大量调试信息"
+
+#: src/help_default_page
+msgid "utwget.help_default_page"
+msgstr "更改默认页面名称（通常是 'index.html'）"
+
+#: src/help_delete_after
+msgid "utwget.help_delete_after"
+msgstr "下载后删除文件"
+
+#: src/help_directories
+msgid "utwget.help_directories"
+msgstr "目录"
+
+#: src/help_directory_prefix
+msgid "utwget.help_directory_prefix"
+msgstr "将文件保存到 PREFIX/.."
+
+#: src/help_dns_timeout
+msgid "utwget.help_dns_timeout"
+msgstr "设置 DNS 超时为 SECS"
+
+#: src/help_domains
+msgid "utwget.help_domains"
+msgstr "逗号分隔的接受域名列表"
+
+#: src/help_download
+msgid "utwget.help_download"
+msgstr "下载"
+
+#: src/help_email
+msgid "utwget.help_email"
+msgstr "将 bug 报告、问题和讨论发送到 <bug-wget@gnu.org>。"
+
+#: src/help_exclude_directories
+msgid "utwget.help_exclude_directories"
+msgstr "排除的目录列表"
+
+#: src/help_exclude_domains
+msgid "utwget.help_exclude_domains"
+msgstr "逗号分隔的拒绝域名列表"
+
+#: src/help_execute
+msgid "utwget.help_execute"
+msgstr "执行 \".wgetrc\" 命令"
+
+#: src/help_follow_ftp
+msgid "utwget.help_follow_ftp"
+msgstr "跟踪 HTML 文档中的 FTP 链接"
+
+#: src/help_follow_tags
+msgid "utwget.help_follow_tags"
+msgstr "递归时要跟随的 HTML 标签列表（逗号分隔）"
+
+#: src/help_force_directories
+msgid "utwget.help_force_directories"
+msgstr "强制创建目录"
+
+#: src/help_force_html
+msgid "utwget.help_force_html"
+msgstr "将输入文件视为 HTML"
+
+#: src/help_ftp_options
+msgid "utwget.help_ftp_options"
+msgstr "FTP 选项"
+
+#: src/help_ftp_password
+msgid "utwget.help_ftp_password"
+msgstr "设置 FTP 密码为 PASS"
+
+#: src/help_ftp_user
+msgid "utwget.help_ftp_user"
+msgstr "设置 FTP 用户为 USER"
+
+#: src/help_ftps_clear_data_connection
+msgid "utwget.help_ftps_clear_data_connection"
+msgstr "清除数据连接"
+
+#: src/help_ftps_fallback_to_ftp
+msgid "utwget.help_ftps_fallback_to_ftp"
+msgstr "FTPS 失败时回退到 FTP"
+
+#: src/help_ftps_implicit
+msgid "utwget.help_ftps_implicit"
+msgstr "使用隐式 FTPS"
+
+#: src/help_ftps_resume_ssl
+msgid "utwget.help_ftps_resume_ssl"
+msgstr "恢复 TLS 会话"
+
+#: src/help_header
+msgid "utwget.help_header"
+msgstr "在头部插入 STRING"
+
+#: src/help_help
+msgid "utwget.help_help"
+msgstr "显示此帮助信息"
+
+#: src/help_hsts_file
+msgid "utwget.help_hsts_file"
+msgstr "HSTS 数据库路径（将覆盖默认值）"
+
+#: src/help_hsts_options
+msgid "utwget.help_hsts_options"
+msgstr "HSTS 选项"
+
+#: src/help_http1_1
+msgid "utwget.help_http1_1"
+msgstr "强制使用 HTTP/1.1（禁用 HTTP/2）"
+
+#: src/help_http2
+msgid "utwget.help_http2"
+msgstr "强制使用 HTTP/2（utwget 扩展）"
+
+#: src/help_http_options
+msgid "utwget.help_http_options"
+msgstr "HTTP 选项"
+
+#: src/help_http_password
+msgid "utwget.help_http_password"
+msgstr "设置 HTTP 密码为 PASS"
+
+#: src/help_http_user
+msgid "utwget.help_http_user"
+msgstr "设置 HTTP 用户为 USER"
+
+#: src/help_https_only
+msgid "utwget.help_https_only"
+msgstr "仅跟踪安全的 HTTPS 链接"
+
+#: src/help_https_options
+msgid "utwget.help_https_options"
+msgstr "HTTPS (SSL/TLS) 选项"
+
+#: src/help_ignore_case
+msgid "utwget.help_ignore_case"
+msgstr "匹配时忽略大小写"
+
+#: src/help_ignore_length
+msgid "utwget.help_ignore_length"
+msgstr "忽略 'Content-Length' 头字段"
+
+#: src/help_ignore_tags
+msgid "utwget.help_ignore_tags"
+msgstr "递归时要忽略的 HTML 标签列表（逗号分隔）"
+
+#: src/help_include_directories
+msgid "utwget.help_include_directories"
+msgstr "允许的目录列表"
+
+#: src/help_inet4_only
+msgid "utwget.help_inet4_only"
+msgstr "仅连接至 IPv4 地址"
+
+#: src/help_inet6_only
+msgid "utwget.help_inet6_only"
+msgstr "仅连接至 IPv6 地址"
+
+#: src/help_input_file
+msgid "utwget.help_input_file"
+msgstr "从 FILE 读取 URL"
+
+#: src/help_input_metalink
+msgid "utwget.help_input_metalink"
+msgstr "从 FILE 读取 Metalink"
+
+#: src/help_keep_session_cookies
+msgid "utwget.help_keep_session_cookies"
+msgstr "保持会话 cookies"
+
+#: src/help_level
+msgid "utwget.help_level"
+msgstr "最大递归深度（inf 或 0 表示无限）"
+
+#: src/help_limit_rate
+msgid "utwget.help_limit_rate"
+msgstr "限制下载速度为 RATE"
+
+#: src/help_load_cookies
+msgid "utwget.help_load_cookies"
+msgstr "会话前从 FILE 加载 cookies"
+
+#: src/help_local_encoding
+msgid "utwget.help_local_encoding"
+msgstr "设置本地编码"
+
+#: src/help_logging
+msgid "utwget.help_logging"
+msgstr "日志记录和输入文件"
+
+#: src/help_mandatory
+msgid "utwget.help_mandatory"
+msgstr "长选项所必须的参数在使用短选项时也是必须的。"
+
+#: src/help_max_redirect
+msgid "utwget.help_max_redirect"
+msgstr "每页允许的最大重定向次数"
+
+#: src/help_metalink_options
+msgid "utwget.help_metalink_options"
+msgstr "Metalink 选项"
+
+#: src/help_metalink_over_http
+msgid "utwget.help_metalink_over_http"
+msgstr "使用 HTTP 响应头中的 Metalink"
+
+#: src/help_method
+msgid "utwget.help_method"
+msgstr "使用指定的 HTTP 方法（GET、POST、PUT 等）"
+
+#: src/help_mirror
+msgid "utwget.help_mirror"
+msgstr "启用适合镜像的选项"
+
+#: src/help_no_cache
+msgid "utwget.help_no_cache"
+msgstr "禁止使用服务器缓存数据"
+
+#: src/help_no_check_certificate
+msgid "utwget.help_no_check_certificate"
+msgstr "不验证服务器证书"
+
+#: src/help_no_clobber
+msgid "utwget.help_no_clobber"
+msgstr "跳过已下载完成的文件"
+
+#: src/help_no_config
+msgid "utwget.help_no_config"
+msgstr "禁用配置文件加载"
+
+#: src/help_no_cookies
+msgid "utwget.help_no_cookies"
+msgstr "不使用 cookies"
+
+#: src/help_no_directories
+msgid "utwget.help_no_directories"
+msgstr "不创建目录"
+
+#: src/help_no_dns_cache
+msgid "utwget.help_no_dns_cache"
+msgstr "禁用 DNS 缓存"
+
+#: src/help_no_glob
+msgid "utwget.help_no_glob"
+msgstr "关闭 FTP 文件名通配"
+
+#: src/help_no_host_directories
+msgid "utwget.help_no_host_directories"
+msgstr "不创建主机目录"
+
+#: src/help_no_hsts
+msgid "utwget.help_no_hsts"
+msgstr "禁用 HSTS"
+
+#: src/help_no_http_keep_alive
+msgid "utwget.help_no_http_keep_alive"
+msgstr "禁用 HTTP keep-alive（持久连接）"
+
+#: src/help_no_if_modified_since
+msgid "utwget.help_no_if_modified_since"
+msgstr "不发送条件 If-Modified-Since 头"
+
+#: src/help_no_iri
+msgid "utwget.help_no_iri"
+msgstr "禁用 IRI 支持"
+
+#: src/help_no_netrc
+msgid "utwget.help_no_netrc"
+msgstr "禁用 .netrc 解析"
+
+#: src/help_no_parent
+msgid "utwget.help_no_parent"
+msgstr "不上升到父目录"
+
+#: src/help_no_passive_ftp
+msgid "utwget.help_no_passive_ftp"
+msgstr "禁用 \"被动\" 传输模式"
+
+#: src/help_no_proxy
+msgid "utwget.help_no_proxy"
+msgstr "禁止使用代理"
+
+#: src/help_no_remove_listing
+msgid "utwget.help_no_remove_listing"
+msgstr "不删除临时 .listing 文件"
+
+#: src/help_no_use_server_timestamps
+msgid "utwget.help_no_use_server_timestamps"
+msgstr "不将本地文件时间戳设置为服务器的"
+
+#: src/help_no_verbose
+msgid "utwget.help_no_verbose"
+msgstr "关闭详细输出，但不安静"
+
+#: src/help_no_warc_compression
+msgid "utwget.help_no_warc_compression"
+msgstr "禁用 WARC 压缩"
+
+#: src/help_no_warc_digests
+msgid "utwget.help_no_warc_digests"
+msgstr "禁用 WARC 摘要"
+
+#: src/help_no_warc_keep_log
+msgid "utwget.help_no_warc_keep_log"
+msgstr "不在 WARC 中保留日志文件"
+
+#: src/help_output_document
+msgid "utwget.help_output_document"
+msgstr "将所有文档保存到 FILE"
+
+#: src/help_output_file
+msgid "utwget.help_output_file"
+msgstr "将消息记录到 FILE"
+
+#: src/help_page_requisites
+msgid "utwget.help_page_requisites"
+msgstr "获取显示 HTML 页面所需的所有图片等"
+
+#: src/help_password
+msgid "utwget.help_password"
+msgstr "将 ftp 和 http 的密码均设置为 PASS"
+
+#: src/help_pinnedpubkey
+msgid "utwget.help_pinnedpubkey"
+msgstr "公钥 SHA256 固定值（sha256//BASE64）或 PEM/DER 文件"
+
+#: src/help_post_data
+msgid "utwget.help_post_data"
+msgstr "使用 POST 方法；发送 STRING 作为数据"
+
+#: src/help_post_file
+msgid "utwget.help_post_file"
+msgstr "使用 POST 方法；发送 FILE 的内容"
+
+#: src/help_prefer_family
+msgid "utwget.help_prefer_family"
+msgstr "首选地址族"
+
+#: src/help_preferred_location
+msgid "utwget.help_preferred_location"
+msgstr "优先选择位于 LOCALE 的镜像"
+
+#: src/help_preferred_protocols
+msgid "utwget.help_preferred_protocols"
+msgstr "允许的镜像协议（逗号分隔）"
+
+#: src/help_preserve_permissions
+msgid "utwget.help_preserve_permissions"
+msgstr "保留文件权限"
+
+#: src/help_private_key
+msgid "utwget.help_private_key"
+msgstr "私钥文件"
+
+#: src/help_private_key_type
+msgid "utwget.help_private_key_type"
+msgstr "私钥类型"
+
+#: src/help_progress
+msgid "utwget.help_progress"
+msgstr "选择进度条类型"
+
+#: src/help_protocol_directories
+msgid "utwget.help_protocol_directories"
+msgstr "在目录中使用协议名"
+
+#: src/help_proxy_password
+msgid "utwget.help_proxy_password"
+msgstr "设置代理密码为 PASS"
+
+#: src/help_proxy_user
+msgid "utwget.help_proxy_user"
+msgstr "设置代理用户为 USER"
+
+#: src/help_quiet
+msgid "utwget.help_quiet"
+msgstr "安静模式（无输出）"
+
+#: src/help_quota
+msgid "utwget.help_quota"
+msgstr "设置获取配额为 NUMBER"
+
+#: src/help_random_wait
+msgid "utwget.help_random_wait"
+msgstr "每次获取间隔随机等待 (0.5~1.5)*WAIT 秒"
+
+#: src/help_read_timeout
+msgid "utwget.help_read_timeout"
+msgstr "设置读取超时为 SECS"
+
+#: src/help_recursive
+msgid "utwget.help_recursive"
+msgstr "指定递归下载"
+
+#: src/help_recursive_accept
+msgid "utwget.help_recursive_accept"
+msgstr "递归接受/拒绝"
+
+#: src/help_recursive_download
+msgid "utwget.help_recursive_download"
+msgstr "递归下载"
+
+#: src/help_referer
+msgid "utwget.help_referer"
+msgstr "设置 Referer 头"
+
+#: src/help_regex_type
+msgid "utwget.help_regex_type"
+msgstr "正则表达式类型"
+
+#: src/help_reject
+msgid "utwget.help_reject"
+msgstr "逗号分隔的拒绝扩展名列表"
+
+#: src/help_reject_regex
+msgid "utwget.help_reject_regex"
+msgstr "匹配拒绝 URL 的正则表达式"
+
+#: src/help_reject_tags
+msgid "utwget.help_reject_tags"
+msgstr "逗号分隔的不跟踪标签列表"
+
+#: src/help_rejected_log
+msgid "utwget.help_rejected_log"
+msgstr "记录下载前被拒绝的 URL"
+
+#: src/help_relative
+msgid "utwget.help_relative"
+msgstr "仅跟踪相对链接"
+
+#: src/help_remote_encoding
+msgid "utwget.help_remote_encoding"
+msgstr "设置远程编码"
+
+#: src/help_report_speed
+msgid "utwget.help_report_speed"
+msgstr "以 <类型> 报告带宽。类型可以是 bits"
+
+#: src/help_restrict_file_names
+msgid "utwget.help_restrict_file_names"
+msgstr "限制文件名"
+
+#: src/help_retr_symlinks
+msgid "utwget.help_retr_symlinks"
+msgstr "遍历符号链接并获取指向的文件"
+
+#: src/help_retry_connrefused
+msgid "utwget.help_retry_connrefused"
+msgstr "即使连接被拒绝也重试"
+
+#: src/help_retry_on_host_error
+msgid "utwget.help_retry_on_host_error"
+msgstr "主机错误时重试"
+
+#: src/help_retry_on_http_error
+msgid "utwget.help_retry_on_http_error"
+msgstr "匹配 ERRORS 的服务器错误时重试"
+
+#: src/help_robots
+msgid "utwget.help_robots"
+msgstr "使用 robots.txt"
+
+#: src/help_save_cookies
+msgid "utwget.help_save_cookies"
+msgstr "会话后将 cookies 保存到 FILE"
+
+#: src/help_save_headers
+msgid "utwget.help_save_headers"
+msgstr "将 HTTP 头保存到文件"
+
+#: src/help_secure_protocol
+msgid "utwget.help_secure_protocol"
+msgstr "选择安全协议，可选 auto、SSLv2、SSLv3、TLSv1、TLSv1_1、TLSv1_2、TLSv1_3 和 PFS"
+
+#: src/help_server_response
+msgid "utwget.help_server_response"
+msgstr "打印服务器响应"
+
+#: src/help_show_progress
+msgid "utwget.help_show_progress"
+msgstr "在任何详细模式下显示进度条"
+
+#: src/help_span_hosts
+msgid "utwget.help_span_hosts"
+msgstr "递归时访问外部主机"
+
+#: src/help_spider
+msgid "utwget.help_spider"
+msgstr "不下载任何内容"
+
+#: src/help_start_pos
+msgid "utwget.help_start_pos"
+msgstr "从文件的 OFFSET 字节处开始下载"
+
+#: src/help_startup
+msgid "utwget.help_startup"
+msgstr "启动"
+
+#: src/help_strict_comments
+msgid "utwget.help_strict_comments"
+msgstr "启用严格的（SGML）HTML 注释处理"
+
+#: src/help_timeout
+msgid "utwget.help_timeout"
+msgstr "将所有超时值设为 SECONDS"
+
+#: src/help_timestamping
+msgid "utwget.help_timestamping"
+msgstr "只获取比本地文件新的文件"
+
+#: src/help_tries
+msgid "utwget.help_tries"
+msgstr "设置重试次数为 NUMBER"
+
+#: src/help_trust_server_names
+msgid "utwget.help_trust_server_names"
+msgstr "重定向时信任服务器名称"
+
+#: src/help_unlink
+msgid "utwget.help_unlink"
+msgstr "写入前删除文件"
+
+#: src/help_usage
+msgid "utwget.help_usage"
+msgstr "用法： utwget [选项]... [URL]..."
+
+#: src/help_use_askpass
+msgid "utwget.help_use_askpass"
+msgstr "使用 PROGRAM 询问密码"
+
+#: src/help_user
+msgid "utwget.help_user"
+msgstr "将 ftp 和 http 的用户名均设置为 USER"
+
+#: src/help_user_agent
+msgid "utwget.help_user_agent"
+msgstr "标识为 AGENT 而非 Wget/VERSION"
+
+#: src/help_verbose
+msgid "utwget.help_verbose"
+msgstr "详细输出（默认）"
+
+#: src/help_version
+msgid "utwget.help_version"
+msgstr "显示此版本"
+
+#: src/help_wait
+msgid "utwget.help_wait"
+msgstr "每次获取间隔等待 SECONDS"
+
+#: src/help_waitretry
+msgid "utwget.help_waitretry"
+msgstr "重试间隔等待 SECONDS"
+
+#: src/help_warc_cdx
+msgid "utwget.help_warc_cdx"
+msgstr "写入 CDX 索引文件"
+
+#: src/help_warc_compression
+msgid "utwget.help_warc_compression"
+msgstr "启用 WARC 压缩"
+
+#: src/help_warc_dedup
+msgid "utwget.help_warc_dedup"
+msgstr "加载 CDX 文件用于去重"
+
+#: src/help_warc_digests
+msgid "utwget.help_warc_digests"
+msgstr "启用 WARC 摘要"
+
+#: src/help_warc_file
+msgid "utwget.help_warc_file"
+msgstr "将 WARC 保存到 FILENAME"
+
+#: src/help_warc_header
+msgid "utwget.help_warc_header"
+msgstr "添加自定义 WARC 头"
+
+#: src/help_warc_keep_log
+msgid "utwget.help_warc_keep_log"
+msgstr "在 WARC 中保留日志文件"
+
+#: src/help_warc_maxsize
+msgid "utwget.help_warc_maxsize"
+msgstr "设置最大 WARC 文件大小为 NUMBER"
+
+#: src/help_warc_options
+msgid "utwget.help_warc_options"
+msgstr "WARC 选项"
+
+#: src/help_warc_temp_dir
+msgid "utwget.help_warc_temp_dir"
+msgstr "WARC 文件的临时目录"
+
+#: src/help_xattr
+msgid "utwget.help_xattr"
+msgstr "设置扩展属性"
+
+#: src/locale
+msgid "utwget.locale"
+msgstr "Locale:\n    gettext 目录（locales/）：en、zh-CN"
+
+#: src/progress_downloaded
+msgid "utwget.progress_downloaded"
+msgstr "已下载: %{bytes} 字节，共 %{files} 个文件"
+
+#: src/progress_elapsed
+msgid "utwget.progress_elapsed"
+msgstr "  用时 %{time}"
+
+#: src/progress_eta
+msgid "utwget.progress_eta"
+msgstr "  剩余 %{time}"
+
+#: src/progress_finished
+msgid "utwget.progress_finished"
+msgstr "完成 --"
+
+#: src/progress_speed
+msgid "utwget.progress_speed"
+msgstr "速度: %{speed}"
+
+#: src/progress_time
+msgid "utwget.progress_time"
+msgstr "总用时: %{duration}"
+
+#: src/proxy_connecting
+msgid "utwget.proxy_connecting"
+msgstr "正在连接代理 %{host}:%{port}"
+
+#: src/proxy_tunnel
+msgid "utwget.proxy_tunnel"
+msgstr "正在建立到 %{host}:%{port} 的隧道"
+
+#: src/recursive_depth
+msgid "utwget.recursive_depth"
+msgstr "深度: %{depth}"
+
+#: src/recursive_entering
+msgid "utwget.recursive_entering"
+msgstr "进入目录 %{dir}"
+
+#: src/recursive_following
+msgid "utwget.recursive_following"
+msgstr "跟随 %{url} 中的链接"
+
+#: src/recursive_leaving
+msgid "utwget.recursive_leaving"
+msgstr "离开目录 %{dir}"
+
+#: src/request_sent
+msgid "utwget.request_sent"
+msgstr "已发送请求，等待响应..."
+
+#: src/response_saved
+msgid "utwget.response_saved"
+msgstr "服务器响应已保存到 %{path}"
+
+#: src/resume_complete
+msgid "utwget.resume_complete"
+msgstr "下载已完成"
+
+#: src/resume_partial
+msgid "utwget.resume_partial"
+msgstr "检测到部分下载，从字节 %{pos} 继续"
+
+#: src/signal_graceful
+msgid "utwget.signal_graceful"
+msgstr "收到终止信号，正在优雅关闭..."
+
+#: src/signal_interrupted
+msgid "utwget.signal_interrupted"
+msgstr "已中断。正在保存当前下载状态..."
+
+#: src/spider_broken
+msgid "utwget.spider_broken"
+msgstr "远程文件不存在——链接已损坏！"
+
+#: src/spider_exists
+msgid "utwget.spider_exists"
+msgstr "存在远程文件。"
+
+#: src/status_already_exists
+msgid "utwget.status_already_exists"
+msgstr "文件已存在；不再获取。"
+
+#: src/status_connecting
+msgid "utwget.status_connecting"
+msgstr "正在连接 %{host}:%{port}"
+
+#: src/status_download_complete
+msgid "utwget.status_download_complete"
+msgstr "下载完成"
+
+#: src/status_downloading
+msgid "utwget.status_downloading"
+msgstr "正在下载"
+
+#: src/status_fully_retrieved
+msgid "utwget.status_fully_retrieved"
+msgstr "文件已完整获取；无需操作。"
+
+#: src/status_not_modified
+msgid "utwget.status_not_modified"
+msgstr "服务器文件未修改"
+
+#: src/status_redirect
+msgid "utwget.status_redirect"
+msgstr "重定向到 %{url}"
+
+#: src/status_redirected_to
+msgid "utwget.status_redirected_to"
+msgstr "重定向到: %{url}"
+
+#: src/status_resolving
+msgid "utwget.status_resolving"
+msgstr "正在解析 %{host}..."
+
+#: src/status_saved
+msgid "utwget.status_saved"
+msgstr "%{timestamp} (%{speed}) - 已保存 \"%{url}\" [%{downloaded}/%{total}]"
+
+#: src/status_saved_to
+msgid "utwget.status_saved_to"
+msgstr "已保存到: %{path}"
+
+#: src/status_skipping
+msgid "utwget.status_skipping"
+msgstr "跳过 %{url}: %{reason}"
+
+#: src/version
+msgid "utwget.version"
+msgstr "utwget 0.1.0 - Rust 重构版 GNU Wget 1.21.4"
+
+#: src/warning_config_error
+msgid "utwget.warning_config_error"
+msgstr "警告: 应用 %{path} 时出错: %{error}"
+
+#: src/warning_config_read_error
+msgid "utwget.warning_config_read_error"
+msgstr "警告: 读取 %{path} 时出错: %{error}"
+
+#: src/warning_failed_permissions
+msgid "utwget.warning_failed_permissions"
+msgstr "无法设置 %{path} 的权限: %{error}"
+
+#: src/warning_failed_set_xattr
+msgid "utwget.warning_failed_set_xattr"
+msgstr "无法设置 %{path} 的扩展属性: %{error}"
+
+#: src/warning_partial_download
+msgid "utwget.warning_partial_download"
+msgstr "警告: 部分下载已完成"
+
+#: src/warning_start_pos_continue
+msgid "utwget.warning_start_pos_continue"
+msgstr "不建议同时指定 --start-pos 与 --continue，已禁用 --continue。"
+
+#: src/wgetrc_system
+msgid "utwget.wgetrc_system"
+msgstr "Wgetrc:\n    /etc/wgetrc（系统）"
+

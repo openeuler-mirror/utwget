@@ -1,0 +1,985 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: utwget 0.1.0\n"
+"Report-Msgid-Bugs-To: https://github.com/anomalyco/utwget/issues\n"
+"POT-Creation-Date: 2026-09-24 00:31+0000\n"
+"PO-Revision-Date: 2026-09-24 00:31+0000\n"
+"Last-Translator: utwget maintainers\n"
+"Language-Team: utwget maintainers\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=n>1;\n"
+#: src/auth_password_prompt
+msgid "utwget.auth_password_prompt"
+msgstr "Password for %{user}: "
+
+#: src/auth_password_prompt_default
+msgid "utwget.auth_password_prompt_default"
+msgstr "Password: "
+
+#: src/auth_username_prompt
+msgid "utwget.auth_username_prompt"
+msgstr "Username: "
+
+#: src/checksum_unverified
+msgid "utwget.checksum_unverified"
+msgstr "unverified"
+
+#: src/checksum_verified
+msgid "utwget.checksum_verified"
+msgstr "verified"
+
+#: src/downloaded_info
+msgid "utwget.downloaded_info"
+msgstr "Downloaded: %{url} (%{size} bytes, checksum: %{checksum})"
+
+#: src/downloading_to
+msgid "utwget.downloading_to"
+msgstr "Downloading %{url} to %{path}"
+
+#: src/error
+msgid "utwget.error"
+msgstr "ERROR: %{reason}"
+
+#: src/error_auth_failed
+msgid "utwget.error_auth_failed"
+msgstr "Authentication failed"
+
+#: src/error_connection_refused
+msgid "utwget.error_connection_refused"
+msgstr "Connection refused"
+
+#: src/error_dns_failure
+msgid "utwget.error_dns_failure"
+msgstr "DNS resolution failed: %{host}"
+
+#: src/error_downloading
+msgid "utwget.error_downloading"
+msgstr "utwget: error downloading %{url}: %{error}"
+
+#: src/error_file_not_found
+msgid "utwget.error_file_not_found"
+msgstr "File not found: %{file}"
+
+#: src/error_invalid_header
+msgid "utwget.error_invalid_header"
+msgstr "Invalid header \"%{header}\"."
+
+#: src/error_invalid_url
+msgid "utwget.error_invalid_url"
+msgstr "Invalid URL: %{url}"
+
+#: src/error_network
+msgid "utwget.error_network"
+msgstr "Network error: %{reason}"
+
+#: src/error_no_url
+msgid "utwget.error_no_url"
+msgstr "No URLs specified"
+
+#: src/error_read_failed
+msgid "utwget.error_read_failed"
+msgstr "Read failed: %{reason}"
+
+#: src/error_ssl
+msgid "utwget.error_ssl"
+msgstr "SSL error: %{reason}"
+
+#: src/error_timeout
+msgid "utwget.error_timeout"
+msgstr "Connection timed out"
+
+#: src/error_too_many_redirects
+msgid "utwget.error_too_many_redirects"
+msgstr "too many redirects"
+
+#: src/error_write_failed
+msgid "utwget.error_write_failed"
+msgstr "Write failed: %{reason}"
+
+#: src/help_accept
+msgid "utwget.help_accept"
+msgstr "comma-separated list of accepted extensions"
+
+#: src/help_accept_regex
+msgid "utwget.help_accept_regex"
+msgstr "regex matching accepted URLs"
+
+#: src/help_adjust_extension
+msgid "utwget.help_adjust_extension"
+msgstr "save HTML/CSS documents with proper extensions"
+
+#: src/help_append_output
+msgid "utwget.help_append_output"
+msgstr "append messages to FILE"
+
+#: src/help_ask_password
+msgid "utwget.help_ask_password"
+msgstr "ask for password interactively"
+
+#: src/help_auth_no_challenge
+msgid "utwget.help_auth_no_challenge"
+msgstr "use Basic auth without challenge"
+
+#: src/help_background
+msgid "utwget.help_background"
+msgstr "go to background just after startup"
+
+#: src/help_backup_converted
+msgid "utwget.help_backup_converted"
+msgstr "before converting file X, back up as X.orig"
+
+#: src/help_backups
+msgid "utwget.help_backups"
+msgstr "make numbered backups (N=1..9, default 1) before overwriting"
+
+#: src/help_base
+msgid "utwget.help_base"
+msgstr "base URL resolves <base> tags in HTML"
+
+#: src/help_bind_address
+msgid "utwget.help_bind_address"
+msgstr "bind address for outgoing connections"
+
+#: src/help_block_private_redirects
+msgid "utwget.help_block_private_redirects"
+msgstr "block redirects to private/loopback IPs (SSRF protection)"
+
+#: src/help_body_data
+msgid "utwget.help_body_data"
+msgstr "send STRING as data. Requires --method to be set"
+
+#: src/help_body_file
+msgid "utwget.help_body_file"
+msgstr "send contents of FILE as data. Requires --method to be set"
+
+#: src/help_ca_certificate
+msgid "utwget.help_ca_certificate"
+msgstr "file with the bundle of CAs"
+
+#: src/help_ca_directory
+msgid "utwget.help_ca_directory"
+msgstr "CA certificate directory"
+
+#: src/help_certificate
+msgid "utwget.help_certificate"
+msgstr "client certificate file"
+
+#: src/help_certificate_type
+msgid "utwget.help_certificate_type"
+msgstr "certificate type"
+
+#: src/help_ciphers
+msgid "utwget.help_ciphers"
+msgstr "Set the priority string (GnuTLS) or cipher list string (OpenSSL) directly."
+
+#: src/help_compression
+msgid "utwget.help_compression"
+msgstr "choose compression, one of auto, gzip and none"
+
+#: src/help_concurrency
+msgid "utwget.help_concurrency"
+msgstr "number of concurrent downloads (utwget extension)"
+
+#: src/help_config
+msgid "utwget.help_config"
+msgstr "specify custom config file"
+
+#: src/help_connect_timeout
+msgid "utwget.help_connect_timeout"
+msgstr "set the connect timeout to SECS"
+
+#: src/help_content_disposition
+msgid "utwget.help_content_disposition"
+msgstr "use Content-Disposition to determine filename"
+
+#: src/help_content_on_error
+msgid "utwget.help_content_on_error"
+msgstr "output server content even on server errors"
+
+#: src/help_continue
+msgid "utwget.help_continue"
+msgstr "resume getting a partially-downloaded file"
+
+#: src/help_convert_file_only
+msgid "utwget.help_convert_file_only"
+msgstr "only convert file name part of links"
+
+#: src/help_convert_links
+msgid "utwget.help_convert_links"
+msgstr "make links in downloaded HTML or CSS point to local files"
+
+#: src/help_crl_file
+msgid "utwget.help_crl_file"
+msgstr "certificate revocation list file"
+
+#: src/help_cut_dirs
+msgid "utwget.help_cut_dirs"
+msgstr "ignore NUMBER remote directory components"
+
+#: src/help_debug
+msgid "utwget.help_debug"
+msgstr "print lots of debugging information"
+
+#: src/help_default_page
+msgid "utwget.help_default_page"
+msgstr "change default page name (normally 'index.html')"
+
+#: src/help_delete_after
+msgid "utwget.help_delete_after"
+msgstr "delete file after download"
+
+#: src/help_directories
+msgid "utwget.help_directories"
+msgstr "Directories"
+
+#: src/help_directory_prefix
+msgid "utwget.help_directory_prefix"
+msgstr "save files to PREFIX/.."
+
+#: src/help_dns_timeout
+msgid "utwget.help_dns_timeout"
+msgstr "set the DNS timeout to SECS"
+
+#: src/help_domains
+msgid "utwget.help_domains"
+msgstr "comma-separated list of accepted domains"
+
+#: src/help_download
+msgid "utwget.help_download"
+msgstr "Download"
+
+#: src/help_email
+msgid "utwget.help_email"
+msgstr "Email bug reports, questions and discussions to <bug-wget@gnu.org>."
+
+#: src/help_exclude_directories
+msgid "utwget.help_exclude_directories"
+msgstr "list of excluded directories"
+
+#: src/help_exclude_domains
+msgid "utwget.help_exclude_domains"
+msgstr "comma-separated list of rejected domains"
+
+#: src/help_execute
+msgid "utwget.help_execute"
+msgstr "execute a \".wgetrc\" command"
+
+#: src/help_follow_ftp
+msgid "utwget.help_follow_ftp"
+msgstr "follow FTP links from HTML documents"
+
+#: src/help_follow_tags
+msgid "utwget.help_follow_tags"
+msgstr "comma-separated list of HTML tags to follow when recursing"
+
+#: src/help_force_directories
+msgid "utwget.help_force_directories"
+msgstr "force creation of directories"
+
+#: src/help_force_html
+msgid "utwget.help_force_html"
+msgstr "treat input file as HTML"
+
+#: src/help_ftp_options
+msgid "utwget.help_ftp_options"
+msgstr "FTP options"
+
+#: src/help_ftp_password
+msgid "utwget.help_ftp_password"
+msgstr "set ftp password to PASS"
+
+#: src/help_ftp_user
+msgid "utwget.help_ftp_user"
+msgstr "set ftp user to USER"
+
+#: src/help_ftps_clear_data_connection
+msgid "utwget.help_ftps_clear_data_connection"
+msgstr "clear data connection"
+
+#: src/help_ftps_fallback_to_ftp
+msgid "utwget.help_ftps_fallback_to_ftp"
+msgstr "fallback to FTP if FTPS fails"
+
+#: src/help_ftps_implicit
+msgid "utwget.help_ftps_implicit"
+msgstr "use implicit FTPS"
+
+#: src/help_ftps_resume_ssl
+msgid "utwget.help_ftps_resume_ssl"
+msgstr "resume TLS session"
+
+#: src/help_header
+msgid "utwget.help_header"
+msgstr "insert STRING among the headers"
+
+#: src/help_help
+msgid "utwget.help_help"
+msgstr "print this help"
+
+#: src/help_hsts_file
+msgid "utwget.help_hsts_file"
+msgstr "HSTS database path (overrides the default)"
+
+#: src/help_hsts_options
+msgid "utwget.help_hsts_options"
+msgstr "HSTS options"
+
+#: src/help_http1_1
+msgid "utwget.help_http1_1"
+msgstr "force HTTP/1.1 usage (disable HTTP/2)"
+
+#: src/help_http2
+msgid "utwget.help_http2"
+msgstr "force HTTP/2 usage (utwget extension)"
+
+#: src/help_http_options
+msgid "utwget.help_http_options"
+msgstr "HTTP options"
+
+#: src/help_http_password
+msgid "utwget.help_http_password"
+msgstr "set http password to PASS"
+
+#: src/help_http_user
+msgid "utwget.help_http_user"
+msgstr "set http user to USER"
+
+#: src/help_https_only
+msgid "utwget.help_https_only"
+msgstr "only follow secure HTTPS links"
+
+#: src/help_https_options
+msgid "utwget.help_https_options"
+msgstr "HTTPS (SSL/TLS) options"
+
+#: src/help_ignore_case
+msgid "utwget.help_ignore_case"
+msgstr "ignore case when matching"
+
+#: src/help_ignore_length
+msgid "utwget.help_ignore_length"
+msgstr "ignore 'Content-Length' header field"
+
+#: src/help_ignore_tags
+msgid "utwget.help_ignore_tags"
+msgstr "comma-separated list of HTML tags to ignore when recursing"
+
+#: src/help_include_directories
+msgid "utwget.help_include_directories"
+msgstr "list of allowed directories"
+
+#: src/help_inet4_only
+msgid "utwget.help_inet4_only"
+msgstr "connect only to IPv4 addresses"
+
+#: src/help_inet6_only
+msgid "utwget.help_inet6_only"
+msgstr "connect only to IPv6 addresses"
+
+#: src/help_input_file
+msgid "utwget.help_input_file"
+msgstr "read URLs from FILE"
+
+#: src/help_input_metalink
+msgid "utwget.help_input_metalink"
+msgstr "read Metalink from FILE"
+
+#: src/help_keep_session_cookies
+msgid "utwget.help_keep_session_cookies"
+msgstr "keep session cookies"
+
+#: src/help_level
+msgid "utwget.help_level"
+msgstr "maximum recursion depth (inf or 0 for infinite)"
+
+#: src/help_limit_rate
+msgid "utwget.help_limit_rate"
+msgstr "limit download rate to RATE"
+
+#: src/help_load_cookies
+msgid "utwget.help_load_cookies"
+msgstr "load cookies from FILE before session"
+
+#: src/help_local_encoding
+msgid "utwget.help_local_encoding"
+msgstr "set local encoding"
+
+#: src/help_logging
+msgid "utwget.help_logging"
+msgstr "Logging and input file"
+
+#: src/help_mandatory
+msgid "utwget.help_mandatory"
+msgstr "Mandatory arguments to long options are mandatory for short options too."
+
+#: src/help_max_redirect
+msgid "utwget.help_max_redirect"
+msgstr "maximum number of redirections allowed per page"
+
+#: src/help_metalink_options
+msgid "utwget.help_metalink_options"
+msgstr "Metalink options"
+
+#: src/help_metalink_over_http
+msgid "utwget.help_metalink_over_http"
+msgstr "use Metalink from HTTP response headers"
+
+#: src/help_method
+msgid "utwget.help_method"
+msgstr "use HTTP method in the request (GET, POST, PUT, etc.)"
+
+#: src/help_mirror
+msgid "utwget.help_mirror"
+msgstr "turn on options suitable for mirroring"
+
+#: src/help_no_cache
+msgid "utwget.help_no_cache"
+msgstr "disallow server-cached data"
+
+#: src/help_no_check_certificate
+msgid "utwget.help_no_check_certificate"
+msgstr "don't validate the server's certificate"
+
+#: src/help_no_clobber
+msgid "utwget.help_no_clobber"
+msgstr "skip downloads that appear download already done"
+
+#: src/help_no_config
+msgid "utwget.help_no_config"
+msgstr "disable loading of config file"
+
+#: src/help_no_cookies
+msgid "utwget.help_no_cookies"
+msgstr "don't use cookies"
+
+#: src/help_no_directories
+msgid "utwget.help_no_directories"
+msgstr "don't create directories"
+
+#: src/help_no_dns_cache
+msgid "utwget.help_no_dns_cache"
+msgstr "disable DNS cache"
+
+#: src/help_no_glob
+msgid "utwget.help_no_glob"
+msgstr "turn off FTP file name globbing"
+
+#: src/help_no_host_directories
+msgid "utwget.help_no_host_directories"
+msgstr "don't create host directories"
+
+#: src/help_no_hsts
+msgid "utwget.help_no_hsts"
+msgstr "disable HSTS"
+
+#: src/help_no_http_keep_alive
+msgid "utwget.help_no_http_keep_alive"
+msgstr "disable HTTP keep-alive (persistent connections)"
+
+#: src/help_no_if_modified_since
+msgid "utwget.help_no_if_modified_since"
+msgstr "don't send conditional If-Modified-Since headers"
+
+#: src/help_no_iri
+msgid "utwget.help_no_iri"
+msgstr "disable IRI support"
+
+#: src/help_no_netrc
+msgid "utwget.help_no_netrc"
+msgstr "disable parsing of .netrc"
+
+#: src/help_no_parent
+msgid "utwget.help_no_parent"
+msgstr "don't ascend to the parent directory"
+
+#: src/help_no_passive_ftp
+msgid "utwget.help_no_passive_ftp"
+msgstr "disable the \"passive\" transfer mode"
+
+#: src/help_no_proxy
+msgid "utwget.help_no_proxy"
+msgstr "use the proxy directly"
+
+#: src/help_no_remove_listing
+msgid "utwget.help_no_remove_listing"
+msgstr "don't remove the temporary .listing files"
+
+#: src/help_no_use_server_timestamps
+msgid "utwget.help_no_use_server_timestamps"
+msgstr "don't set local file's timestamp to server's"
+
+#: src/help_no_verbose
+msgid "utwget.help_no_verbose"
+msgstr "turn off verboseness, but not quiet"
+
+#: src/help_no_warc_compression
+msgid "utwget.help_no_warc_compression"
+msgstr "disable WARC compression"
+
+#: src/help_no_warc_digests
+msgid "utwget.help_no_warc_digests"
+msgstr "disable WARC digests"
+
+#: src/help_no_warc_keep_log
+msgid "utwget.help_no_warc_keep_log"
+msgstr "do not keep log file in WARC"
+
+#: src/help_output_document
+msgid "utwget.help_output_document"
+msgstr "save all documents to FILE"
+
+#: src/help_output_file
+msgid "utwget.help_output_file"
+msgstr "log messages to FILE"
+
+#: src/help_page_requisites
+msgid "utwget.help_page_requisites"
+msgstr "get all images, etc. needed to display HTML page"
+
+#: src/help_password
+msgid "utwget.help_password"
+msgstr "set both ftp and http password to PASS"
+
+#: src/help_pinnedpubkey
+msgid "utwget.help_pinnedpubkey"
+msgstr "public key SHA256 pin (sha256//BASE64) or PEM/DER file"
+
+#: src/help_post_data
+msgid "utwget.help_post_data"
+msgstr "use the POST method; send STRING as the data"
+
+#: src/help_post_file
+msgid "utwget.help_post_file"
+msgstr "use the POST method; send contents of FILE"
+
+#: src/help_prefer_family
+msgid "utwget.help_prefer_family"
+msgstr "prefer address family"
+
+#: src/help_preferred_location
+msgid "utwget.help_preferred_location"
+msgstr "prefer mirrors located in LOCALE"
+
+#: src/help_preferred_protocols
+msgid "utwget.help_preferred_protocols"
+msgstr "allowed mirror protocols, comma-separated"
+
+#: src/help_preserve_permissions
+msgid "utwget.help_preserve_permissions"
+msgstr "preserve file permissions"
+
+#: src/help_private_key
+msgid "utwget.help_private_key"
+msgstr "private key file"
+
+#: src/help_private_key_type
+msgid "utwget.help_private_key_type"
+msgstr "private key type"
+
+#: src/help_progress
+msgid "utwget.help_progress"
+msgstr "select progress gauge type"
+
+#: src/help_protocol_directories
+msgid "utwget.help_protocol_directories"
+msgstr "use protocol name in directories"
+
+#: src/help_proxy_password
+msgid "utwget.help_proxy_password"
+msgstr "set proxy password to PASS"
+
+#: src/help_proxy_user
+msgid "utwget.help_proxy_user"
+msgstr "set proxy user to USER"
+
+#: src/help_quiet
+msgid "utwget.help_quiet"
+msgstr "quiet (no output)"
+
+#: src/help_quota
+msgid "utwget.help_quota"
+msgstr "set retrieval quota to NUMBER"
+
+#: src/help_random_wait
+msgid "utwget.help_random_wait"
+msgstr "wait from 0.5*WAIT...1.5*WAIT seconds between retrievals"
+
+#: src/help_read_timeout
+msgid "utwget.help_read_timeout"
+msgstr "set the read timeout to SECS"
+
+#: src/help_recursive
+msgid "utwget.help_recursive"
+msgstr "specify recursive download"
+
+#: src/help_recursive_accept
+msgid "utwget.help_recursive_accept"
+msgstr "Recursive accept/reject"
+
+#: src/help_recursive_download
+msgid "utwget.help_recursive_download"
+msgstr "Recursive download"
+
+#: src/help_referer
+msgid "utwget.help_referer"
+msgstr "set Referer header"
+
+#: src/help_regex_type
+msgid "utwget.help_regex_type"
+msgstr "regular expression type"
+
+#: src/help_reject
+msgid "utwget.help_reject"
+msgstr "comma-separated list of rejected extensions"
+
+#: src/help_reject_regex
+msgid "utwget.help_reject_regex"
+msgstr "regex matching rejected URLs"
+
+#: src/help_reject_tags
+msgid "utwget.help_reject_tags"
+msgstr "comma-separated list of tags to not follow"
+
+#: src/help_rejected_log
+msgid "utwget.help_rejected_log"
+msgstr "log where URLs are rejected before download"
+
+#: src/help_relative
+msgid "utwget.help_relative"
+msgstr "follow relative links only"
+
+#: src/help_remote_encoding
+msgid "utwget.help_remote_encoding"
+msgstr "set remote encoding"
+
+#: src/help_report_speed
+msgid "utwget.help_report_speed"
+msgstr "output speed as either TYPE or TOTAL AVG"
+
+#: src/help_restrict_file_names
+msgid "utwget.help_restrict_file_names"
+msgstr "restrict file names"
+
+#: src/help_retr_symlinks
+msgid "utwget.help_retr_symlinks"
+msgstr "traverse symlinks and retrieve pointed-to files"
+
+#: src/help_retry_connrefused
+msgid "utwget.help_retry_connrefused"
+msgstr "retry even if connection is refused"
+
+#: src/help_retry_on_host_error
+msgid "utwget.help_retry_on_host_error"
+msgstr "retry on host error"
+
+#: src/help_retry_on_http_error
+msgid "utwget.help_retry_on_http_error"
+msgstr "retry on server error matching ERRORS"
+
+#: src/help_robots
+msgid "utwget.help_robots"
+msgstr "use robots.txt"
+
+#: src/help_save_cookies
+msgid "utwget.help_save_cookies"
+msgstr "save cookies to FILE after session"
+
+#: src/help_save_headers
+msgid "utwget.help_save_headers"
+msgstr "save the HTTP headers to file"
+
+#: src/help_secure_protocol
+msgid "utwget.help_secure_protocol"
+msgstr "choose secure protocol, one of auto, SSLv2, SSLv3, TLSv1, TLSv1_1, TLSv1_2, TLSv1_3 and PFS"
+
+#: src/help_server_response
+msgid "utwget.help_server_response"
+msgstr "print server response"
+
+#: src/help_show_progress
+msgid "utwget.help_show_progress"
+msgstr "display progress bar in any verbosity mode"
+
+#: src/help_span_hosts
+msgid "utwget.help_span_hosts"
+msgstr "go to foreign hosts when recursive"
+
+#: src/help_spider
+msgid "utwget.help_spider"
+msgstr "don't download anything"
+
+#: src/help_start_pos
+msgid "utwget.help_start_pos"
+msgstr "start getting from OFFSET bytes into file"
+
+#: src/help_startup
+msgid "utwget.help_startup"
+msgstr "Startup"
+
+#: src/help_strict_comments
+msgid "utwget.help_strict_comments"
+msgstr "turn on strict (SGML) handling of HTML comments"
+
+#: src/help_timeout
+msgid "utwget.help_timeout"
+msgstr "set all timeout values to SECONDS"
+
+#: src/help_timestamping
+msgid "utwget.help_timestamping"
+msgstr "don't re-retrieve files unless newer than local"
+
+#: src/help_tries
+msgid "utwget.help_tries"
+msgstr "set number of retries to NUMBER"
+
+#: src/help_trust_server_names
+msgid "utwget.help_trust_server_names"
+msgstr "trust server names when redirecting"
+
+#: src/help_unlink
+msgid "utwget.help_unlink"
+msgstr "remove file before writing"
+
+#: src/help_usage
+msgid "utwget.help_usage"
+msgstr "Usage: utwget [OPTION]... [URL]..."
+
+#: src/help_use_askpass
+msgid "utwget.help_use_askpass"
+msgstr "use PROGRAM for password prompts"
+
+#: src/help_user
+msgid "utwget.help_user"
+msgstr "set both ftp and http user to USER"
+
+#: src/help_user_agent
+msgid "utwget.help_user_agent"
+msgstr "identify as AGENT instead of Wget/VERSION"
+
+#: src/help_verbose
+msgid "utwget.help_verbose"
+msgstr "be verbose (this is the default)"
+
+#: src/help_version
+msgid "utwget.help_version"
+msgstr "print this version"
+
+#: src/help_wait
+msgid "utwget.help_wait"
+msgstr "wait SECONDS between retrievals"
+
+#: src/help_waitretry
+msgid "utwget.help_waitretry"
+msgstr "wait SECONDS between retries"
+
+#: src/help_warc_cdx
+msgid "utwget.help_warc_cdx"
+msgstr "write CDX index file"
+
+#: src/help_warc_compression
+msgid "utwget.help_warc_compression"
+msgstr "enable WARC compression"
+
+#: src/help_warc_dedup
+msgid "utwget.help_warc_dedup"
+msgstr "load CDX file for deduplication"
+
+#: src/help_warc_digests
+msgid "utwget.help_warc_digests"
+msgstr "enable WARC digests"
+
+#: src/help_warc_file
+msgid "utwget.help_warc_file"
+msgstr "save WARC to FILENAME"
+
+#: src/help_warc_header
+msgid "utwget.help_warc_header"
+msgstr "add custom WARC header"
+
+#: src/help_warc_keep_log
+msgid "utwget.help_warc_keep_log"
+msgstr "keep log file in WARC"
+
+#: src/help_warc_maxsize
+msgid "utwget.help_warc_maxsize"
+msgstr "set maximum WARC file size to NUMBER"
+
+#: src/help_warc_options
+msgid "utwget.help_warc_options"
+msgstr "WARC options"
+
+#: src/help_warc_temp_dir
+msgid "utwget.help_warc_temp_dir"
+msgstr "temporary directory for WARC files"
+
+#: src/help_xattr
+msgid "utwget.help_xattr"
+msgstr "set extended attributes"
+
+#: src/locale
+msgid "utwget.locale"
+msgstr "Locale:\n    gettext catalogs (locales/): en, zh-CN"
+
+#: src/progress_downloaded
+msgid "utwget.progress_downloaded"
+msgstr "Downloaded: %{bytes} bytes in %{files} files"
+
+#: src/progress_elapsed
+msgid "utwget.progress_elapsed"
+msgstr "    in %{time}"
+
+#: src/progress_eta
+msgid "utwget.progress_eta"
+msgstr "    eta %{time}"
+
+#: src/progress_finished
+msgid "utwget.progress_finished"
+msgstr "FINISHED --"
+
+#: src/progress_speed
+msgid "utwget.progress_speed"
+msgstr "Speed: %{speed}"
+
+#: src/progress_time
+msgid "utwget.progress_time"
+msgstr "Total wall clock time: %{duration}"
+
+#: src/proxy_connecting
+msgid "utwget.proxy_connecting"
+msgstr "Connecting to proxy %{host}:%{port}"
+
+#: src/proxy_tunnel
+msgid "utwget.proxy_tunnel"
+msgstr "Establishing tunnel to %{host}:%{port}"
+
+#: src/recursive_depth
+msgid "utwget.recursive_depth"
+msgstr "Depth: %{depth}"
+
+#: src/recursive_entering
+msgid "utwget.recursive_entering"
+msgstr "Entering directory %{dir}"
+
+#: src/recursive_following
+msgid "utwget.recursive_following"
+msgstr "Following links in %{url}"
+
+#: src/recursive_leaving
+msgid "utwget.recursive_leaving"
+msgstr "Leaving directory %{dir}"
+
+#: src/request_sent
+msgid "utwget.request_sent"
+msgstr "Sent request, waiting for response..."
+
+#: src/response_saved
+msgid "utwget.response_saved"
+msgstr "Server response saved to %{path}"
+
+#: src/resume_complete
+msgid "utwget.resume_complete"
+msgstr "Download already complete"
+
+#: src/resume_partial
+msgid "utwget.resume_partial"
+msgstr "Partial download detected, resuming from byte %{pos}"
+
+#: src/signal_graceful
+msgid "utwget.signal_graceful"
+msgstr "Received termination signal, shutting down gracefully..."
+
+#: src/signal_interrupted
+msgid "utwget.signal_interrupted"
+msgstr "Interrupted. Saving current download state..."
+
+#: src/spider_broken
+msgid "utwget.spider_broken"
+msgstr "Remote file does not exist -- broken link!!!"
+
+#: src/spider_exists
+msgid "utwget.spider_exists"
+msgstr "Remote file exists."
+
+#: src/status_already_exists
+msgid "utwget.status_already_exists"
+msgstr "File already exists; not retrieving."
+
+#: src/status_connecting
+msgid "utwget.status_connecting"
+msgstr "Connecting to %{host}:%{port}"
+
+#: src/status_download_complete
+msgid "utwget.status_download_complete"
+msgstr "Download complete"
+
+#: src/status_downloading
+msgid "utwget.status_downloading"
+msgstr "Downloading"
+
+#: src/status_fully_retrieved
+msgid "utwget.status_fully_retrieved"
+msgstr "The file is already fully retrieved; nothing to do."
+
+#: src/status_not_modified
+msgid "utwget.status_not_modified"
+msgstr "Server file not modified"
+
+#: src/status_redirect
+msgid "utwget.status_redirect"
+msgstr "Redirected to %{url}"
+
+#: src/status_redirected_to
+msgid "utwget.status_redirected_to"
+msgstr "Redirected to: %{url}"
+
+#: src/status_resolving
+msgid "utwget.status_resolving"
+msgstr "Resolving %{host}..."
+
+#: src/status_saved
+msgid "utwget.status_saved"
+msgstr "%{timestamp} (%{speed}) - saved \"%{url}\" [%{downloaded}/%{total}]"
+
+#: src/status_saved_to
+msgid "utwget.status_saved_to"
+msgstr "Saved to: %{path}"
+
+#: src/status_skipping
+msgid "utwget.status_skipping"
+msgstr "Skipping %{url}: %{reason}"
+
+#: src/version
+msgid "utwget.version"
+msgstr "utwget 0.1.0 - Rust rewrite of GNU Wget 1.21.4"
+
+#: src/warning_config_error
+msgid "utwget.warning_config_error"
+msgstr "warning: error applying %{path}: %{error}"
+
+#: src/warning_config_read_error
+msgid "utwget.warning_config_read_error"
+msgstr "warning: error reading %{path}: %{error}"
+
+#: src/warning_failed_permissions
+msgid "utwget.warning_failed_permissions"
+msgstr "failed to set permissions on %{path}: %{error}"
+
+#: src/warning_failed_set_xattr
+msgid "utwget.warning_failed_set_xattr"
+msgstr "failed to set xattr on %{path}: %{error}"
+
+#: src/warning_partial_download
+msgid "utwget.warning_partial_download"
+msgstr "warning: partial download completed"
+
+#: src/warning_start_pos_continue
+msgid "utwget.warning_start_pos_continue"
+msgstr "Specifying both --start-pos and --continue is not recommended; --continue will be disabled."
+
+#: src/wgetrc_system
+msgid "utwget.wgetrc_system"
+msgstr "Wgetrc:\n    /etc/wgetrc (system)"
+
