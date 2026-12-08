@@ -29,6 +29,13 @@ pub(crate) fn is_retryable(err: &RetrieveError, config: &Config) -> bool {
         }
         RetrieveError::Response(e) => {
             if let WgetError::Http { status, .. } = e {
+                // 审查 §4.3-M3：504 Gateway Timeout 默认可重试（GNU
+                // http.c:4154-4158 GATEWAYTIMEOUT → http_loop 非致命
+                // 可重试）——此前 5xx 一律走 --retry-on-http-error 门控，
+                // 代理/网关瞬时 504 直接失败。
+                if *status == 504 {
+                    return true;
+                }
                 return config.retry_on_http_error.iter().any(|&s| s == *status);
             }
             false
@@ -37,3 +44,28 @@ pub(crate) fn is_retryable(err: &RetrieveError, config: &Config) -> bool {
     }
 }
 
+
+/// 审查 §4.3-M3：504 默认可重试回归。
+#[cfg(test)]
+mod gateway_timeout_tests {
+    use super::is_retryable;
+    use crate::types::RetrieveError;
+    use std::sync::Arc;
+    use ut_core::{Config, WgetError};
+
+    #[test]
+    fn gateway_timeout_504_is_retryable_by_default() {
+        let config = Arc::new(Config::default());
+        let err = RetrieveError::Response(WgetError::Http {
+            status: 504,
+            message: "Gateway Timeout".to_string(),
+        });
+        assert!(is_retryable(&err, &config), "504 must retry (GNU http.c:4154 GATEWAYTIMEOUT nonfatal)");
+        // 其他 5xx 仍走 --retry-on-http-error 门控。
+        let err = RetrieveError::Response(WgetError::Http {
+            status: 500,
+            message: "Internal Server Error".to_string(),
+        });
+        assert!(!is_retryable(&err, &config));
+    }
+}
