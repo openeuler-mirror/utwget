@@ -404,14 +404,10 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Resu
 
     if has_post {
         if args.post_data.is_some() && args.post_file.is_some() {
-            return Err("不能同时指定 --post-data 和 --post-file".into());
+            return Err(crate::i18n::translate("utwget.error_post_data_and_file"));
         }
         if config.http.method.is_some() {
-            return Err(
-                "不能同时使用 --post-data/--post-file 和 --method。\
-                 --method 通过 --body-data 和 --body-file 选项发送数据"
-                    .into(),
-            );
+            return Err(crate::i18n::translate("utwget.error_post_and_method"));
         }
         // Auto-set method=POST (main.c:1879)
         config.http.method = Some(ut_core::types::HttpMethod::Post);
@@ -419,13 +415,10 @@ fn apply_http_and_iri_options(config: &mut ut_core::Config, args: &Args) -> Resu
 
     if has_body {
         if config.http.method.is_none() {
-            return Err(
-                "必须通过 --method=HTTP方法 指定方法才能使用 --body-data 或 --body-file"
-                    .into(),
-            );
+            return Err(crate::i18n::translate("utwget.error_body_requires_method"));
         }
         if args.body_data.is_some() && args.body_file.is_some() {
-            return Err("不能同时指定 --body-data 和 --body-file".into());
+            return Err(crate::i18n::translate("utwget.error_body_data_and_file"));
         }
     }
 

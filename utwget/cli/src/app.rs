@@ -644,18 +644,18 @@ impl App {
             };
 
             if self.config.verbose >= 1 {
-                eprintln!("Starting recursive download from: {}", parsed.display());
+                eprintln!("{}", crate::i18n::translate_with_args("utwget.starting_recursive", &[("url", parsed.display())]));
             }
 
             match recursive_retriever.retrieve_tree(&parsed.display_with_credentials()) {
                 Ok(ut_retriever::RecursiveExitStatus::Success) => {
                     if self.config.verbose >= 1 {
-                        eprintln!("Recursive download completed successfully");
+                        eprintln!("{}", crate::i18n::translate("utwget.recursive_done"));
                     }
                 }
                 Ok(ut_retriever::RecursiveExitStatus::NoUrlsFound) => {
                     if self.config.verbose >= 1 {
-                        eprintln!("No URLs found to download");
+                        eprintln!("{}", crate::i18n::translate("utwget.no_urls_found"));
                     }
                     overall_status = ExitStatus::Error;
                 }
@@ -721,8 +721,10 @@ impl App {
             };
 
             if self.config.verbose >= 1 {
-                eprintln!("Starting parallel recursive download ({} workers) from: {}",
-                    num_workers, parsed.display());
+                eprintln!("{}", crate::i18n::translate_with_args("utwget.starting_parallel", &[
+                    ("workers", num_workers.to_string()),
+                    ("url", parsed.display()),
+                ]));
             }
 
             match recursive_retriever.retrieve_tree_parallel(
@@ -730,12 +732,12 @@ impl App {
             ) {
                 Ok(ut_retriever::RecursiveExitStatus::Success) => {
                     if self.config.verbose >= 1 {
-                        eprintln!("Parallel recursive download completed successfully");
+                        eprintln!("{}", crate::i18n::translate("utwget.parallel_done"));
                     }
                 }
                 Ok(ut_retriever::RecursiveExitStatus::NoUrlsFound) => {
                     if self.config.verbose >= 1 {
-                        eprintln!("No URLs found to download");
+                        eprintln!("{}", crate::i18n::translate("utwget.no_urls_found"));
                     }
                     overall_status = ExitStatus::Error;
                 }
@@ -847,8 +849,10 @@ impl App {
                                     &body_result.link_headers,
                                     &body_result.digest_headers,
                                 ) {
-                                    eprintln!("Metalink/HTTP: {} mirror(s), {} digest(s) advertised",
-                                        mfile.resources.len(), mfile.hashes.len());
+                                    eprintln!("{}", crate::i18n::translate_with_args("utwget.metalink_http_info", &[
+                                        ("mirrors", mfile.resources.len().to_string()),
+                                        ("digests", mfile.hashes.len().to_string()),
+                                    ]));
                                     return self.process_metalink_files(vec![mfile], &output_dir);
                                 }
                             }
@@ -909,7 +913,9 @@ impl App {
         output_dir: &std::path::Path,
     ) -> Result<ExitStatus, WgetError> {
         if self.config.verbose >= 1 {
-            eprintln!("Processing Metalink file: {}", metalink_path.display());
+            eprintln!("{}", crate::i18n::translate_with_args("utwget.processing_metalink", &[
+                ("path", metalink_path.display().to_string()),
+            ]));
         }
 
         let file = fs::File::open(metalink_path)
@@ -928,10 +934,15 @@ impl App {
             match fs::remove_file(metalink_path) {
                 Ok(()) => {
                     if self.config.verbose >= 1 {
-                        eprintln!("Removing {}.", metalink_path.display());
+                        eprintln!("{}", crate::i18n::translate_with_args("utwget.removing", &[
+                            ("path", metalink_path.display().to_string()),
+                        ]));
                     }
                 }
-                Err(e) => eprintln!("Failed to unlink {}: {}", metalink_path.display(), e),
+                Err(e) => eprintln!("{}", crate::i18n::translate_with_args("utwget.failed_unlink", &[
+                    ("path", metalink_path.display().to_string()),
+                    ("error", e.to_string()),
+                ])),
             }
         }
 
@@ -948,7 +959,9 @@ impl App {
         use ut_metalink::MetalinkError;
 
         if self.config.verbose >= 1 {
-            eprintln!("Found {} file(s) in Metalink", metalink_files.len());
+            eprintln!("{}", crate::i18n::translate_with_args("utwget.found_files_in_metalink", &[
+                ("count", metalink_files.len().to_string()),
+            ]));
         }
 
         // 审查 §5.2-a：--metalink-index 消费（GNU cmd_number_inf）——

@@ -1035,3 +1035,83 @@ msgstr "最初由 Hrvoje Nikšić <hniksic@xemacs.org> 编写。"
 msgid "utwget.version_bugs"
 msgstr "请将错误报告或建议寄给 utwget 维护者。"
 
+#: src/cli/strings
+msgid "utwget.error_post_data_and_file"
+msgstr "不能同时指定 --post-data 和 --post-file"
+
+#: src/cli/strings
+msgid "utwget.error_post_and_method"
+msgstr "不能同时使用 --post-data/--post-file 和 --method。--method 通过 --body-data 和 --body-file 选项发送数据"
+
+#: src/cli/strings
+msgid "utwget.error_body_requires_method"
+msgstr "必须通过 --method=HTTP方法 指定方法才能使用 --body-data 或 --body-file"
+
+#: src/cli/strings
+msgid "utwget.error_body_data_and_file"
+msgstr "不能同时指定 --body-data 和 --body-file"
+
+#: src/cli/strings
+msgid "utwget.starting_recursive"
+msgstr "开始递归下载: %{url}"
+
+#: src/cli/strings
+msgid "utwget.recursive_done"
+msgstr "递归下载成功完成"
+
+#: src/cli/strings
+msgid "utwget.no_urls_found"
+msgstr "没有发现可下载的 URL"
+
+#: src/cli/strings
+msgid "utwget.starting_parallel"
+msgstr "开始并行递归下载（%{workers} 个 worker）: %{url}"
+
+#: src/cli/strings
+msgid "utwget.parallel_done"
+msgstr "并行递归下载成功完成"
+
+#: src/cli/strings
+msgid "utwget.metalink_http_info"
+msgstr "Metalink/HTTP: 声明了 %{mirrors} 个镜像、%{digests} 个校验和"
+
+#: src/cli/strings
+msgid "utwget.processing_metalink"
+msgstr "处理 Metalink 文件: %{path}"
+
+#: src/cli/strings
+msgid "utwget.removing"
+msgstr "删除 %{path}。"
+
+#: src/cli/strings
+msgid "utwget.failed_unlink"
+msgstr "删除失败 %{path}: %{error}"
+
+#: src/cli/strings
+msgid "utwget.found_files_in_metalink"
+msgstr "Metalink 中发现 %{count} 个文件"
+
+#: src/cli/strings
+msgid "utwget.convert_no_files"
+msgstr "没有可转换链接的文件"
+
+#: src/cli/strings
+msgid "utwget.convert_converting"
+msgstr "转换链接: %{path}"
+
+#: src/cli/strings
+msgid "utwget.convert_converted"
+msgstr "已转换 %{path} 中的 %{count} 个链接"
+
+#: src/cli/strings
+msgid "utwget.convert_css_failed"
+msgstr "utwget: warning: 转换 %{path} 中的 CSS 链接失败: %{error}"
+
+#: src/cli/strings
+msgid "utwget.convert_failed"
+msgstr "utwget: warning: 转换 %{path} 中的链接失败: %{error}"
+
+#: src/cli/strings
+msgid "utwget.convert_complete"
+msgstr "链接转换完成: %{count} 个链接已转换，%{files} 个文件失败"
+

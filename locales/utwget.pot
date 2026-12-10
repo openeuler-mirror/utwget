@@ -1035,3 +1035,83 @@ msgstr ""
 msgid "utwget.version_bugs"
 msgstr ""
 
+#: src/cli/strings
+msgid "utwget.error_post_data_and_file"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.error_post_and_method"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.error_body_requires_method"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.error_body_data_and_file"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.starting_recursive"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.recursive_done"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.no_urls_found"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.starting_parallel"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.parallel_done"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.metalink_http_info"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.processing_metalink"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.removing"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.failed_unlink"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.found_files_in_metalink"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.convert_no_files"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.convert_converting"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.convert_converted"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.convert_css_failed"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.convert_failed"
+msgstr ""
+
+#: src/cli/strings
+msgid "utwget.convert_complete"
+msgstr ""
+
