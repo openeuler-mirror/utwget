@@ -638,6 +638,9 @@ pub struct MetalinkConfig {
     pub preferred_location: Option<String>,
     /// Allowed mirror protocols in priority order (--preferred-protocols)
     pub preferred_protocols: Vec<String>,
+    /// 审查 §5.2-a：--metalink-index（GNU cmd_number_inf init.c:259）——
+    /// None/0 = 处理全部文件；N = 第 N 个（1-based）。
+    pub index: Option<i32>,
 }
 
 

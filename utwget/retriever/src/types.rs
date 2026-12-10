@@ -121,6 +121,11 @@ pub struct ResponseMeta {
     pub document_flags: DocumentFlags,
     /// Whether the connection can be kept alive.
     pub keep_alive: bool,
+    /// 审查 §5.2-a：全部 Link 头（RFC 6249 Metalink/HTTP 的权威信号，
+    /// rel=duplicate 镜像 / rel=describedby 描述）。
+    pub link_headers: Vec<String>,
+    /// 审查 §5.2-a：全部 Digest 头（RFC 3230，SHA-256=/MD5= 校验和）。
+    pub digest_headers: Vec<String>,
 }
 
 /// Result of downloading a response body.
@@ -137,6 +142,11 @@ pub struct BodyResult {
     /// Content-Type of the response (needed by metalink-over-http
     /// detection and link extraction; report 8.2-2).
     pub content_type: Option<String>,
+    /// 审查 §5.2-a：RFC 6249 Metalink/HTTP 信号（Link/Digest 头），
+    /// 供 metalink-over-http 检测与内存 metalink 构造。
+    pub link_headers: Vec<String>,
+    /// 审查 §5.2-a：RFC 3230 Digest 头。
+    pub digest_headers: Vec<String>,
     /// 审查 §4.6-M14 补完：spider 模式的文档体（内存，不入盘）——
     /// wget --spider 会取回文档解析链接后丢弃；无此字段则 spider
     /// 无法发现子链接，递归检查止步于种子 URL。

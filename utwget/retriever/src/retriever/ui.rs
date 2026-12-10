@@ -301,6 +301,8 @@ impl Retriever {
 
         let result = BodyResult {
             bytes_read: body_bytes_read,
+            link_headers: resp_meta.link_headers.clone(),
+            digest_headers: resp_meta.digest_headers.clone(),
             elapsed,
             local_file: if self.config.delete_after { None } else { Some(final_output_path) },
             content_type: resp_meta.content_type.clone(),

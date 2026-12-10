@@ -1913,6 +1913,7 @@ dependencies = [
 name = "utwget-cli"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "clap",
  "encoding_rs",
  "env_logger",

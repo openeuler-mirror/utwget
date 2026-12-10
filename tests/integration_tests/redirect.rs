@@ -36,6 +36,8 @@ fn test_redirect_count_from_response() {
         server: None,
         document_flags: ut_retriever::types::DocumentFlags::empty(),
         keep_alive: true,
+        link_headers: Vec::new(),
+        digest_headers: Vec::new(),
     };
     assert!(resp.location.is_some());
     assert_eq!(resp.location.as_deref(), Some("http://example.com/new"));
@@ -56,6 +58,8 @@ fn test_redirect_response_classification() {
         server: None,
         document_flags: ut_retriever::types::DocumentFlags::empty(),
         keep_alive: true,
+        link_headers: Vec::new(),
+        digest_headers: Vec::new(),
     };
     assert!(resp_301.location.is_some());
 
@@ -71,6 +75,8 @@ fn test_redirect_response_classification() {
         server: None,
         document_flags: ut_retriever::types::DocumentFlags::empty(),
         keep_alive: true,
+        link_headers: Vec::new(),
+        digest_headers: Vec::new(),
     };
     assert!(resp_302.location.is_some());
 
@@ -86,6 +92,8 @@ fn test_redirect_response_classification() {
         server: None,
         document_flags: ut_retriever::types::DocumentFlags::empty(),
         keep_alive: true,
+        link_headers: Vec::new(),
+        digest_headers: Vec::new(),
     };
     assert!(resp_200.location.is_none());
 }

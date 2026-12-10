@@ -824,6 +824,25 @@ impl App {
                             if ct_is_metalink || ext_is_metalink {
                                 return self.process_metalink_file(local_file, &output_dir);
                             }
+
+                            // 审查 §5.2-a：RFC 6249 Metalink/HTTP——Link 头
+                            // （rel=duplicate 镜像）与 Digest 头
+                            // （RFC 3230 校验和）为权威信号（GNU
+                            // metalink_from_http http.c:2644-2710）——此前
+                            // 只嗅探 Content-Type 与扩展名。
+                            if !body_result.link_headers.is_empty()
+                                || !body_result.digest_headers.is_empty()
+                            {
+                                if let Some(mfile) = build_metalink_from_http(
+                                    local_file.to_string_lossy().as_ref(),
+                                    &body_result.link_headers,
+                                    &body_result.digest_headers,
+                                ) {
+                                    eprintln!("Metalink/HTTP: {} mirror(s), {} digest(s) advertised",
+                                        mfile.resources.len(), mfile.hashes.len());
+                                    return self.process_metalink_files(vec![mfile], &output_dir);
+                                }
+                            }
                         }
                     }
                     Err(e) => {
@@ -880,14 +899,10 @@ impl App {
         metalink_path: &std::path::Path,
         output_dir: &std::path::Path,
     ) -> Result<ExitStatus, WgetError> {
-        use ut_metalink::MetalinkError;
-
         if self.config.verbose >= 1 {
             eprintln!("Processing Metalink file: {}", metalink_path.display());
         }
 
-        // Snapshot the config for the download closure (which is `move`
-        // and needs an owned copy).
         let file = fs::File::open(metalink_path)
             .map_err(|e| WgetError::MetalinkParse(format!("cannot open metalink file: {}", e)))?;
         let reader = std::io::BufReader::new(file);
@@ -895,9 +910,54 @@ impl App {
         let metalink_files = MetalinkParser::parse(reader)
             .map_err(|e| WgetError::MetalinkParse(format!("parse error: {}", e)))?;
 
+        let status = self.process_metalink_files(metalink_files, output_dir)?;
+
+        // Remove the metalink file itself after processing when
+        // --delete-after is set (GNU wget retr.c:1297-1302 removes the
+        // retrieved file in retrieve_from_file under the same condition).
+        if self.config.delete_after {
+            match fs::remove_file(metalink_path) {
+                Ok(()) => {
+                    if self.config.verbose >= 1 {
+                        eprintln!("Removing {}.", metalink_path.display());
+                    }
+                }
+                Err(e) => eprintln!("Failed to unlink {}: {}", metalink_path.display(), e),
+            }
+        }
+
+        Ok(status)
+    }
+
+    /// 审查 §5.2-a：Metalink 文件列表的下载管线（XML 解析与下载分离，
+    /// 供 metalink-over-http 的内存 MetalinkFile 复用同一下载管线）。
+    fn process_metalink_files(
+        &mut self,
+        metalink_files: Vec<ut_metalink::parser::MetalinkFile>,
+        output_dir: &std::path::Path,
+    ) -> Result<ExitStatus, WgetError> {
+        use ut_metalink::MetalinkError;
+
         if self.config.verbose >= 1 {
             eprintln!("Found {} file(s) in Metalink", metalink_files.len());
         }
+
+        // 审查 §5.2-a：--metalink-index 消费（GNU cmd_number_inf）——
+        // None/0 = 全部；N = 第 N 个文件（1-based），越界报错。
+        let metalink_files: Vec<_> = match self.config.metalink.index {
+            Some(n) if n > 0 => {
+                let idx = (n - 1) as usize;
+                match metalink_files.get(idx) {
+                    Some(f) => vec![f.clone()],
+                    None => {
+                        return Err(WgetError::MetalinkParse(format!(
+                            "metalink-index {} out of range ({} file(s))", n, metalink_files.len()
+                        )));
+                    }
+                }
+            }
+            _ => metalink_files,
+        };
 
         // Review bug#10: IN-PROCESS mirror downloads (GNU wget metalink.c
         // downloads mirrors in-process). The previous closure spawned
@@ -987,20 +1047,6 @@ impl App {
         }
 
         self.print_summary();
-
-        // Remove the metalink file itself after processing when
-        // --delete-after is set (GNU wget retr.c:1297-1302 removes the
-        // retrieved file in retrieve_from_file under the same condition).
-        if self.config.delete_after {
-            match fs::remove_file(metalink_path) {
-                Ok(()) => {
-                    if self.config.verbose >= 1 {
-                        eprintln!("Removing {}.", metalink_path.display());
-                    }
-                }
-                Err(e) => eprintln!("Failed to unlink {}: {}", metalink_path.display(), e),
-            }
-        }
 
         Ok(overall_status)
     }
@@ -1097,3 +1143,89 @@ impl App {
     }
 }
 
+
+/// 审查 §5.2-a：从 RFC 6249 Metalink/HTTP 信号头构造内存 MetalinkFile：
+/// - `Link: <URL>; rel=duplicate; pri=N; geo=xx` → 镜像资源（GNU
+///   metalink_from_http http.c:2644-2710 以 Link/Digest 头为权威信号）
+/// - `Digest: SHA-256=..., MD5=...`（RFC 3230，base64 值）→ 校验和
+fn build_metalink_from_http(
+    local_name: &str,
+    link_headers: &[String],
+    digest_headers: &[String],
+) -> Option<ut_metalink::parser::MetalinkFile> {
+    use ut_metalink::parser::{MetalinkFile, MetalinkResource};
+    use ut_metalink::checksum::{ChecksumType, FileChecksum};
+    use base64::Engine as _;
+
+    let mut resources = Vec::new();
+    for link in link_headers {
+        // Link: <URL>; rel=duplicate; pri=1; pref; geo=gb
+        let url = link.trim().trim_start_matches('<')
+            .split('>').next().unwrap_or("").trim();
+        if url.is_empty() {
+            continue;
+        }
+        let attrs = link.split(';').skip(1);
+        let mut is_duplicate = false;
+        let mut pri = None;
+        let mut location = None;
+        for attr in attrs {
+            let attr = attr.trim();
+            if let Some(v) = attr.strip_prefix("rel=") {
+                if v.trim().eq_ignore_ascii_case("duplicate") {
+                    is_duplicate = true;
+                }
+            } else if let Some(v) = attr.strip_prefix("pri=") {
+                pri = v.trim().parse::<i32>().ok();
+            } else if let Some(v) = attr.strip_prefix("geo=") {
+                location = Some(v.trim().to_ascii_uppercase());
+            }
+        }
+        if is_duplicate {
+            resources.push(MetalinkResource {
+                url: url.to_string(),
+                type_: url.split("://").next().map(|s| s.to_ascii_uppercase()),
+                preference: pri,
+                max_connections: None,
+                location,
+            });
+        }
+    }
+
+    let mut hashes = Vec::new();
+    for digest in digest_headers {
+        // Digest: SHA-256=base64, MD5=base64
+        for pair in digest.split(',') {
+            let pair = pair.trim();
+            let Some((alg, val)) = pair.split_once('=') else { continue };
+            let alg = alg.trim().to_ascii_lowercase();
+            let decoded = base64::engine::general_purpose::STANDARD
+                .decode(val.trim())
+                .ok()?;
+            let hex: String = decoded.iter().map(|b| format!("{:02x}", b)).collect();
+            let hash_type = match alg.as_str() {
+                "md5" => ChecksumType::Md5,
+                "sha" | "sha-1" | "sha1" => ChecksumType::Sha1,
+                "sha-256" | "sha256" => ChecksumType::Sha256,
+                "sha-512" | "sha512" => ChecksumType::Sha512,
+                _ => continue,
+            };
+            hashes.push(FileChecksum { hash_type, expected: hex });
+        }
+    }
+
+    if resources.is_empty() && hashes.is_empty() {
+        return None;
+    }
+
+    Some(MetalinkFile {
+        name: local_name.to_string(),
+        size: None,
+        hashes,
+        pieces: Vec::new(),
+        resources,
+        identity: None,
+        version: None,
+        description: None,
+    })
+}

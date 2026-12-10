@@ -847,6 +847,8 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
         }
         config.metalink.preferred_location = args.preferred_location.clone();
         config.metalink.preferred_protocols = args.preferred_protocols.clone();
+        // 审查 §5.2-a：--metalink-index 消费（此前缺失）。
+        config.metalink.index = args.metalink_index;
     }
 
     // --progress may carry colon params (bar:force, dot:bytes=N...); the
