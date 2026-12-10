@@ -926,6 +926,10 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
     if args._no_retry_on_host_error { config.retry_on_host_error = false; }
     if args._no_spider { config.recursive.spider = false; }
     if args.strict_comments {
+        // 审查 §5.1-中3：--strict-comments 静默 no-op 告警——lol_html
+        // 只支持浏览器宽松规则（C 版 MHT_STRICT_COMMENTS 真实改变
+        // 解析行为）；至少显式告知用户该开关不生效。
+        eprintln!("utwget: WARNING: --strict-comments is not effective: the HTML rewriter (lol_html) only implements browser-lenient comment rules.");
         config.recursive.strict_comments = true;
     }
     if args._no_strict_comments {
