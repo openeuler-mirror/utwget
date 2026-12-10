@@ -288,7 +288,14 @@ fn convert_does_not_touch_meta_or_base_href() {
 
     let converted = std::fs::read_to_string(&in_path).unwrap();
     assert!(converted.contains("<base href=\"http://x.com/dir/\">"), "base href must survive: {}", converted);
-    assert!(converted.contains("content=\"5; url=http://x.com/next.html\""), "meta content must survive: {}", converted);
+    // 审查 §5.1-中2：meta refresh 目标**转换**（GNU
+    // replace_attr_refresh_hack）——此前直接 return，-k 后跳转页
+    // 离线仍指远程（原断言固化了旧行为）。
+    assert!(
+        !converted.contains("url=http://x.com/next.html") && converted.contains("next.html"),
+        "meta refresh URL must be converted to a relative path: {}",
+        converted
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

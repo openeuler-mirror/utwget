@@ -6,7 +6,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use lol_html::element;
+use lol_html::{element, text};
 use lol_html::{HtmlRewriter, Settings, MemorySettings};
 
 
@@ -131,6 +131,151 @@ fn build_convert_selector() -> String {
         }
     }
     pairs.join(", ")
+}
+
+/// 审查 §5.1-中2：单个 URL 的转换（relative 路径 / --convert-file-only
+/// 的 basename 嫁接）；未命中映射返回 None。供属性循环与 srcset/
+/// meta refresh/style 改写共用（此前 per-URL 逻辑内联在属性循环里，
+/// srcset/meta/style 的转换无从复用）。
+#[allow(clippy::too_many_arguments)]
+fn convert_url_value(
+    original_url: &str,
+    base: Option<&ut_core::url::ParsedUrl>,
+    url_to_local: &std::collections::HashMap<String, String>,
+    convert_file_only: bool,
+    current_dir: &std::path::Path,
+) -> Option<String> {
+    let original_url = original_url.trim();
+    if original_url.is_empty()
+        || original_url.starts_with('#')
+        || original_url.starts_with("javascript:")
+        || original_url.starts_with("data:")
+        || original_url.starts_with("mailto:")
+        || original_url.starts_with("tel:")
+    {
+        return None;
+    }
+
+    let fragment: Option<String> = original_url
+        .split_once('#')
+        .map(|(_, f)| f.to_string());
+
+    let resolved_url: Option<String> = if crate::html_extractor::url_has_scheme(original_url) {
+        Some(original_url.to_string())
+    } else if let Some(ref b) = base {
+        b.merge(original_url).ok().map(|u| u.to_string())
+    } else {
+        None
+    };
+
+    let lookup_url = resolved_url
+        .as_deref()
+        .map(|u| u.split('#').next().unwrap_or(u).to_string());
+
+    let local_path = url_to_local.get(lookup_url.as_deref()?)?;
+
+    let target = std::path::Path::new(local_path);
+    let mut rel = if convert_file_only {
+        // --convert-file-only 的 basename 嫁接（架构 C1，对齐 wget
+        // convert_basename convert.c:489-527）。
+        let local_base = std::path::Path::new(local_path)
+            .file_name()
+            .map(|f| f.to_string_lossy().into_owned())
+            .unwrap_or_else(|| local_path.clone());
+        let org_base = original_url.rsplit('/').next().unwrap_or(original_url);
+        match original_url.rfind('/') {
+            Some(pos) if org_base != local_base => {
+                format!("{}{}", &original_url[..pos + 1], local_base)
+            }
+            _ if org_base == local_base => original_url.to_string(),
+            _ => local_base,
+        }
+    } else {
+        relative_path(current_dir, target)
+    };
+    if let Some(ref frag) = fragment {
+        rel.push('#');
+        rel.push_str(frag);
+    }
+    Some(rel)
+}
+
+/// 审查 §5.1-中2：srcset 属性值的逐 URL 转换与重组。
+fn convert_srcset_value(
+    srcset: &str,
+    base: Option<&ut_core::url::ParsedUrl>,
+    url_to_local: &std::collections::HashMap<String, String>,
+    convert_file_only: bool,
+    current_dir: &std::path::Path,
+) -> Option<String> {
+    let urls = crate::html_extractor::parse_srcset_urls(srcset);
+    if urls.is_empty() {
+        return None;
+    }
+    let mut any_converted = false;
+    let mut out = srcset.to_string();
+    for url in urls {
+        if let Some(converted) = convert_url_value(&url, base, url_to_local, convert_file_only, current_dir) {
+            out = out.replace(&url, &converted);
+            any_converted = true;
+        }
+    }
+    any_converted.then_some(out)
+}
+
+/// 审查 §5.1-中2：CSS 文本（style 属性值 / <style> 块）中 url() 引用
+/// 的转换。cssparser token 级解析（与提取侧 css_extractor 同源语义）：
+/// 裸/引号 url() 逐个转换。
+fn convert_css_text(
+    css: &str,
+    base: Option<&ut_core::url::ParsedUrl>,
+    url_to_local: &std::collections::HashMap<String, String>,
+    convert_file_only: bool,
+    current_dir: &std::path::Path,
+) -> Option<String> {
+    let urls = crate::css_extractor::extract_css_urls_from_str(css);
+    if urls.is_empty() {
+        return None;
+    }
+    let mut any_converted = false;
+    let mut out = css.to_string();
+    for url in urls {
+        // CSS 里的 url() 相对路径基于**CSS 文件**的目录解析——style
+        // 属性/<style> 块在 HTML 文档内，基于文档自身目录（current_dir）。
+        if let Some(converted) = convert_url_value(&url, base, url_to_local, convert_file_only, current_dir) {
+            out = out.replace(&url, &converted);
+            any_converted = true;
+        }
+    }
+    any_converted.then_some(out)
+}
+
+/// 审查 §5.1-中2：meta refresh content（"5; URL=..."）中 URL 的转换。
+fn convert_meta_refresh_content(
+    content: &str,
+    base: Option<&ut_core::url::ParsedUrl>,
+    url_to_local: &std::collections::HashMap<String, String>,
+    convert_file_only: bool,
+    current_dir: &std::path::Path,
+) -> Option<String> {
+    let lower = content.to_ascii_lowercase();
+    let idx = lower.find("url=")?;
+    let url_part = content[idx + 4..].trim();
+    let (url, quote): (&str, bool) = if url_part.starts_with('"') || url_part.starts_with('\'') {
+        let q = url_part.as_bytes()[0] as char;
+        let end = url_part[1..].find(q).map(|e| e + 1).unwrap_or(url_part.len());
+        (&url_part[1..end], true)
+    } else {
+        let end = url_part.find(|c: char| c == ';' || c.is_whitespace()).unwrap_or(url_part.len());
+        (&url_part[..end], false)
+    };
+    let converted = convert_url_value(url, base, url_to_local, convert_file_only, current_dir)?;
+    let tail = if quote {
+        url_part[url.len()..].trim_start_matches('"').trim_start_matches('\'')
+    } else {
+        &url_part[url.len()..]
+    };
+    Some(format!("{}{}{}{}", &content[..idx + 4], &content[idx + 4..idx + 4 + (content[idx + 4..].len() - url_part.len())], converted, tail))
 }
 
 impl Default for LinkConverter {
@@ -282,6 +427,11 @@ impl LinkConverter {
         let convert_file_only = opts.convert_file_only;
         let base_for_resolve = base_parsed.clone();
         let current_dir_owned = current_dir.to_path_buf();
+        // text! 闭包与 element! 闭包都是 move——共享捕获用 Arc 克隆
+        // （与 rewritten_a/count_a 同法）。
+        let base_t = base_for_resolve.clone();
+        let map_t = url_to_local_clone.clone();
+        let dir_t = current_dir_owned.clone();
         let convert_selector = build_convert_selector();
 
         let mut rewriter = HtmlRewriter::new(
@@ -303,11 +453,62 @@ impl LinkConverter {
                         return Ok(());
                     }
 
-                    // 审查 §3.4-A1：meta/base 参与选择器但不参与改写——
-                    // meta[content] 是条件 URL（http-equiv refresh 的判定
-                    // 在提取侧），base 由上面的 nullify 路径专门处理。
-                    if tag_str == "meta" || tag_str == "base" {
+                    // 审查 §3.4-A1：base 由 nullify 路径专门处理。
+                    if tag_str == "base" {
                         return Ok(());
+                    }
+                    // 审查 §5.1-中2：meta refresh 目标转换——此前
+                    // meta[content] 直接 return，-k 后跳转页离线仍指远程
+                    // （GNU replace_attr_refresh_hack）。
+                    if tag_str == "meta" {
+                        if let (Some(equiv), Some(content_attr)) =
+                            (el.get_attribute("http-equiv"), el.get_attribute("content"))
+                        {
+                            if equiv.eq_ignore_ascii_case("refresh") {
+                                if let Some(converted) = convert_meta_refresh_content(
+                                    &content_attr,
+                                    base_for_resolve.as_ref(),
+                                    &url_to_local_clone,
+                                    convert_file_only,
+                                    &current_dir_owned,
+                                ) {
+                                    let _ = el.set_attribute("content", &converted);
+                                }
+                            }
+                        }
+                        return Ok(());
+                    }
+
+                    // 审查 §5.1-中2：srcset 多 URL 转换——img/source 的
+                    // srcset 中的资源被下载却不被转换（URL_ATTR_MAP 无
+                    // srcset 项），-k 后断链。
+                    if matches!(tag_str, "img" | "source") {
+                        if let Some(srcset) = el.get_attribute("srcset") {
+                            if let Some(converted) = convert_srcset_value(
+                                &srcset,
+                                base_for_resolve.as_ref(),
+                                &url_to_local_clone,
+                                convert_file_only,
+                                &current_dir_owned,
+                            ) {
+                                let _ = el.set_attribute("srcset", &converted);
+                            }
+                        }
+                    }
+
+                    // 审查 §5.1-中2：style 属性中的 CSS url 转换——
+                    // 提取侧下载了 inline style 里的 url() 资源，
+                    // 转换侧不改写则 -k 后断链。
+                    if let Some(style_attr) = el.get_attribute("style") {
+                        if let Some(converted) = convert_css_text(
+                            &style_attr,
+                            base_for_resolve.as_ref(),
+                            &url_to_local_clone,
+                            convert_file_only,
+                            &current_dir_owned,
+                        ) {
+                            let _ = el.set_attribute("style", &converted);
+                        }
                     }
 
                     // 遍历该 tag 的全部 URL 属性（旧 .find() 只取第一个，
@@ -433,6 +634,22 @@ impl LinkConverter {
                         }
                     }
 
+                    Ok(())
+                }),
+                // 审查 §5.1-中2：<style> 块的 CSS url 转换——提取侧
+                // 下载了 <style> 块里的 url() 资源，转换侧不改写则
+                // -k 后断链。
+                text!("style", move |t| {
+                    if let Some(converted) = convert_css_text(
+                        t.as_str(),
+                        base_t.as_ref(),
+                        &map_t,
+                        convert_file_only,
+                        &dir_t,
+                    ) {
+                        use lol_html::html_content::ContentType;
+                        t.replace(&converted, ContentType::Text);
+                    }
                     Ok(())
                 })],
                 memory_settings: MemorySettings::default(),
