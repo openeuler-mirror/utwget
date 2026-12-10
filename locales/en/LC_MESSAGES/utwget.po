@@ -983,3 +983,55 @@ msgstr "Specifying both --start-pos and --continue is not recommended; --continu
 msgid "utwget.wgetrc_system"
 msgstr "Wgetrc:\n    /etc/wgetrc (system)"
 
+#: src/cli/version
+msgid "utwget.version_compiled"
+msgstr "utwget %{version} compiled on %{target}."
+
+#: src/cli/version
+msgid "utwget.version_title"
+msgstr "Rust rewrite of GNU Wget 1.21.4"
+
+#: src/cli/version
+msgid "utwget.version_features"
+msgstr "Feature support:"
+
+#: src/cli/version
+msgid "utwget.version_wgetrc"
+msgstr "Wgetrc:"
+
+#: src/cli/version
+msgid "utwget.version_wgetrc_system"
+msgstr "    /etc/wgetrc (system)"
+
+#: src/cli/version
+msgid "utwget.version_wgetrc_user"
+msgstr "    ~/.wgetrc (user)"
+
+#: src/cli/version
+msgid "utwget.version_build"
+msgstr "Compile: rustc %{version}"
+
+#: src/cli/version
+msgid "utwget.version_link"
+msgstr "Link: %{target}"
+
+#: src/cli/version
+msgid "utwget.version_copyright"
+msgstr "Copyright (C) 2026 utwget maintainers"
+
+#: src/cli/version
+msgid "utwget.version_license"
+msgstr "License GPLv3+: GNU GPL version 3 or later <http://www.gnu.org/licenses/gpl.html>."
+
+#: src/cli/version
+msgid "utwget.version_warranty"
+msgstr "This is free software: you are free to change and redistribute it.\nThere is NO WARRANTY, to the extent permitted by law."
+
+#: src/cli/version
+msgid "utwget.version_author"
+msgstr "Originally written by Hrvoje Nikšić <hniksic@xemacs.org>."
+
+#: src/cli/version
+msgid "utwget.version_bugs"
+msgstr "Please send bug reports and questions to the utwget maintainers."
+

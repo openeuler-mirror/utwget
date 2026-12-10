@@ -484,11 +484,17 @@ pub fn cli_main() -> ExitCode {
         // 架构 #9（功能实测）：--version 布局对齐 GNU wget——
         // 首行"名称+平台"、特性标志、Wgetrc 路径、Copyright/授权、
         // bug 报告地址。此前缺 Copyright 段与 Wgetrc 行。
-        safe_println!("utwget {} 在 {} 上编译。", env!("CARGO_PKG_VERSION"), env!("TARGET"));
+        // 审查 §5.6-高：--version 输出走 i18n（此前整体硬编码中文，
+        // 英文环境也输出中文）；Copyright 对齐 utwget 身份（此前
+        // 声称 FSF 版权——重构版的版权应为 utwget 维护者）。
+        safe_println!("{}", crate::i18n::translate_with_args("utwget.version_compiled", &[
+            ("version", env!("CARGO_PKG_VERSION").to_string()),
+            ("target", env!("TARGET").to_string()),
+        ]));
         safe_println!();
-        safe_println!("Rust 重构版 GNU Wget 1.21.4");
+        safe_println!("{}", crate::i18n::translate("utwget.version_title"));
         safe_println!();
-        safe_println!("特性支持:");
+        safe_println!("{}", crate::i18n::translate("utwget.version_features"));
         safe_println!("    +http +https +ftp +ftps");
         safe_println!("    +cookies +auth-basic +auth-digest");
 
@@ -512,21 +518,23 @@ pub fn cli_main() -> ExitCode {
         // WARC 总是可用
         safe_println!("    +warc +iri +ipv6");
         safe_println!();
-        safe_println!("Wgetrc:");
-        safe_println!("    /etc/wgetrc (系统)");
-        safe_println!("    ~/.wgetrc (用户)");
+        safe_println!("{}", crate::i18n::translate("utwget.version_wgetrc"));
+        safe_println!("{}", crate::i18n::translate("utwget.version_wgetrc_system"));
+        safe_println!("{}", crate::i18n::translate("utwget.version_wgetrc_user"));
         safe_println!();
-        safe_println!("编译: rustc {}", env!("RUSTC_VERSION"));
-        safe_println!("链接: {}", env!("TARGET"));
+        safe_println!("{}", crate::i18n::translate_with_args("utwget.version_build", &[
+            ("version", env!("RUSTC_VERSION").to_string()),
+        ]));
+        safe_println!("{}", crate::i18n::translate_with_args("utwget.version_link", &[
+            ("target", env!("TARGET").to_string()),
+        ]));
         safe_println!();
-        safe_println!("Copyright © 2015 Free Software Foundation, Inc. 或其关联公司");
-        safe_println!("授权 GPLv3+: GNU GPL 第三版或更高版本");
-        safe_println!("<http://www.gnu.org/licenses/gpl.html>。");
-        safe_println!("这是自由软件：您可以自由地更改并重新分发它。");
-        safe_println!("在法律所允许的范围内，没有任何担保。");
+        safe_println!("{}", crate::i18n::translate("utwget.version_copyright"));
+        safe_println!("{}", crate::i18n::translate("utwget.version_license"));
+        safe_println!("{}", crate::i18n::translate("utwget.version_warranty"));
         safe_println!();
-        safe_println!("最初由 Hrvoje Nikšić <hniksic@xemacs.org> 编写。");
-        safe_println!("请将错误报告或建议寄给 utwget 维护者。");
+        safe_println!("{}", crate::i18n::translate("utwget.version_author"));
+        safe_println!("{}", crate::i18n::translate("utwget.version_bugs"));
         return ExitCode::SUCCESS;
     }
 

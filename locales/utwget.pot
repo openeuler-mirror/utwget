@@ -983,3 +983,55 @@ msgstr ""
 msgid "utwget.wgetrc_system"
 msgstr ""
 
+#: src/cli/version
+msgid "utwget.version_compiled"
+msgstr ""
+
+#: src/cli/version
+msgid "utwget.version_title"
+msgstr ""
+
+#: src/cli/version
+msgid "utwget.version_features"
+msgstr ""
+
+#: src/cli/version
+msgid "utwget.version_wgetrc"
+msgstr ""
+
+#: src/cli/version
+msgid "utwget.version_wgetrc_system"
+msgstr ""
+
+#: src/cli/version
+msgid "utwget.version_wgetrc_user"
+msgstr ""
+
+#: src/cli/version
+msgid "utwget.version_build"
+msgstr ""
+
+#: src/cli/version
+msgid "utwget.version_link"
+msgstr ""
+
+#: src/cli/version
+msgid "utwget.version_copyright"
+msgstr ""
+
+#: src/cli/version
+msgid "utwget.version_license"
+msgstr ""
+
+#: src/cli/version
+msgid "utwget.version_warranty"
+msgstr ""
+
+#: src/cli/version
+msgid "utwget.version_author"
+msgstr ""
+
+#: src/cli/version
+msgid "utwget.version_bugs"
+msgstr ""
+
