@@ -1029,3 +1029,53 @@ fn wgetrc_accept_multi_arg_command_applies() {
     let config = apply_wgetrc_str("accept = *.html,*.css\n");
     assert_eq!(config.recursive.accept_patterns.len(), 2);
 }
+
+// ============================================================================
+// 审查 §5.7：wgetrc 未接线变量（此前 UnknownOption → exit 2）
+// ============================================================================
+
+#[test]
+fn test_warc_family_variables_wired() {
+    let commands = vec![
+        WgetrcCommand::OnOff("warccdx".to_string(), true),
+        WgetrcCommand::OnOff("warc-digests".to_string(), false),
+        WgetrcCommand::OnOff("warckeeplog".to_string(), true),
+        WgetrcCommand::Set("warccompression".to_string(), "off".to_string()),
+        WgetrcCommand::Set("warc-header".to_string(), "X-Foo: bar".to_string()),
+        WgetrcCommand::Set("startpos".to_string(), "100".to_string()),
+        WgetrcCommand::Set("regextype".to_string(), "posix".to_string()),
+        WgetrcCommand::Set("retryonhttperror".to_string(), "404,500".to_string()),
+        WgetrcCommand::OnOff("preservepermissions".to_string(), true),
+        WgetrcCommand::Set("certificatetype".to_string(), "asn1".to_string()),
+        WgetrcCommand::OnOff("convertfileonly".to_string(), true),
+        WgetrcCommand::Set("metalinkindex".to_string(), "2".to_string()),
+    ];
+    let mut config = Config::default();
+    let result = WgetrcParser::apply(&commands, &mut config);
+    assert!(result.is_ok(), "warc/startpos/regextype/retryonhttperror/... must be wired: {:?}", result);
+    assert!(config.warc.cdx);
+    assert!(!config.warc.digests);
+    assert!(config.warc.keep_log);
+    assert!(!config.warc.compression);
+    assert_eq!(config.warc.user_headers, vec!["X-Foo: bar".to_string()]);
+    assert_eq!(config.start_position, Some(100));
+    assert_eq!(config.recursive.regex_type, Some("posix".to_string()));
+    assert_eq!(config.retry_on_http_error, vec![404, 500]);
+    assert!(config.preserve_permissions);
+    assert_eq!(config.tls.cert_type, ut_core::types::KeyFileType::Asn1);
+    assert!(config.convert_file_only);
+    assert_eq!(config.metalink.index, Some(2));
+}
+
+#[test]
+fn test_known_gnu_variable_accept_ignored_not_fatal() {
+    // GNU 已知但未实现的变量（askpassword/egdfile 等）：接受并告警
+    // 忽略，不按未知变量 fatal。
+    let commands = vec![
+        WgetrcCommand::OnOff("askpassword".to_string(), true),
+        WgetrcCommand::Set("egdfile".to_string(), "/dev/urandom".to_string()),
+    ];
+    let mut config = Config::default();
+    let result = WgetrcParser::apply(&commands, &mut config);
+    assert!(result.is_ok(), "known GNU variables must be accept-ignored: {:?}", result);
+}
