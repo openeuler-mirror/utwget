@@ -350,7 +350,12 @@ impl HstsStore {
                 // Expect "=<digits>"
                 if let Some(val) = rest.trim_start().strip_prefix('=') {
                     if let Ok(n) = val.trim().parse::<u64>() {
-                        max_age = Some(n);
+                        // RFC 6797 §6.1：同一头内重复 max-age 取**第一个**、
+                        // 未知指令忽略——此后者覆盖前者，异常/恶意服务器
+                        // 可用第二个 max-age 缩短策略窗口（审查 §4.6-S1）。
+                        if max_age.is_none() {
+                            max_age = Some(n);
+                        }
                     }
                 }
             } else if lower == "includesubdomains" {
@@ -577,5 +582,38 @@ mod hsts_save_tests {
         let md = std::fs::metadata(&hsts_path).unwrap();
         assert_eq!(md.permissions().mode() & 0o777, 0o600, "existing 0644 must be tightened");
         let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+/// 审查 §4.6-S1：重复 max-age 取第一个回归（RFC 6797 §6.1）。
+#[cfg(test)]
+mod hsts_first_max_age_tests {
+    use super::HstsStore;
+    use crate::Scheme;
+
+    #[test]
+    fn duplicate_max_age_keeps_first_directive() {
+        let mut store = HstsStore::new();
+        // 恶意/异常服务器用第二个 max-age 缩短策略窗口——必须取第一个。
+        store.add_from_header("example.com", 443, "max-age=31536000; max-age=1");
+        let entry = store.should_upgrade("example.com", 443, crate::Scheme::Http);
+        assert_eq!(
+            entry,
+            crate::Scheme::Https,
+            "first max-age (31536000) must win over the shortened second"
+        );
+    }
+
+    #[test]
+    fn max_age_zero_deletes_entry() {
+        let mut store = HstsStore::new();
+        store.add("example.com", 443, false, 31536000);
+        // RFC 6797：max-age=0 删除条目。
+        store.add_from_header("example.com", 443, "max-age=0");
+        assert_eq!(
+            store.should_upgrade("example.com", 443, crate::Scheme::Http),
+            crate::Scheme::Http,
+            "max-age=0 must remove the entry"
+        );
     }
 }
