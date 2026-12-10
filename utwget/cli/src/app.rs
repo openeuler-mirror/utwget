@@ -74,7 +74,13 @@ impl App {
         // matches GNU wget progress.c).
         let is_interactive = io::stderr().is_terminal();
         // 架构 #2：-nv（verbose==0）不显示进度条（wget -nv 仅一行结果）。
-        let progress = if !config.quiet && config.verbose != 0 && !config.recursive.spider {
+        // 审查 §5.4-中1：--show-progress 在 quiet 模式也显示进度条
+        // （GNU main.c:1633-1646 明确支持 -q --show-progress）——此前
+        // quiet 分支硬编码 Silent，show_progress 根本到不了 bar。
+        let progress = if ((!config.quiet && config.verbose != 0)
+            || config.progress.show_progress)
+            && !config.recursive.spider
+        {
             let style = config.progress.style;
             let force_noscroll = !is_interactive;
             ut_progress::create_progress_display_with_bps(style, force_noscroll, config.report_bps)
@@ -457,13 +463,16 @@ impl App {
                     // 语义改为：非交互终端强制 Silent（管道/重定向输出
                     // 动画条无意义且污染日志），交互终端 Verbose。
                     // env 暗门保留但标记 deprecated。
-                    let style = if std::env::var("UTWGET_CONCURRENT_SILENT").is_ok() {
-                        // deprecated: use --quiet
-                        ut_core::ProgressStyle::Silent
-                    } else if !io::stderr().is_terminal() {
+                    // 审查 §5.4-中2：并发 worker 尊重用户 --progress
+                    // 样式（此前无视配置强制 Silent/Verbose，与单发路径
+                    // 行为不一致）；非交互终端仍强制 Silent（管道输出
+                    // 动画无意义）。
+                    let style = if std::env::var("UTWGET_CONCURRENT_SILENT").is_ok()
+                        || !io::stderr().is_terminal()
+                    {
                         ut_core::ProgressStyle::Silent
                     } else {
-                        ut_core::ProgressStyle::Verbose
+                        config.progress.style
                     };
                     let progress = ut_progress::create_progress_display(style, true);
                     let mut retriever = ut_retriever::Retriever::with_connection_pool(
