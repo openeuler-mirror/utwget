@@ -104,6 +104,7 @@ fn mirror_fallback_tries_next_on_checksum_failure() {
         identity: None,
         version: None,
         description: None,
+        signature: None,
     };
 
     let dir = std::env::temp_dir().join(format!("ml_fb_{}", std::process::id()));

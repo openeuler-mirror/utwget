@@ -1227,5 +1227,6 @@ fn build_metalink_from_http(
         identity: None,
         version: None,
         description: None,
+        signature: None,
     })
 }

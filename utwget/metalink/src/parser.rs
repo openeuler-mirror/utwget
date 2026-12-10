@@ -34,6 +34,17 @@ pub struct MetalinkFile {
     pub version: Option<String>,
     /// Human-readable description of the file.
     pub description: Option<String>,
+    /// 审查 §5.2-b：加密签名（<signature mediatype="application/pgp-signature">）。
+    pub signature: Option<MetalinkSignature>,
+}
+
+/// 审查 §5.2-b：Metalink 文档的加密签名元素。
+#[derive(Debug, Clone)]
+pub struct MetalinkSignature {
+    /// 签名的 mediatype（GNU 仅处理 application/pgp-signature）。
+    pub mediatype: String,
+    /// Armor 格式的签名内容。
+    pub content: String,
 }
 
 /// Represents a download resource (mirror) in a Metalink document.
@@ -204,6 +215,7 @@ impl MetalinkParser {
                                 identity: None,
                                 version: None,
                                 description: None,
+                                signature: None,
                             });
                         }
                         "size" => {
@@ -218,6 +230,26 @@ impl MetalinkParser {
                             } else if is_empty_elem {
                                 path_stack.pop();
                             }
+                        }
+                        "signature" => {
+                            // 审查 §5.2-b：<signature mediatype="..."> 解析
+                            // ——此前被静默丢弃（GNU metalink.c:702 用
+                            // gpgme 验证）。
+                            let mediatype = e
+                                .attributes()
+                                .find(|a| a.as_ref().map(|a| a.key.as_ref() == b"mediatype").unwrap_or(false))
+                                .and_then(|a| a.ok())
+                                .and_then(|a| String::from_utf8(a.value.to_vec()).ok())
+                                .unwrap_or_default();
+                            let content = if is_empty_elem {
+                                String::new()
+                            } else {
+                                read_text(&mut xml_reader, &mut buf)?
+                            };
+                            if let Some(ref mut f) = current_file {
+                                f.signature = Some(MetalinkSignature { mediatype, content });
+                            }
+                            path_stack.pop();
                         }
                         "hash" => {
                             let hash_type = e
