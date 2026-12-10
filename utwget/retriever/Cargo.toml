@@ -13,7 +13,7 @@ default = ["warc", "metalink", "compression", "hsts"]
 warc = ["dep:ut-warc"]
 metalink = ["dep:ut-metalink"]
 compression = ["dep:flate2"]
-http2 = ["ut-http/http2", "dep:tokio", "dep:tokio-rustls", "dep:rustls", "dep:webpki-roots"]
+http2 = ["ut-http/http2", "dep:tokio", "dep:tokio-rustls", "dep:rustls"]
 hsts = ["ut-core/hsts"]
 
 [dependencies]
@@ -37,6 +37,5 @@ libc = "0.2"
 tokio = { version = "1", features = ["rt", "net", "io-util", "time", "sync", "macros"], optional = true }
 tokio-rustls = { version = "0.26", optional = true, default-features = false, features = ["ring"] }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12", "logging"] }
-webpki-roots = { version = "0.26", optional = true }
 bytes = "1"
 http = "1"

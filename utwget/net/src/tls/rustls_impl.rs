@@ -234,9 +234,13 @@ impl RustlsConnector {
 
             // Load system root certificates when no custom CA is specified.
             // Try the OS native trust store first (matches GNU wget's
-            // GnuTLS behavior of using the system CA bundle), falling back
-            // to the bundled Mozilla root list if native certs are
-            // unavailable (e.g. minimal containers).
+            // GnuTLS behavior of using the system CA bundle).
+            //
+            // 审查 §4.5-A4：系统信任库为空时 fail-closed（GNU+GnuTLS
+            // 语义"加载失败即失败"）——此前静默回退 Mozilla 公共根，
+            // 私有 CA/离线环境的用户会拿到"意外信任公共根"的配置
+            // （安全 surprise）。错误信息指引用户显式传
+            // --ca-certificate/--ca-directory。
             if root_store.is_empty() {
                 let result = rustls_native_certs::load_native_certs();
                 if !result.errors.is_empty() {
@@ -246,8 +250,10 @@ impl RustlsConnector {
                     root_store.add(cert.clone()).ok();
                 }
                 if root_store.is_empty() {
-                    log::warn!("no native root certs found; falling back to Mozilla roots");
-                    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+                    return Err(TlsError::CertError(
+                        "no system root certificates available for TLS verification;                          pass --ca-certificate/--ca-directory explicitly to use a custom trust store"
+                            .to_string(),
+                    ));
                 }
             }
         }
