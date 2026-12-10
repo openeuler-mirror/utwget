@@ -1032,16 +1032,26 @@ pub fn parse_progress_style_full(s: &str) -> Result<(ut_core::ProgressStyle, Opt
                         };
                     }
                 } else if p.contains("binary") {
+                    // 审查 §5.4-高1：GNU progress.c:516-522——8192/16/48。
                     style = ut_core::ProgressStyle::Dot {
-                        bytes_per_dot: 1024,
-                        dots_per_line: 50,
-                        spacing: 10,
+                        bytes_per_dot: 8192,
+                        dots_per_line: 48,
+                        spacing: 16,
                     };
                 } else if p.contains("mega") {
+                    // GNU progress.c:524-530——65536/8/48。
                     style = ut_core::ProgressStyle::Dot {
-                        bytes_per_dot: 64 * 1024,
-                        dots_per_line: 50,
-                        spacing: 10,
+                        bytes_per_dot: 65536,
+                        dots_per_line: 48,
+                        spacing: 8,
+                    };
+                } else if p.contains("giga") {
+                    // 审查 §5.4-高1：dot:giga 此前完全未实现——GNU
+                    // progress.c:532-537——1M/8/32。
+                    style = ut_core::ProgressStyle::Dot {
+                        bytes_per_dot: 1 << 20,
+                        dots_per_line: 32,
+                        spacing: 8,
                     };
                 }
                 // dot:default and anything else keep the defaults.
