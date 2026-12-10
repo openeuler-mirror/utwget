@@ -308,7 +308,14 @@ impl NtlmAuthenticator {
         msg.extend_from_slice(&(workstation_offset + workstation.len() as u32).to_le_bytes());
 
         // Flags
-        let flags = NTLMSSP_NEGOTIATE_UNICODE | NTLMSSP_NEGOTIATE_NTLM;
+        // 审查 §4.5-A1：Type3 回显 Type1 宣布的协商旗标——此前只设
+        // UNICODE|NTLM，与 Type1（UNICODE|NTLM|SIGN|SEAL|ALWAYS_SIGN）
+        // 协商不一致，对要求签名的服务器可能拒认证。
+        let flags = NTLMSSP_NEGOTIATE_UNICODE
+            | NTLMSSP_NEGOTIATE_NTLM
+            | NTLMSSP_NEGOTIATE_SIGN
+            | NTLMSSP_NEGOTIATE_SEAL
+            | NTLMSSP_NEGOTIATE_ALWAYS_SIGN;
         msg.extend_from_slice(&flags.to_le_bytes());
 
         // Payload
@@ -395,7 +402,14 @@ impl NtlmAuthenticator {
         msg.extend_from_slice(&(workstation_offset + workstation.len() as u32).to_le_bytes());
 
         // Flags
-        let flags = NTLMSSP_NEGOTIATE_UNICODE | NTLMSSP_NEGOTIATE_NTLM;
+        // 审查 §4.5-A1：Type3 回显 Type1 宣布的协商旗标——此前只设
+        // UNICODE|NTLM，与 Type1（UNICODE|NTLM|SIGN|SEAL|ALWAYS_SIGN）
+        // 协商不一致，对要求签名的服务器可能拒认证。
+        let flags = NTLMSSP_NEGOTIATE_UNICODE
+            | NTLMSSP_NEGOTIATE_NTLM
+            | NTLMSSP_NEGOTIATE_SIGN
+            | NTLMSSP_NEGOTIATE_SEAL
+            | NTLMSSP_NEGOTIATE_ALWAYS_SIGN;
         msg.extend_from_slice(&flags.to_le_bytes());
 
         // Payload
@@ -626,9 +640,23 @@ fn lm_response(lm_hash: &[u8; 16], challenge: &[u8; 8]) -> Vec<u8> {
 /// The 16-byte NTLMv2 hash.
 fn ntlm_v2_hash(nt_hash: &[u8; 16], username: &[u8], domain: &[u8]) -> [u8; 16] {
     // HMAC-MD5(NT hash, uppercase(username) + domain)
+    //
+    // 审查 §4.5-A2：username 是 UTF-16LE 字节流——大小写折叠必须按
+    // UTF-16 code unit 逐单元进行（MS-NLMP §3.3.2 Unicode 约定），
+    // 此前按**字节** to_ascii_uppercase：非 ASCII 用户名的 UTF-16
+    // 字节被错误映射（高位字节 0x61-0x7a 范围内的连续字节被当作
+    // ASCII 字母改写），哈希与服务端不一致。
+    let units: Vec<u16> = username
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
     let mut data = Vec::with_capacity(username.len() + domain.len());
-    for &b in username {
-        data.push(b.to_ascii_uppercase());
+    for u in units {
+        // Windows 约定按 code unit 折叠：ASCII a-z 上移 32，其余不变
+        // （避免 Rust to_uppercase 的展开语义 ß→SS 与 UTF-16 单元
+        // 折叠不一致）。
+        let up = if (0x61..=0x7a).contains(&u) { u - 0x20 } else { u };
+        data.extend_from_slice(&up.to_le_bytes());
     }
     data.extend_from_slice(domain);
 
