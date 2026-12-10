@@ -1770,6 +1770,7 @@ name = "ut-html"
 version = "0.1.0"
 dependencies = [
  "cssparser 0.34.0",
+ "encoding_rs",
  "lol_html",
  "thiserror 2.0.18",
  "ut-core",

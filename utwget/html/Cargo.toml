@@ -12,4 +12,5 @@ default = []
 ut-core = { path = "../core" }
 lol_html = "=2.0.0"
 cssparser = "0.34"
+encoding_rs = "0.8"
 thiserror = "2"
