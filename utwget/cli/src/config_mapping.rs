@@ -704,6 +704,12 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
         }
     }
 
+    // 审查 §5.8：-Y on/off（GNU proxy__compat 的 deprecated 短选项）。
+    if let Some(ref compat) = args.proxy_compat {
+        config.proxy.use_proxy = !compat.eq_ignore_ascii_case("off")
+            && !compat.eq_ignore_ascii_case("no")
+            && compat != "0";
+    }
     if args.use_proxy == Some(false) || args.no_proxy {
         config.proxy.use_proxy = false;
     }
@@ -874,6 +880,29 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
             return Err(format!("Invalid report-speed value '{}' (expected bits)", rs));
         }
         config.report_bps = true;
+    }
+
+    // 审查 §5.8：GNU 已知但 utwget 未实现/过时的 CLI 选项——接受并
+    // 告警忽略（不按未知选项 fatal），与 wgetrc 的 KEY_ACCEPT_IGNORE
+    // 同型。
+    if args.keep_badhash {
+        eprintln!("utwget: warning: --keep-badhash is recognized but not supported (adjust-extension does not hash-check); ignoring.");
+    }
+    if args.egd_file.is_some() {
+        eprintln!("utwget: warning: --egd-file is obsolete (modern OpenSSL removed EGD support); ignoring.");
+    }
+    if args.random_file.is_some() {
+        eprintln!("utwget: warning: --random-file is obsolete; ignoring.");
+    }
+    if let Some(ref ds) = args.dot_style {
+        eprintln!("utwget: warning: --dot-style is deprecated (use --progress=dot:STYLE); ignoring.");
+        let _ = ds;
+    }
+    if args.bind_dns_address.is_some() {
+        eprintln!("utwget: warning: --bind-dns-address is recognized but not supported (c-ares resolver not compiled in); ignoring.");
+    }
+    if args.dns_servers.is_some() {
+        eprintln!("utwget: warning: --dns-servers is recognized but not supported (c-ares resolver not compiled in); ignoring.");
     }
 
     // Apply --trust-server-names

@@ -675,6 +675,34 @@ pub struct Args {
     #[arg(long = "no-proxy")]
     pub no_proxy: bool,
 
+    /// 审查 §5.8：`-Y on/off`（GNU main.c:401 proxy__compat 的 deprecated
+    /// 短选项）——与 --proxy/--no-proxy 同义。
+    #[arg(short = 'Y', hide = true)]
+    pub proxy_compat: Option<String>,
+
+    // ── 审查 §5.8：GNU 已知但 utwget 未实现/过时的选项——接受并
+    //    告警忽略（不按未知选项 fatal），与 wgetrc 的 KEY_ACCEPT_IGNORE
+    //    同型。──
+    /// --keep-badhash（GNU --adjust-extension 配套；utwget 的
+    /// --adjust-extension 不做哈希检查，选项接受但无消费者）。
+    #[arg(long = "keep-badhash", hide = true)]
+    pub keep_badhash: bool,
+    /// --egd-file（SSL 熵源——现代 OpenSSL 已移除 EGD，过时）。
+    #[arg(long = "egd-file", hide = true)]
+    pub egd_file: Option<PathBuf>,
+    /// --random-file（SSL 随机源文件，过时）。
+    #[arg(long = "random-file", hide = true)]
+    pub random_file: Option<PathBuf>,
+    /// --dot-style（GNU deprecated 的 dot 进度参数）。
+    #[arg(long = "dot-style", hide = true)]
+    pub dot_style: Option<String>,
+    /// --bind-dns-address / --dns-servers（c-ares 本地 DNS 绑定——
+    /// GNU 亦条件编译；utwget 不含 c-ares，接受但告警忽略）。
+    #[arg(long = "bind-dns-address", hide = true)]
+    pub bind_dns_address: Option<String>,
+    #[arg(long = "dns-servers", hide = true)]
+    pub dns_servers: Option<String>,
+
     /// Enable proxy (default).
     #[arg(long = "proxy")]
     pub proxy: bool,
