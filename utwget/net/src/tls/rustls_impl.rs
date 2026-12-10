@@ -550,7 +550,29 @@ impl TlsConnector for RustlsConnector {
             alive: true,
         };
 
-        tls.complete_handshake()?;
+        // 审查 §4.5-A5：握手期间以 --connect-timeout 作为读/写超时
+        // 上界（此前同步握手靠 socket SO_RCVTIMEO 兜底——read-timeout
+        // 默认 900s，慢服务器/代理场景握手挂 900s；H2 路径已套
+        // connect_timeout），完成后恢复原超时。
+        let handshake_result = if let Some(ct) = config.connect_timeout {
+            if let Some(s) = tls.stream.as_ref() {
+                let saved_read = s.read_timeout().ok().flatten();
+                let saved_write = s.write_timeout().ok().flatten();
+                s.set_read_timeout(Some(ct)).ok();
+                s.set_write_timeout(Some(ct)).ok();
+                let r = tls.complete_handshake();
+                if let Some(s) = tls.stream.as_ref() {
+                    s.set_read_timeout(saved_read).ok();
+                    s.set_write_timeout(saved_write).ok();
+                }
+                r
+            } else {
+                tls.complete_handshake()
+            }
+        } else {
+            tls.complete_handshake()
+        };
+        handshake_result?;
 
         Ok(Box::new(tls))
     }

@@ -128,6 +128,11 @@ pub struct TlsConfig {
 
     pub cert_type: ut_core::types::KeyFileType,
     pub private_key_type: ut_core::types::KeyFileType,
+
+    /// 握手超时上界（审查 §4.5-A5：同步 TLS 握手此前靠 socket
+    /// SO_RCVTIMEO 兜底——read-timeout 默认 900s，慢服务器/代理场景
+    /// 握手挂 900s；H2 路径已套 connect_timeout，两路径语义不一致）。
+    pub connect_timeout: Option<std::time::Duration>,
 }
 
 impl Default for TlsConfig {
@@ -140,6 +145,7 @@ impl Default for TlsConfig {
     fn default() -> Self {
         Self {
             check_certificate: CheckCertMode::On,
+            connect_timeout: None,
             ca_cert: None,
             cert_file: None,
             private_key: None,
@@ -180,6 +186,7 @@ impl TlsConfig {
             pinned_pubkey: core.pinned_pubkey.clone(),
             cert_type: core.cert_type,
             private_key_type: core.private_key_type,
+            connect_timeout: core.connect_timeout,
         }
     }
 }
