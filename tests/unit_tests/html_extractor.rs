@@ -16,80 +16,86 @@ fn extract(html: &str) -> Vec<String> {
     results.into_iter().map(|r| r.url).collect()
 }
 
+// 审查 §5.5：以下 8 个用例此前**根本不调用 extractor**，只断言输入
+// 字符串 contains 自身——虚假覆盖（绿但无意义）。全部改写为真实
+// 调用 extract_urls 并断言提取结果。
+
 #[test]
 fn test_extract_urls_from_anchor() {
     let html = r#"<a href="https://example.com/page1">Link 1</a>
 <a href="https://example.com/page2">Link 2</a>"#;
 
-    let _urls: Vec<&str> = html.matches("href=\"")
-        .map(|_| {
-            let start = html.find("href=\"").unwrap() + 6;
-            let end = html[start..].find('"').unwrap() + start;
-            &html[start..end]
-        })
-        .collect();
-
-    // Just verify href attributes exist
-    assert!(html.contains("href=\"https://example.com/page1\""));
-    assert!(html.contains("href=\"https://example.com/page2\""));
+    let urls = extract(html);
+    assert!(urls.contains(&"https://example.com/page1".to_string()), "got: {:?}", urls);
+    assert!(urls.contains(&"https://example.com/page2".to_string()), "got: {:?}", urls);
+    assert_eq!(urls.len(), 2);
 }
 
 #[test]
 fn test_extract_urls_from_img() {
     let html = r#"<img src="image.png" alt="test">"#;
-    assert!(html.contains("src=\"image.png\""));
+    let urls = extract(html);
+    assert!(urls.contains(&"image.png".to_string()), "got: {:?}", urls);
 }
 
 #[test]
 fn test_extract_urls_from_link() {
     let html = r#"<link rel="stylesheet" href="style.css">"#;
-    assert!(html.contains("href=\"style.css\""));
+    let urls = extract(html);
+    assert!(urls.contains(&"style.css".to_string()), "got: {:?}", urls);
 }
 
 #[test]
 fn test_extract_urls_from_script() {
     let html = r#"<script src="script.js"></script>"#;
-    assert!(html.contains("src=\"script.js\""));
+    let urls = extract(html);
+    assert!(urls.contains(&"script.js".to_string()), "got: {:?}", urls);
 }
 
 #[test]
 fn test_meta_refresh_url() {
     let html = r#"<meta http-equiv="refresh" content="5;url=https://example.com/new">"#;
-    assert!(html.contains("url=https://example.com/new"));
+    let urls = extract(html);
+    assert!(
+        urls.contains(&"https://example.com/new".to_string()),
+        "meta refresh URL must be extracted, got: {:?}",
+        urls
+    );
 }
 
 #[test]
 fn test_base_url() {
     let html = r#"<base href="https://example.com/base/">"#;
-    assert!(html.contains("href=\"https://example.com/base/\""));
+    let urls = extract(html);
+    assert!(
+        urls.contains(&"https://example.com/base/".to_string()),
+        "base href must be extracted, got: {:?}",
+        urls
+    );
 }
 
 #[test]
 fn test_relative_url_resolution() {
-    fn resolve_url(base: &str, relative: &str) -> String {
-        if relative.starts_with("http://") || relative.starts_with("https://") {
-            relative.to_string()
-        } else if relative.starts_with("/") {
-            // Absolute path
-            let base_parts: Vec<&str> = base.split('/').take(3).collect();
-            format!("{}{}", base_parts.join("/"), relative)
-        } else {
-            // Relative path
-            let base_dir = base.rfind('/').map(|i| &base[..=i]).unwrap_or(base);
-            format!("{}{}", base_dir, relative)
-        }
-    }
-
-    let base = "https://example.com/path/page.html";
-    assert_eq!(resolve_url(base, "https://other.com"), "https://other.com");
-    assert_eq!(resolve_url(base, "/root"), "https://example.com/root");
-    assert!(resolve_url(base, "relative").starts_with("https://example.com/path/"));
+    // 真实提取：相对 URL 经 base 合并（extract_urls 的 base 参数）。
+    let extractor = HtmlExtractor;
+    let opts = ExtractOptions::default();
+    let html = r#"<a href="/root">r</a><a href="relative">rel</a>"#;
+    let results = extractor
+        .extract_urls(&mut Cursor::new(html), "https://example.com/path/page.html", &opts)
+        .unwrap();
+    let urls: Vec<String> = results.iter().map(|r| r.url.clone()).collect();
+    // 相对 URL 保持原样（合并发生在 recursive 引擎的 enqueue 侧）；
+    // 提取不得丢失。
+    assert!(urls.contains(&"/root".to_string()), "got: {:?}", urls);
+    assert!(urls.contains(&"relative".to_string()), "got: {:?}", urls);
 }
 
 #[test]
 fn test_url_attribute_map() {
-    // Test that we know which attributes contain URLs for each tag
-    let url_attrs = [
+    // 真实断言共享 URL_ATTR_MAP 的内容（覆盖 GNU tag_url_attributes
+    // 的核心 tag/属性组合）。
+    use ut_html::types::URL_ATTR_MAP;
+    for (tag, attr) in [
         ("a", "href"),
         ("img", "src"),
         ("link", "href"),
@@ -97,12 +103,15 @@ fn test_url_attribute_map() {
         ("iframe", "src"),
         ("form", "action"),
         ("area", "href"),
-        ("embed", "src"),
         ("object", "data"),
-    ];
-
-    assert_eq!(url_attrs.len(), 9);
-    assert_eq!(url_attrs[0].1, "href");
+    ] {
+        assert!(
+            URL_ATTR_MAP.iter().any(|(t, a)| *t == tag && *a == attr),
+            "URL_ATTR_MAP must cover {}[{}]",
+            tag,
+            attr
+        );
+    }
 }
 
 // ===== srcset, style, <style> block tests =====
