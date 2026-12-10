@@ -1078,7 +1078,7 @@ fn test_warc_writer_create_and_close() {
     let path = dir.join("test.warc");
     {
         let writer = WarcWriterImpl::new(path.clone(), false, false, None, false).unwrap();
-        assert!(!writer.uuid().is_empty());
+        assert!(!writer.uuid().expect("uuid").is_empty());
         assert!(!writer.timestamp().is_empty());
     }
     let content = std::fs::read_to_string(&path).unwrap();
