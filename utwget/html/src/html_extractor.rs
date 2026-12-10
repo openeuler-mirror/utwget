@@ -274,8 +274,34 @@ impl ContentExtractor for HtmlExtractor {
         let nofollow_clone = nofollow_flag.clone();
         let nofollow_clone2 = nofollow_flag.clone();
 
+        // 审查 §5.1-高2（编码链路）：首块预扫描 meta charset（浏览器
+        // first-1024-bytes 嗅探同法）——检测需先于 rewriter 构造
+        // （Settings.encoding 固定于构造时，无 set_encoding API）；
+        // ExtractOptions 的 default_encoding（--remote-encoding）作为
+        // 默认，检测到的 meta charset 优先。此前原始字节以 utf-8 默认
+        // 喂给 HtmlRewriter，非 UTF-8 页面（latin-1/GBK）的属性值解码
+        // 损坏（URL 提取产出乱码）。
+        let mut buf_reader = BufReader::new(reader);
+        let mut first_chunk: Vec<u8> = Vec::new();
+        {
+            let mut tmp = [0u8; 8192];
+            let n = buf_reader.read(&mut tmp).map_err(ConvertError::Io)?;
+            first_chunk.extend_from_slice(&tmp[..n]);
+        }
+        let encoding_label = opts
+            .default_encoding
+            .clone()
+            .or_else(|| crate::converter::detect_charset_from_meta(&first_chunk))
+            .unwrap_or_else(|| "utf-8".to_string());
+        let html_encoding = match encoding_rs::Encoding::for_label(encoding_label.as_bytes()) {
+            Some(enc) => lol_html::AsciiCompatibleEncoding::new(enc)
+                .unwrap_or_else(lol_html::AsciiCompatibleEncoding::utf_8),
+            None => lol_html::AsciiCompatibleEncoding::utf_8(),
+        };
+
         let mut rewriter = HtmlRewriter::new(
             Settings {
+                encoding: html_encoding,
                 element_content_handlers: vec![
                     element!(SELECTOR, move |el| {
                         let tag = el.tag_name().to_lowercase();
@@ -481,7 +507,7 @@ impl ContentExtractor for HtmlExtractor {
             |_output: &[u8]| {},
         );
 
-        let mut buf_reader = BufReader::new(reader);
+        rewriter.write(&first_chunk).map_err(|e| ConvertError::Rewrite(e.to_string()))?;
         let mut chunk = [0u8; 8192];
         loop {
             let n = buf_reader.read(&mut chunk).map_err(ConvertError::Io)?;
