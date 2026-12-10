@@ -91,10 +91,8 @@ pub fn connect_via_proxy(
     let proxy_addr = format!("{}:{}", proxy_host, proxy_port);
     let mut stream = connect_with_timeout(&proxy_addr, connect_timeout)?;
 
-    stream
-        .set_read_timeout(Some(read_timeout))
-        .map_err(ProxyError::Io)?;
-
+    // 审查 §4.5-A6：读取超时由调用方参数显式给出（connect_with_timeout
+    // 设置的 connect 超时残留此前被此处覆盖；重复调用已删除）。
     stream
         .set_read_timeout(Some(read_timeout))
         .map_err(ProxyError::Io)?;
@@ -356,12 +354,12 @@ fn connect_with_timeout(addr: &str, timeout: Duration) -> Result<TcpStream, Prox
     for sa in &socket_addrs {
         match TcpStream::connect_timeout(sa, timeout) {
             Ok(s) => {
+                // 审查 §4.2 + §4.5-A6：connect 阶段仅设读超时兜底
+                // CONNECT 响应读取；写超时不再设为 connect 超值残留。
+                // 调用方（connect_via_proxy）随后以 read_timeout 覆盖
+                // 读侧，数据/TLS 握手阶段的超时语义由调用方决定。
                 s.set_read_timeout(Some(timeout))
                     .map_err(ProxyError::Io)?;
-                // 审查 §4.2：write timeout 此前也设为 connect 超时且
-                // 函数返回后残留——CONNECT 响应读取阶段的 read timeout
-                // 由调用方覆盖，但写超时残留在 socket 上影响后续 TLS
-                // 握手/数据写入的超时语义。connect 阶段仅读超时需要。
                 return Ok(s);
             }
             Err(e) => {
