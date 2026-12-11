@@ -742,10 +742,18 @@ fn check_robots_parallel(
         );
         let content = fetch_robots_content(retriever, &robots_url);
         if content.is_none() {
-            // 审查 §4.2-H3：刷新失败时显式警告（限制随之失效直至
-            // 下次成功抓取——与 GNU 语义一致：robots.txt 不可达 =
-            // 无限制，但不应静默）。
-            warn!("robots.txt re-fetch failed for {}; robots restrictions lifted until next successful fetch", host_key);
+            // 审查 §4.2-H3：刷新失败时显式警告（限制随之失效）。
+            // 审查 P2-3.13：文案与实现对齐——失败条目插入 None 后
+            // needs_fetch 恒为 false（contains_key 命中、is_stale 对
+            // 缺失解析器恒 false），本会话内不再重试抓取（GNU res.c
+            // 同语义：robots.txt 不可达 = 无限制且缓存空结果）；仅在
+            // ROBOTS_CACHE_TTL 过期后由 is_stale 重新触发抓取。此前
+            // 文案称 "until next successful fetch" 但实现无重取路径，
+            // 误导读者。
+            warn!(
+                "robots.txt fetch failed for {}; robots restrictions lifted for this session (will retry after cache TTL expiry)",
+                host_key
+            );
         }
         // 锁序 store → parser（与 needs_fetch 块一致）。
         let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
