@@ -6,46 +6,26 @@
 //! ParsedUrl::parse 必然拒绝 → -F 文件里的所有 URL 逐条失败（exit 1）。
 //! 修复后 splice 展开为独立元素，URL 应全部下载成功。
 
-use std::io::{Read as _, Write as _};
-use std::net::TcpListener;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
-
 use ut_core::Config;
 use utwget_cli::app::App;
 use utwget_cli::exit_status::ExitStatus;
 
-fn one_shot_server(total: usize, counter: Arc<AtomicUsize>) -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-        let mut served = 0usize;
-        while served < total && std::time::Instant::now() < deadline {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    let mut buf = [0u8; 4096];
-                    let _ = stream.read(&mut buf);
-                    let _ = stream.write_all(
-                        b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok",
-                    );
-                    let _ = stream.flush();
-                    let _ = stream.shutdown(std::net::Shutdown::Both);
-                    counter.fetch_add(1, Ordering::SeqCst);
-                    served += 1;
-                }
-                Err(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
-            }
-        }
-    });
-    port
-}
+#[path = "support/http_server.rs"]
+mod http_server;
+
+use http_server::Route;
 
 #[test]
 fn force_html_expands_extracted_urls_as_separate_elements() {
     const URLS: usize = 2;
-    let counter = Arc::new(AtomicUsize::new(0));
-    let port = one_shot_server(URLS, counter.clone());
+    let server = http_server::MockServer::start(
+        vec![
+            Route::ok("/a", "text/plain", b"ok"),
+            Route::ok("/b", "text/plain", b"ok"),
+        ],
+        URLS,
+    );
+    let port = server.port;
 
     // 命令行 HTML 输入文件：包含两个绝对 URL 链接。
     let html_path = std::env::temp_dir().join(format!("utwget-f-{}.html", std::process::id()));
@@ -78,7 +58,7 @@ fn force_html_expands_extracted_urls_as_separate_elements() {
     let _ = std::fs::remove_dir_all(&tmp_out);
 
     assert_eq!(
-        counter.load(Ordering::SeqCst),
+        server.recorded().len(),
         URLS,
         "both extracted URLs must be downloaded as separate elements"
     );

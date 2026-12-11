@@ -6,49 +6,27 @@
 //! 真实 TCP 服务器（发完 CL 字节后保持连接打开、不发数据）验证
 //! 下载在远小于 read-timeout 的时间内完成。
 
-use std::io::{Read as _, Write as _};
-use std::net::TcpListener;
 use std::sync::Arc;
 use std::time::Instant;
 
 use ut_core::Config;
 use ut_retriever::Retriever;
 
-/// keep-alive 服务器：对 /file 返回 200 + Content-Length body，
-/// 发完后保持连接打开（不 close、不发数据）——正是触发旧阻塞
-/// probe 的服务器形态。
-fn serve_keepalive() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        let deadline = Instant::now() + std::time::Duration::from_secs(30);
-        while Instant::now() < deadline {
-            let (mut stream, _) = match listener.accept() {
-                Ok(s) => s,
-                Err(_) => continue,
-            };
-            std::thread::spawn(move || {
-                let mut buf = [0u8; 4096];
-                let _ = stream.read(&mut buf);
-                let body = b"hello keep-alive";
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
-                    body.len()
-                );
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(body);
-                let _ = stream.flush();
-                // 保持连接打开（keep-alive）：不 shutdown、不发数据。
-                std::thread::sleep(std::time::Duration::from_secs(25));
-            });
-        }
-    });
-    port
-}
+#[path = "support/http_server.rs"]
+mod http_server;
+
+use http_server::{ConnectionMode, Route};
 
 #[test]
 fn keepalive_content_length_download_completes_without_hanging() {
-    let port = serve_keepalive();
+    let server = http_server::MockServer::start(
+        vec![Route {
+            connection: ConnectionMode::KeepOpen(std::time::Duration::from_secs(25)),
+            ..Route::ok("/file", "text/plain", b"hello keep-alive")
+        }],
+        1,
+    );
+    let port = server.port;
 
     let config = Config {
         read_timeout: Some(std::time::Duration::from_secs(8)),
