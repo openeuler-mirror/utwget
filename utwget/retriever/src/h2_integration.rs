@@ -239,7 +239,8 @@ impl H2Retriever {
         // previous separate get_proxy_config duplicated the parsing and
         // ignored userinfo (arch 3.3.2).
         let proxy = if config.proxy.use_proxy && crate::utils::is_url_proxied(url, config) {
-            Some(crate::utils::resolve_proxy(url, config))
+            // 审查 P1-2.3：SOCKS 代理在此显式报错（不再静默 CONNECT）。
+            Some(crate::utils::resolve_proxy(url, config)?)
         } else {
             None
         };

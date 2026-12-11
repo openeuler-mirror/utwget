@@ -339,7 +339,8 @@ impl Retriever {
         let use_proxy = self.config.proxy.use_proxy && is_url_proxied(url, &self.config);
 
         if use_proxy {
-            let proxy = resolve_proxy(url, &self.config);
+            // 审查 P1-2.3：SOCKS 代理在此显式报错（不再静默 CONNECT）。
+            let proxy = resolve_proxy(url, &self.config)?;
             let proxy_host = proxy.host.clone();
             let proxy_port = proxy.port;
             // Use URL-embedded credentials as fallback for --proxy-user/--proxy-password

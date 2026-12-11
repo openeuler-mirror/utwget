@@ -1384,6 +1384,35 @@ pub fn apply_execute_commands(
 ///
 /// 此前 utwget 全部缺失（唯一 clap 冲突是 -q/-v）。
 pub fn sanity_checks(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
+    // 审查 P1-2.3：SOCKS 代理 scheme（socks4/socks5）不被支持——
+    // 在全部选项应用后（CLI/wgetrc/env/-e）检查最终配置值，任何
+    // socks 前缀的代理设置即报错（此前检索期剥掉前缀静默按 HTTP
+    // CONNECT 处理，用户得到完全错误且无解释的行为）。
+    for (label, proxy) in [
+        ("http-proxy", config.proxy.http_proxy.as_deref()),
+        ("https-proxy", config.proxy.https_proxy.as_deref()),
+        ("ftp-proxy", config.proxy.ftp_proxy.as_deref()),
+    ] {
+        let Some(p) = proxy else { continue };
+        let pl = p.to_ascii_lowercase();
+        if [
+            "socks4://",
+            "socks4a://",
+            "socks5://",
+            "socks5h://",
+            "socks://",
+        ]
+        .iter()
+        .any(|s| pl.starts_with(s))
+        {
+            return Err(format!(
+                "utwget: {} '{}' uses a SOCKS scheme (socks4/socks5), which is not supported; \
+                 configure an HTTP proxy instead (http://host:port)",
+                label, p
+            ));
+        }
+    }
+
     // main.c:1603-1612: -nc 与 -k/--convert-file-only → 警告并禁用 -nc。
     if config.noclobber && (config.convert_links || config.convert_file_only) {
         let which = if config.convert_links {

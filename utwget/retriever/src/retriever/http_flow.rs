@@ -78,7 +78,7 @@ impl Retriever {
         output_path: &Path,
     ) -> Result<RetrieveOutcome, RetrieveError> {
         let start = Instant::now();
-        let proxy = resolve_proxy(url, &self.config);
+        let proxy = resolve_proxy(url, &self.config)?;
         info!("using FTP-over-HTTP proxy {}:{}", proxy.host, proxy.port);
 
         // Absolute ftp:// URI for the proxy. wget includes the URL's
