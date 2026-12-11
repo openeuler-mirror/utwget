@@ -1654,7 +1654,9 @@ pub fn reopen_log_on_sighup() {
                 }
             }
         }
-        safe_eprintln!("utwget: log file reopened (SIGHUP)");
+        // 审查 §6-I7：SIGUSR1 也触发重开（与 SIGHUP 共用处理器）——
+        // 消息不再误标单一信号。
+        safe_eprintln!("utwget: log file reopened (SIGHUP/SIGUSR1)");
     }
 }
 

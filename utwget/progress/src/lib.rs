@@ -170,3 +170,19 @@ pub fn format_speed_bits(bytes_per_sec: f64) -> String {
     };
     format!("{:4.*}{}", precision, speed, UNITS[unit_idx])
 }
+
+// ── 审查 §6-I7：SIGWINCH 终端 resize 强制重绘 ──
+// 旗标与 bar 同 crate（cli 的信号处理器设置；bar 的 update 消费）——
+// 引擎/UI 分层不受影响（cli → ut-progress 依赖方向本就存在）。
+static RESIZE_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 信号处理器（SIGWINCH）调用：请求进度条强制重绘（原子操作，
+/// async-signal-safe）。
+pub fn request_resize() {
+    RESIZE_REQUESTED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// bar 的 update 消费：有 resize 请求时跳过节流立即重绘。
+pub(crate) fn take_resize_request() -> bool {
+    RESIZE_REQUESTED.swap(false, std::sync::atomic::Ordering::SeqCst)
+}

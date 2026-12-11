@@ -73,6 +73,18 @@ pub unsafe fn install_signal_handlers() {
     let mut sa: libc::sigaction = std::mem::zeroed();
     sa.sa_sigaction = libc::SIG_IGN;
     libc::sigaction(libc::SIGPIPE, &sa, std::ptr::null_mut());
+
+    // 审查 §6-I7：SIGWINCH → 进度条强制重绘（GNU main.c:2103-2105
+    // 同语义——此前无处理，进度条不随终端 resize 重建；bar 每次
+    // 重绘本就重查宽度，这里只负责绕过刷新节流）。
+    extern "C" fn handle_sigwinch(_: libc::c_int) {
+        ut_progress::request_resize();
+    }
+    let mut sa: libc::sigaction = std::mem::zeroed();
+    sa.sa_sigaction = handle_sigwinch as usize;
+    sa.sa_flags = libc::SA_RESTART;
+    libc::sigemptyset(&mut sa.sa_mask);
+    libc::sigaction(libc::SIGWINCH, &sa, std::ptr::null_mut());
 }
 
 /// Check if we should stop the current download (SIGINT or SIGTERM received).
