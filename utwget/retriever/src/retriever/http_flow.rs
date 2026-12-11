@@ -397,10 +397,35 @@ impl Retriever {
 
         // Content-Disposition 文件名、目录创建（--no/--force-directories）
         // 与 --unlink：见 resolve_output_location（架构 M3）。
+        let url_derived_path = output_path.to_path_buf();
         let output_path = self.resolve_output_location(&response, output_path)?;
 
         // Handle --start-pos: use configured start position or computed resume position
         let mut effective_resume_pos = self.config.start_position.unwrap_or(state.resume_position);
+
+        // 审查 P0-3：--content-disposition 改名发生在 resume 位置计算
+        // （retrieve_inner 的 compute_resume_position / 重试续传均按
+        // URL 派生的旧路径大小）**之后**——Range 头按旧文件偏移发出、
+        // 落盘却是 CD 新文件，按旧偏移 append 会损坏新文件内容。GNU
+        // 在发送 Range GET 前即确定文件名（CD + -c 走 preliminary
+        // HEAD，http.c:4304-4308），restval 按最终文件计算
+        // （http.c:4383-4400）。此处对齐"最终文件"语义：改名后按新
+        // 路径重算续传位置，并把链级输出路径同步为新文件（GNU
+        // hstat.local_file 跨重试循环复用；重试续传 retry.rs 按
+        // chain_output_path 大小计算，随之对齐）。已发出的旧 Range 与
+        // 重算偏移失配时，由下方 206 Content-Range 校验兜底——
+        // RangeMismatch 退出且本地文件不动，绝不 append。
+        if output_path != url_derived_path
+            && effective_resume_pos > 0
+            && self.config.start_position.is_none()
+        {
+            effective_resume_pos = if self.config.continue_download {
+                self.compute_resume_position(&output_path)?
+            } else {
+                0
+            };
+            self.chain_output_path = Some(output_path.to_path_buf());
+        }
         state.resume_position = effective_resume_pos;
 
         // Validate the resume offset against the actual response.
@@ -469,7 +494,11 @@ impl Retriever {
         //   existing file and replace it with that fragment (P0-5). GNU wget
         //   quits with RANGEERR and leaves the local file untouched
         //   (http.c:4056-4063).
-        else if effective_resume_pos > 0 && response.status_code == 206 {
+        //   审查 P0-3：校验不再以 effective_resume_pos > 0 为前提——
+        //   CD 改名后重算的续传位置可为 0（新文件不存在），此时收到的
+        //   旧 Range 部分体若被整体写入新文件则内容残缺；任何
+        //   server_start 与落盘偏移的失配一律 RangeMismatch。
+        else if response.status_code == 206 {
             let server_start = response.content_range_start();
             if server_start != Some(effective_resume_pos) {
                 warn!(
