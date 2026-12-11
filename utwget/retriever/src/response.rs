@@ -72,6 +72,10 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
     progress: &mut dyn ProgressDisplay,
     resume_from: u64,
     ignore_length: bool,
+    // 审查 P2-3.4：传输中的配额检查闭包（每次写入后调用，参数为本次
+    // 传输已接收字节）——GNU wget 在读循环中中止配额超限；此前只在
+    // 传输完成后检查，单个超大下载可整体超出 --quota（文件已落盘）。
+    quota_check: Option<&dyn Fn(u64) -> Result<(), RetrieveError>>,
 ) -> Result<BodyReadResult, RetrieveError> {
     let start = std::time::Instant::now();
 
@@ -105,6 +109,9 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
             writer.write_all(&chunk).map_err(RetrieveError::Io)?;
             received += chunk.len() as u64;
             progress.update(resume_from + received, start.elapsed());
+            if let Some(q) = quota_check {
+                q(received)?;
+            }
         }
         // Chunked bodies are terminated by a 0-length chunk (and optional
         // trailers), so the connection is fully drained and reusable.
@@ -135,6 +142,9 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
                 writer.write_all(&tmp[..n]).map_err(RetrieveError::Io)?;
                 received += n as u64;
                 progress.update(resume_from + received, start.elapsed());
+                if let Some(q) = quota_check {
+                    q(received)?;
+                }
             }
             // 审查 §4.6-L22 + §4.2-H1：读满即回池——服务器超发（多写
             // 的尾部字节）滞留 socket，连接带脏数据回池污染下一次请求。
@@ -150,10 +160,10 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
                 over_send_unverified: true,
             })
         } else {
-            read_until_eof(reader, writer, progress, resume_from)
+            read_until_eof(reader, writer, progress, resume_from, quota_check)
         }
     } else {
-        read_until_eof(reader, writer, progress, resume_from)
+        read_until_eof(reader, writer, progress, resume_from, quota_check)
     }
 }
 
@@ -166,6 +176,8 @@ fn read_until_eof<R: Read, W: Write + ?Sized>(
     writer: &mut W,
     progress: &mut dyn ProgressDisplay,
     resume_from: u64,
+    // 审查 P2-3.4：同 stream_response_body——传输中配额检查。
+    quota_check: Option<&dyn Fn(u64) -> Result<(), RetrieveError>>,
 ) -> Result<BodyReadResult, RetrieveError> {
     let start = std::time::Instant::now();
     let mut received = 0u64;
@@ -180,6 +192,9 @@ fn read_until_eof<R: Read, W: Write + ?Sized>(
         writer.write_all(&tmp[..n]).map_err(RetrieveError::Io)?;
         received += n as u64;
         progress.update(resume_from + received, start.elapsed());
+        if let Some(q) = quota_check {
+            q(received)?;
+        }
     }
     Ok(BodyReadResult {
         bytes: received,
@@ -366,5 +381,52 @@ impl std::io::Write for CappedBodyWriter<'_> {
 
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod quota_mid_transfer_tests {
+    use super::read_until_eof;
+    use crate::progress_port::NoopProgress;
+    use crate::types::RetrieveError;
+
+    /// 回归（审查 P2-3.4）：配额闭包在读循环中中止（GNU wget 语义）
+    /// ——此前配额只在传输完成后检查，单个超大下载可整体超出
+    /// --quota（文件已落盘）。
+    #[test]
+    fn quota_check_aborts_mid_transfer() {
+        let data = vec![0x41u8; 3 * 64 * 1024]; // 3 个 IO_BUFFER 块
+        let mut reader = std::io::Cursor::new(data);
+        let mut writer: Vec<u8> = Vec::new();
+        let mut progress = NoopProgress;
+        // 会话配额 100KB：首个 64KB 块后即超限中止。
+        let quota = |received: u64| -> Result<(), RetrieveError> {
+            if received >= 100 * 1024 {
+                Err(RetrieveError::Quota)
+            } else {
+                Ok(())
+            }
+        };
+        let err = match read_until_eof(&mut reader, &mut writer, &mut progress, 0, Some(&quota)) {
+            Err(RetrieveError::Quota) => true,
+            _ => panic!("must abort mid-transfer with Quota, got a different outcome"),
+        };
+        assert!(err);
+        assert!(
+            writer.len() < 3 * 64 * 1024,
+            "transfer must stop before the full body: {}",
+            writer.len()
+        );
+    }
+
+    #[test]
+    fn quota_check_none_completes() {
+        let data = vec![0x41u8; 64 * 1024];
+        let mut reader = std::io::Cursor::new(data.clone());
+        let mut writer: Vec<u8> = Vec::new();
+        let mut progress = NoopProgress;
+        let result = read_until_eof(&mut reader, &mut writer, &mut progress, 0, None).unwrap();
+        assert_eq!(result.bytes as usize, data.len());
+        assert_eq!(writer, data);
     }
 }

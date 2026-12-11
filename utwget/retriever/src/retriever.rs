@@ -805,6 +805,18 @@ impl Retriever {
         }
     }
 
+    /// 审查 P2-3.4：会话字节计数器的 Arc 句柄——传输中的配额检查闭包
+    /// 需要实时读共享计数（其他 worker 的下载随时累加），快照会漏计。
+    pub(crate) fn session_counter(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
+        self.shared_downloaded.clone().unwrap_or_else(|| {
+            // 无共享时用本地计数的近似句柄——单 worker 场景
+            // add_downloaded 更新本地字段，此处包装一个每读即取
+            // 的桩不可行；退回共享 Arc（set_shared_downloaded 在
+            // 递归/并发路径总会建立）。
+            std::sync::Arc::new(std::sync::atomic::AtomicU64::new(self.total_downloaded))
+        })
+    }
+
     /// Record `bytes` downloaded: into the local counter (reporting) and,
     /// when sharing is enabled, into the shared session counter (quota).
     pub(crate) fn add_downloaded(&mut self, bytes: u64) {

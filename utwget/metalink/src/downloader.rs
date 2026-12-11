@@ -366,15 +366,14 @@ impl MetalinkDownloader {
                 return pb.cmp(&pa);
             }
             // 同级：preferred-location 命中者前置（GNU location-cmp）。
-            let loc_match =
-                |r: &MetalinkResource| match preferred_loc.as_ref() {
-                    Some(p) => r
-                        .location
-                        .as_ref()
-                        .map(|l| l.eq_ignore_ascii_case(p))
-                        .unwrap_or(false),
-                    None => false,
-                };
+            let loc_match = |r: &MetalinkResource| match preferred_loc.as_ref() {
+                Some(p) => r
+                    .location
+                    .as_ref()
+                    .map(|l| l.eq_ignore_ascii_case(p))
+                    .unwrap_or(false),
+                None => false,
+            };
             let la = loc_match(ra);
             let lb = loc_match(rb);
             lb.cmp(&la)
