@@ -713,6 +713,19 @@ fn apply_recursive_options(config: &mut ut_core::Config, args: &Args) -> Result<
     if args.use_robots == Some(false) {
         config.recursive.use_robots = false;
     }
+    // 审查 P2-3.7：--robots 死选项接线——此前 args.robots 声明后全库
+    // 无消费者，帮助文本宣称 "on, off, or server-specific"。GNU 的
+    // robots 变量是布尔（init.c "robots" → opt.use_robots）。
+    if let Some(ref robots) = args.robots {
+        match robots.to_ascii_lowercase().as_str() {
+            "on" | "yes" | "1" => config.recursive.use_robots = true,
+            "off" | "no" | "0" => config.recursive.use_robots = false,
+            other => return Err(format!(
+                "invalid --robots value '{}'; expected on or off (the robots variable is boolean)",
+                other
+            )),
+        }
+    }
 
     if args.convert_links {
         config.convert_links = true;

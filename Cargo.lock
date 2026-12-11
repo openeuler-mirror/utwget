@@ -2062,6 +2062,7 @@ dependencies = [
  "bitflags 2.13.0",
  "bytes",
  "chrono",
+ "encoding_rs",
  "filetime",
  "flate2",
  "http",
