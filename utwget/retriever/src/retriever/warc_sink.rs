@@ -55,6 +55,8 @@ impl Retriever {
         if let Some(warc) = &self.warc {
             // 审查 P0-1：writer 为进程级共享（Arc<Mutex>），跨 worker
             // 序列化写入；锁内不做网络/文件 I/O 之外的递归调用，无重入。
+            // 审查 P2-3.17：HTTP 版本单点传递（H1 请求恒为 HTTP/1.1；
+            // H2 桥接未来写入 request 记录时传 HTTP/2.0 即可）。
             let mut warc = warc.lock().unwrap_or_else(|e| e.into_inner());
             match warc.write_request(
                 &url.display(),
@@ -62,6 +64,7 @@ impl Retriever {
                 header_bytes,
                 body,
                 Utc::now(),
+                "HTTP/1.1",
             ) {
                 Ok(id) => {
                     // 审查 §4.7-M2：缓存 Request UUID，response 记录写
