@@ -1115,3 +1115,107 @@ msgstr ""
 msgid "utwget.convert_complete"
 msgstr ""
 
+#: src/cli/help
+msgid "utwget.help_check_certificate"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_clobber"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_cookies"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_directories_opt"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_dns_cache"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_ftp_proxy"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_glob"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_host_directories"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_hsts"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_html_extension"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_http_keep_alive"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_http_proxy"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_https_proxy"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_if_modified_since"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_iri"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_metalink"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_metalink_index"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_netrc"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_no_compression"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_parent"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_passive_ftp"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_proxy"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_remove_listing"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_use_proxy"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_use_robots"
+msgstr ""
+
+#: src/cli/help
+msgid "utwget.help_use_server_timestamps"
+msgstr ""
+

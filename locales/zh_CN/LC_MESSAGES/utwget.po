@@ -1115,3 +1115,107 @@ msgstr "utwget: warning: 转换 %{path} 中的链接失败: %{error}"
 msgid "utwget.convert_complete"
 msgstr "链接转换完成: %{count} 个链接已转换，%{files} 个文件失败"
 
+#: src/cli/help
+msgid "utwget.help_check_certificate"
+msgstr "  --check-certificate             校验服务器证书（默认开启）"
+
+#: src/cli/help
+msgid "utwget.help_clobber"
+msgstr "       --clobber                   覆盖已存在文件（默认）"
+
+#: src/cli/help
+msgid "utwget.help_cookies"
+msgstr "       --cookies                   启用 Cookie（默认开启）"
+
+#: src/cli/help
+msgid "utwget.help_directories_opt"
+msgstr "  --directories             创建目录层级（默认）"
+
+#: src/cli/help
+msgid "utwget.help_dns_cache"
+msgstr "       --dns-cache                 缓存 DNS 查询（默认开启）"
+
+#: src/cli/help
+msgid "utwget.help_ftp_proxy"
+msgstr "       --ftp-proxy=URL             使用 URL 作为 FTP 代理"
+
+#: src/cli/help
+msgid "utwget.help_glob"
+msgstr "       --glob                      启用 FTP 通配符（默认开启）"
+
+#: src/cli/help
+msgid "utwget.help_host_directories"
+msgstr "  --host-directories      创建主机目录（递归时）"
+
+#: src/cli/help
+msgid "utwget.help_hsts"
+msgstr "       --hsts                      启用 HSTS（默认开启）"
+
+#: src/cli/help
+msgid "utwget.help_html_extension"
+msgstr "  -E,  --html-extension           以 .html/.css 扩展名保存（--adjust-extension 别名）"
+
+#: src/cli/help
+msgid "utwget.help_http_keep_alive"
+msgstr "     --http-keep-alive      复用连接（keep-alive，默认开启）"
+
+#: src/cli/help
+msgid "utwget.help_http_proxy"
+msgstr "       --http-proxy=URL            使用 URL 作为 HTTP 代理"
+
+#: src/cli/help
+msgid "utwget.help_https_proxy"
+msgstr "       --https-proxy=URL           使用 URL 作为 HTTPS 代理"
+
+#: src/cli/help
+msgid "utwget.help_if_modified_since"
+msgstr "     --if-modified-since  配合 -N 使用条件请求（默认开启）"
+
+#: src/cli/help
+msgid "utwget.help_iri"
+msgstr "       --iri                       启用国际化 URI（IRI）"
+
+#: src/cli/help
+msgid "utwget.help_metalink"
+msgstr "       --metalink                  处理 Metalink 文件 / Metalink over HTTP"
+
+#: src/cli/help
+msgid "utwget.help_metalink_index"
+msgstr "     --metalink-index=N     处理 Metalink 中第 N 个文件（1-based）"
+
+#: src/cli/help
+msgid "utwget.help_netrc"
+msgstr "       --netrc                     从 ~/.netrc 读取凭据（默认开启）"
+
+#: src/cli/help
+msgid "utwget.help_no_compression"
+msgstr "     --no-compression        禁用 gzip Content-Encoding 解压"
+
+#: src/cli/help
+msgid "utwget.help_parent"
+msgstr "       --parent                    允许升到父目录（--no-parent 的反向）"
+
+#: src/cli/help
+msgid "utwget.help_passive_ftp"
+msgstr "       --passive-ftp               使用被动 FTP（默认）"
+
+#: src/cli/help
+msgid "utwget.help_proxy"
+msgstr "  -Y,  --proxy                     启用代理（设置了代理环境变量时默认开启）"
+
+#: src/cli/help
+msgid "utwget.help_remove_listing"
+msgstr "     --remove-listing       FTP 递归后删除 .listing 文件（默认）"
+
+#: src/cli/help
+msgid "utwget.help_use_proxy"
+msgstr "       --use-proxy                 启用代理（同 --proxy）"
+
+#: src/cli/help
+msgid "utwget.help_use_robots"
+msgstr "       --use-robots                遵守 robots.txt（默认开启）"
+
+#: src/cli/help
+msgid "utwget.help_use_server_timestamps"
+msgstr "     --use-server-timestamps 本地文件时间戳设为服务器时间（默认）"
+

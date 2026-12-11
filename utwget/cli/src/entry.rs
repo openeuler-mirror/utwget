@@ -927,9 +927,39 @@ fn print_wget_help() {
         t("utwget.help_show_progress")
     );
     safe_println!(
+        "  -j,  --concurrency=N             {}",
+        t("utwget.help_concurrency")
+    );
+    safe_println!(
+        "       --netrc                     {}",
+        t("utwget.help_netrc")
+    );
+    safe_println!(
+        "       --glob                      {}",
+        t("utwget.help_glob")
+    );
+    safe_println!(
+        "       --remove-listing            {}",
+        t("utwget.help_remove_listing")
+    );
+
+    safe_println!(
         "  -N,  --timestamping              {}",
         t("utwget.help_timestamping")
     );
+    safe_println!(
+        "  -E,  --html-extension            {}",
+        t("utwget.help_html_extension")
+    );
+    safe_println!(
+        "       --metalink                  {}",
+        t("utwget.help_metalink")
+    );
+    safe_println!(
+        "       --metalink-index=N          {}",
+        t("utwget.help_metalink_index")
+    );
+
     safe_println!(
         "  -S,  --server-response           {}",
         t("utwget.help_server_response")
@@ -1057,6 +1087,23 @@ fn print_wget_help() {
     safe_println!();
     safe_println!("{}:", t("utwget.help_directories"));
     safe_println!(
+        "       --clobber                   {}",
+        t("utwget.help_clobber")
+    );
+    safe_println!(
+        "  -x,  --directories               {}",
+        t("utwget.help_directories_opt")
+    );
+    safe_println!(
+        "       --host-directories          {}",
+        t("utwget.help_host_directories")
+    );
+    safe_println!(
+        "       --passive-ftp               {}",
+        t("utwget.help_passive_ftp")
+    );
+
+    safe_println!(
         "  -nd, --no-directories            {}",
         t("utwget.help_no_directories")
     );
@@ -1083,6 +1130,27 @@ fn print_wget_help() {
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_http_options"));
+    safe_println!(
+        "       --http-proxy=URL            {}",
+        t("utwget.help_http_proxy")
+    );
+    safe_println!(
+        "       --https-proxy=URL           {}",
+        t("utwget.help_https_proxy")
+    );
+    safe_println!(
+        "       --ftp-proxy=URL             {}",
+        t("utwget.help_ftp_proxy")
+    );
+    safe_println!(
+        "  -Y,  --proxy                     {}",
+        t("utwget.help_proxy")
+    );
+    safe_println!(
+        "       --use-proxy                 {}",
+        t("utwget.help_use_proxy")
+    );
+
     safe_println!(
         "       --user=USER                  {}",
         t("utwget.help_user")
@@ -1215,6 +1283,27 @@ fn print_wget_help() {
 
     safe_println!("{}:", t("utwget.help_https_options"));
     safe_println!(
+        "       --check-certificate         {}",
+        t("utwget.help_check_certificate")
+    );
+    safe_println!(
+        "       --hsts                      {}",
+        t("utwget.help_hsts")
+    );
+    safe_println!(
+        "       --iri                       {}",
+        t("utwget.help_iri")
+    );
+    safe_println!(
+        "       --no-compression            {}",
+        t("utwget.help_no_compression")
+    );
+    safe_println!(
+        "       --http-keep-alive           {}",
+        t("utwget.help_http_keep_alive")
+    );
+
+    safe_println!(
         "       --secure-protocol=PR        {}",
         t("utwget.help_secure_protocol")
     );
@@ -1320,6 +1409,23 @@ fn print_wget_help() {
 
     safe_println!("{}:", t("utwget.help_recursive_download"));
     safe_println!(
+        "       --parent                    {}",
+        t("utwget.help_parent")
+    );
+    safe_println!(
+        "       --cookies                   {}",
+        t("utwget.help_cookies")
+    );
+    safe_println!(
+        "       --if-modified-since         {}",
+        t("utwget.help_if_modified_since")
+    );
+    safe_println!(
+        "       --use-server-timestamps     {}",
+        t("utwget.help_use_server_timestamps")
+    );
+
+    safe_println!(
         "  -r,  --recursive                 {}",
         t("utwget.help_recursive")
     );
@@ -1354,6 +1460,19 @@ fn print_wget_help() {
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_recursive_accept"));
+    safe_println!(
+        "       --reject-tags=LIST          {}",
+        t("utwget.help_reject_tags")
+    );
+    safe_println!(
+        "       --use-robots                {}",
+        t("utwget.help_use_robots")
+    );
+    safe_println!(
+        "       --dns-cache                 {}",
+        t("utwget.help_dns_cache")
+    );
+
     safe_println!(
         "  -A,  --accept=LIST               {}",
         t("utwget.help_accept")
