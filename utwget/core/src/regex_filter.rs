@@ -148,9 +148,11 @@ impl UrlFilter for PatternAcceptFilter {
         }
         if self.ignore_case {
             let filename_lc = filename.to_ascii_lowercase();
-            self.patterns_lc.iter().any(|p| glob_match(&filename_lc, p))
+            self.patterns_lc
+                .iter()
+                .any(|p| pattern_matches(p, &filename_lc))
         } else {
-            self.patterns.iter().any(|p| glob_match(filename, p))
+            self.patterns.iter().any(|p| pattern_matches(p, filename))
         }
     }
 }
@@ -195,10 +197,27 @@ impl UrlFilter for PatternRejectFilter {
         }
         if self.ignore_case {
             let filename_lc = filename.to_ascii_lowercase();
-            !self.patterns_lc.iter().any(|p| glob_match(&filename_lc, p))
+            !self
+                .patterns_lc
+                .iter()
+                .any(|p| pattern_matches(p, &filename_lc))
         } else {
-            !self.patterns.iter().any(|p| glob_match(filename, p))
+            !self.patterns.iter().any(|p| pattern_matches(p, filename))
         }
+    }
+}
+
+/// GNU in_acclist 的单模式匹配（utils.c:1186-1236，acceptable 路径
+/// backward=true）：通配符模式按 fnmatch 匹配；**无通配符模式按后缀
+/// match_tail 匹配**——`-A jpg` ≙ `*.jpg`（utils.c:1195-1210）。
+/// 此前无通配符时是全等匹配，`utwget -r -A jpg` 失配所有文件。
+/// `pattern` 与 `filename` 必须同大小写形式（ignore_case 路径两侧已
+/// 预折小写，等价 GNU match_tail 的 fold_case）。
+fn pattern_matches(pattern: &str, filename: &str) -> bool {
+    if has_wildcards(pattern) {
+        glob_match(filename, pattern)
+    } else {
+        filename.ends_with(pattern)
     }
 }
 
@@ -372,9 +391,11 @@ fn subdir_p(d1: &str, d2: &str) -> bool {
     i1 == d1.len() && (i2 == d2.len() || d2.as_bytes().get(i2) == Some(&b'/'))
 }
 
-/// Check if a pattern contains glob metacharacters (`*`, `?`, `[`).
+/// GNU has_wildcards_p（utils.c:1238-1241）：模式含 `* ? [ ]` 之一即
+/// 视为通配符模式——-A/-R 模式与目录模式共用同一判据（审查 P0-2
+/// 补齐 `]`：`dir[1]` 这类含 `]` 的目录模式此前走前缀匹配而非 glob）。
 fn has_wildcards(p: &str) -> bool {
-    p.contains('*') || p.contains('?') || p.contains('[')
+    p.contains('*') || p.contains('?') || p.contains('[') || p.contains(']')
 }
 
 /// Glob matching with FNM_PATHNAME semantics: `*` does not cross `/`,
