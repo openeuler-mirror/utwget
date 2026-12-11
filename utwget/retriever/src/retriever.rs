@@ -24,6 +24,76 @@ use crate::utils::{is_url_proxied, rotate_backups};
 #[cfg(feature = "warc")]
 use ut_warc::WarcWriterImpl;
 
+/// 审查 P0-1：进程级 WARC writer 注册表——键为 base 路径（规范化父
+/// 目录加文件名），值为 `Weak<Mutex<WarcWriterImpl>>`。并行 worker
+/// 构造 Retriever 时复用既有 writer（否则各自 `File::create` 同一
+/// 路径互相截断）；持 `Weak` 而非 `Arc`，最后一个强引用释放时
+/// writer 的 `Drop → close()`（元数据/CDX 记录）仍会执行。
+#[cfg(feature = "warc")]
+static WARC_WRITERS: std::sync::OnceLock<
+    std::sync::Mutex<
+        std::collections::HashMap<PathBuf, std::sync::Weak<std::sync::Mutex<WarcWriterImpl>>>,
+    >,
+> = std::sync::OnceLock::new();
+
+/// 取得（或首次创建）与 `base_path` 绑定的进程级共享 WARC writer。
+///
+/// 返回 `(writer, created)`：`created == true` 表示本调用首次创建了
+/// writer，调用方应执行一次性配置（--warc-keep-log / CDX 去重表装载）；
+/// 复用方跳过这些配置（此前已由创建方完成）。
+///
+/// # Errors
+///
+/// 首次创建失败（目录不可写等）时返回 `WarcError`。
+#[cfg(feature = "warc")]
+#[allow(clippy::too_many_arguments)]
+fn shared_warc_writer(
+    base_path: &Path,
+    gzip_enabled: bool,
+    digest_enabled: bool,
+    max_size: Option<u64>,
+    cdx_enabled: bool,
+    tempdir: Option<PathBuf>,
+    user_headers: Vec<String>,
+    use_robots: bool,
+) -> Result<(Arc<std::sync::Mutex<WarcWriterImpl>>, bool), ut_warc::WarcError> {
+    let registry =
+        WARC_WRITERS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let mut registry = registry.lock().unwrap_or_else(|e| e.into_inner());
+
+    // 键规范化：文件尚不存在时 canonicalize 会失败——改为规范化父目录
+    // 后拼接文件名（`./x` 与 `x`、绝对/相对拼写归一）；父目录也不存在
+    // 时（首次 `File::create` 同样会失败）退回原始路径。
+    let key = match base_path.parent() {
+        Some(parent) => parent
+            .canonicalize()
+            .unwrap_or_else(|_| parent.to_path_buf())
+            .join(base_path.file_name().unwrap_or_default()),
+        None => base_path.to_path_buf(),
+    };
+
+    if let Some(existing) = registry.get(&key) {
+        if let Some(writer) = existing.upgrade() {
+            return Ok((writer, false));
+        }
+        // 最后一个引用已释放（close 已跑过）——移除死条目，重建。
+        registry.remove(&key);
+    }
+
+    let writer = Arc::new(std::sync::Mutex::new(WarcWriterImpl::with_options(
+        base_path.to_path_buf(),
+        gzip_enabled,
+        digest_enabled,
+        max_size,
+        cdx_enabled,
+        tempdir,
+        user_headers,
+        use_robots,
+    )?));
+    registry.insert(key, Arc::downgrade(&writer));
+    Ok((writer, true))
+}
+
 /// Process-wide DNS cache, keyed by hostname.
 ///
 // 2026-09-09: DNS cache + is_private_ip 已抽取到 dns.rs 模块。
@@ -85,8 +155,16 @@ pub struct Retriever {
     /// reporting; `session_downloaded()` is the quota-facing total.
     shared_downloaded: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     /// Optional WARC writer for archiving downloaded content.
+    ///
+    /// 审查 P0-1：并行 worker（递归并行 / `-j` 并发）各自以同一 config
+    /// 构造 Retriever，若每个实例独占 writer，会对同一路径各自
+    /// `File::create`（截断语义）——记录互相覆盖/交错，产物损坏。
+    /// 因此 writer 放入进程级共享注册表（`shared_warc_writer`），同一
+    /// base 路径全进程仅一个实例，`Arc<Mutex<>>` 跨 worker 共享、
+    /// 序列化写入；注册表持 `Weak` 以保留 `Drop → close()` 的
+    /// close-once 语义（元数据/CDX 记录仍只在最后一个引用释放时写）。
     #[cfg(feature = "warc")]
-    warc: Option<WarcWriterImpl>,
+    warc: Option<Arc<std::sync::Mutex<WarcWriterImpl>>>,
     /// 审查 §4.7-M2：最近一次 WARC Request 记录的 UUID——response
     /// 记录写 WARC-Concurrent-To 关联请求/响应对。
     #[cfg(feature = "warc")]
@@ -339,8 +417,10 @@ impl Retriever {
                     .clone()
                     .map(PathBuf::from)
                     .unwrap_or_else(|| PathBuf::from("wget-warc"));
-                match WarcWriterImpl::with_options(
-                    warc_path,
+                // 审查 P0-1：writer 走进程级注册表——并行 worker 复用同一
+                // writer 而非各自 `File::create` 同一路径（互相截断）。
+                match shared_warc_writer(
+                    &warc_path,
                     retriever.config.warc.compression,
                     retriever.config.warc.digests,
                     retriever.config.warc.max_size,
@@ -349,23 +429,31 @@ impl Retriever {
                     retriever.config.warc.user_headers.clone(),
                     retriever.config.recursive.use_robots,
                 ) {
-                    Ok(mut w) => {
-                        // --warc-keep-log: write MANIFEST/arguments metadata
-                        // records on close (report 9.1-5; wget warc_write_metadata).
-                        if retriever.config.warc.keep_log {
-                            w.set_keep_log(true);
-                        }
-                        // --warc-dedup=FILE: load the CDX dedup table
-                        // (GNU wget warc_load_cdx_dedup_file).
-                        if let Some(ref dedup_file) = retriever.config.warc.cdx_dedup_filename {
-                            match w.load_cdx_dedup_file(Path::new(dedup_file)) {
-                                Ok(n) => debug!("WARC dedup: {} CDX entries loaded", n),
-                                Err(e) => {
-                                    warn!("failed to load WARC dedup file {}: {}", dedup_file, e)
+                    Ok((shared, created)) => {
+                        if created {
+                            // 一次性配置仅在首次创建时执行；复用方（并行
+                            // worker）跳过——此前已由创建方设置。
+                            let mut w = shared.lock().unwrap_or_else(|e| e.into_inner());
+                            // --warc-keep-log: write MANIFEST/arguments metadata
+                            // records on close (report 9.1-5; wget warc_write_metadata).
+                            if retriever.config.warc.keep_log {
+                                w.set_keep_log(true);
+                            }
+                            // --warc-dedup=FILE: load the CDX dedup table
+                            // (GNU wget warc_load_cdx_dedup_file).
+                            if let Some(ref dedup_file) = retriever.config.warc.cdx_dedup_filename {
+                                match w.load_cdx_dedup_file(Path::new(dedup_file)) {
+                                    Ok(n) => debug!("WARC dedup: {} CDX entries loaded", n),
+                                    Err(e) => {
+                                        warn!(
+                                            "failed to load WARC dedup file {}: {}",
+                                            dedup_file, e
+                                        )
+                                    }
                                 }
                             }
                         }
-                        retriever.warc = Some(w);
+                        retriever.warc = Some(shared);
                     }
                     Err(e) => warn!("failed to initialize WARC writer: {}", e),
                 }
@@ -957,5 +1045,95 @@ mod shared_downloaded_tests {
         let mut r = silent_retriever();
         r.add_downloaded(42);
         assert_eq!(r.session_downloaded(), r.total_downloaded());
+    }
+}
+
+#[cfg(all(test, feature = "warc"))]
+mod warc_writer_sharing_tests {
+    use super::Retriever;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    /// 唯一临时路径（temp 虚拟目录下以 进程号+原子计数 隔离，避免
+    /// 注册表全局键跨测试碰撞）。
+    fn unique_warc_path(tag: &str) -> std::path::PathBuf {
+        static SEQ: AtomicU32 = AtomicU32::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "utwget-warc-share-{}-{}-{}",
+            std::process::id(),
+            tag,
+            n
+        ))
+    }
+
+    fn warc_retriever(path: &std::path::Path) -> Retriever {
+        let mut config = ut_core::Config::default();
+        config.warc.enabled = true;
+        config.warc.filename = Some(path.to_string_lossy().into_owned());
+        let progress = Box::new(crate::progress_port::NoopProgress);
+        Retriever::new(std::sync::Arc::new(config), progress)
+    }
+
+    fn warc_writer_ptr(r: &Retriever) -> Option<*const Mutex<ut_warc::WarcWriterImpl>> {
+        r.warc.as_ref().map(|w| Arc::as_ptr(w))
+    }
+
+    /// 回归（审查 P0-1）：并行 worker 各自构造 Retriever 时必须复用
+    /// 同一 WARC writer——此前每个实例对同一路径各自 `File::create`
+    /// （截断语义），记录互相覆盖/交错。同一 base 路径 → 同一实例；
+    /// 不同路径 → 不同实例。
+    #[test]
+    fn same_path_shares_one_writer() {
+        let path = unique_warc_path("same");
+        let r1 = warc_retriever(&path);
+        let r2 = warc_retriever(&path);
+
+        let p1 = warc_writer_ptr(&r1).expect("warc writer must exist");
+        let p2 = warc_writer_ptr(&r2).expect("warc writer must exist");
+        assert!(std::ptr::eq(p1, p2), "same base path must share ONE writer");
+    }
+
+    #[test]
+    fn distinct_paths_get_distinct_writers() {
+        let a = warc_retriever(&unique_warc_path("distinct-a"));
+        let b = warc_retriever(&unique_warc_path("distinct-b"));
+
+        let pa = warc_writer_ptr(&a).expect("warc writer must exist");
+        let pb = warc_writer_ptr(&b).expect("warc writer must exist");
+        assert!(
+            !std::ptr::eq(pa, pb),
+            "distinct paths must not share writers"
+        );
+    }
+
+    /// 注册表持 Weak：仍存活时复用（强引用存活 → 升级成功）；最后一个
+    /// 强引用释放后（Drop → close 已执行），注册表条目失效 → 后续同
+    /// 路径构造重建可用 writer。
+    #[test]
+    fn registry_rebuilds_after_last_ref_dropped() {
+        let path = unique_warc_path("rebuild");
+        {
+            let r1 = warc_retriever(&path);
+            let first: Arc<Mutex<ut_warc::WarcWriterImpl>> = r1.warc.clone().expect("warc writer");
+            // 仍有一个强引用存活 → 复用而非重建。
+            let r2 = warc_retriever(&path);
+            assert!(
+                Arc::ptr_eq(r2.warc.as_ref().expect("warc writer"), &first),
+                "writer still alive → must be reused, not recreated"
+            );
+            drop(r1);
+            drop(r2);
+            drop(first); // 最后一个强引用 → Drop → close（flush + CDX）执行。
+        }
+        // close-once 语义：最后一个引用释放后 WARC 文件已 flush 落盘。
+        let warc_file = std::path::PathBuf::from(format!("{}.warc.gz", path.to_string_lossy()));
+        assert!(warc_file.exists(), "Drop → close must flush the WARC file");
+        // 注册表条目已失效（Weak 死）→ 下次同路径构造重建可用 writer。
+        let r3 = warc_retriever(&path);
+        assert!(
+            r3.warc.is_some(),
+            "closed writer must be rebuilt for new retriever"
+        );
     }
 }
