@@ -134,6 +134,11 @@ pub struct RecursiveRetriever {
     /// Spider 结果回调（审查 §4.6-M14）。由 [`Spider::spider`] 安装，
     /// worker 循环每次检索后回报 outcome。
     spider_callback: Option<SpiderOutcomeCallback>,
+    /// 审查 P1-2.2：检索间全局节流器（--wait/--random-wait）。默认由
+    /// config 构建；CLI 可经 `set_throttle` 注入进程级共享实例——
+    /// 并行 worker 共享同一节流器 → 聚合请求率 = 1/wait（此前
+    /// per-worker sleep 是 N/wait）。
+    throttle: Arc<crate::throttle::RetrievalThrottle>,
 }
 
 impl RecursiveRetriever {
@@ -149,6 +154,10 @@ impl RecursiveRetriever {
     /// A new `RecursiveRetriever` instance.
     pub fn new(config: Arc<Config>, progress: Box<dyn ProgressDisplay>) -> Self {
         let retriever = Retriever::new(config.clone(), progress);
+        let throttle = Arc::new(crate::throttle::RetrievalThrottle::new(
+            config.wait,
+            config.random_wait,
+        ));
         RecursiveRetriever {
             retriever,
             html_extractor: HtmlExtractor,
@@ -157,12 +166,21 @@ impl RecursiveRetriever {
             stats_files: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             start_url: None,
             spider_callback: None,
+            throttle,
         }
     }
 
     /// Install/clear the spider outcome callback（审查 §4.6-M14）。
     pub fn set_spider_callback(&mut self, cb: Option<SpiderOutcomeCallback>) {
         self.spider_callback = cb;
+    }
+
+    /// 审查 P1-2.2：注入进程级共享节流器——CLI 层把同一实例共享到
+    /// 串行多 URL 循环 / 递归引擎 / `-j` 并发 worker（GNU
+    /// first_retrieval 是进程级静态标志；per-URL 重建会让每个起始
+    /// URL 的首个检索都免睡）。
+    pub fn set_throttle(&mut self, throttle: Arc<crate::throttle::RetrievalThrottle>) {
+        self.throttle = throttle;
     }
 
     /// Recursive download of an entire URL tree — the SERIAL entry point.
@@ -315,6 +333,7 @@ impl RecursiveRetriever {
             start_url_parsed,
             max_depth,
             max_redirect: config.max_redirect,
+            throttle: self.throttle.clone(),
         };
 
         if num_workers <= 1 {
@@ -356,6 +375,7 @@ impl RecursiveRetriever {
                         start_url_parsed: shared.start_url_parsed.clone(),
                         max_depth: shared.max_depth,
                         max_redirect: shared.max_redirect,
+                        throttle: shared.throttle.clone(),
                     };
                     let tls_pool = tls_pool.clone();
                     let shared_registry = shared_registry.clone();
@@ -1082,6 +1102,9 @@ struct WorkerShared {
     max_depth: Option<u32>,
     /// 重定向链上限（--max-redirect）。
     max_redirect: u32,
+    /// 审查 P1-2.2：检索间全局节流器——所有 worker 共享同一实例，
+    /// 聚合请求率 = 1/wait（此前 per-worker sleep 是 N/wait）。
+    throttle: Arc<crate::throttle::RetrievalThrottle>,
 }
 
 /// 单个 worker 的主循环——串行（`num_workers == 1`，主线程内联执行，
@@ -1231,6 +1254,11 @@ fn run_worker_loop(
                 cb(&snap.url, &snap);
             }
         };
+        // 审查 P1-2.2：检索前等待到下一节拍——所有 worker 共享同一
+        // 节流器，聚合请求率 = 1/wait（此前 per-worker sleep 在循环
+        // 尾部，N 个 worker 各自独立等待，聚合率 ≈ N/wait）。
+        // 被过滤/robots 拒绝的 URL 不检索，不消耗节拍。
+        shared.throttle.acquire();
         match retriever.retrieve_new_chain_with_retry(&url_str) {
             Ok(RetrieveOutcome::Success(body_result)) => {
                 shared.any_downloaded.store(true, Ordering::Relaxed);
@@ -1365,22 +1393,6 @@ fn run_worker_loop(
                     },
                 );
             }
-        }
-
-        if let Some(wait) = shared.config.wait {
-            // 架构 R3：--random-wait 作用于**每次检索
-            // 之间**的等待（wget sleep_between_retrievals，
-            // retr.c——抖动 [0.5×wait, 1.5×wait)），此前
-            // 只在重试退避生效、下载间隔固定 wait。
-            let effective = if shared.config.random_wait {
-                use rand::Rng;
-                let r: f64 = rand::thread_rng().gen_range(0.0..1.0);
-                std::time::Duration::from_secs_f64((0.5 + r) * wait.as_secs_f64())
-            } else {
-                wait
-            };
-            debug!("waiting {:?}", effective);
-            std::thread::sleep(effective);
         }
 
         // _active guard drops here: active_count is
