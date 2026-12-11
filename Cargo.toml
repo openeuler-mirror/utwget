@@ -64,6 +64,11 @@ utwget-cli = { path = "utwget/cli" }
 name = "utwget"
 path = "src/main.rs"
 
+# 热路径基准（审查 §6-I6）
+[[bench]]
+name = "parse"
+harness = false
+
 # dev-dependencies 服务于根包 tests/ 下的集成/兼容性测试目标（它们
 # 直接 use 各内层 crate 断言行为细节）；正常构建路径（二进制）只经
 # utwget-cli 门面。与 [dependencies] 的"薄壳"约定不冲突。
@@ -89,6 +94,8 @@ chrono = "0.4"
 serde_json = "1"
 # FTPS end-to-end test: in-process rustls FTPS server
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# 热路径基准（审查 §6-I6）：criterion（stable 可用）
+criterion = "0.5"
 
 # 启用 thin LTO + 单 codegen unit，跨 crate 内联（如 chunked reader ↔ stream body）。
 # 实测 10-20% 性能改善，编译时间略增（值得）。
