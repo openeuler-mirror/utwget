@@ -9,37 +9,37 @@
 //! - HTTP/2 support (with `http2` feature)
 //! - TLS connection pooling for connection reuse
 
-pub mod progress_port;
-pub mod types;
-pub mod download_registry;
-pub mod url_queue;
-pub mod protocol;
-pub mod retriever;
-pub mod recursive;
-pub mod spider;
-pub mod xattr;
-pub mod utils;
-pub mod tls_pool;
 pub mod dns;
+pub mod download_registry;
 pub mod ftp;
+pub mod progress_port;
+pub mod protocol;
+pub mod recursive;
 pub mod response;
+pub mod retriever;
+pub mod spider;
+pub mod tls_pool;
+pub mod types;
+pub mod url_queue;
+pub mod utils;
+pub mod xattr;
 
 #[cfg(feature = "http2")]
 pub mod h2_integration;
 
-pub use progress_port::{FinishStatus, ProgressDisplay};
-pub use types::{
-    RequestOptions, ResponseMeta, BodyResult, ProtocolState, DocumentFlags,
-    RetrieveOutcome, RetrieveError,
-};
 pub use download_registry::DownloadRegistry;
-pub use url_queue::{QueueEntry, UrlQueue};
+pub use progress_port::{FinishStatus, ProgressDisplay};
+pub use recursive::{RecursiveExitStatus, RecursiveRetriever};
 pub use retriever::Retriever;
-pub use recursive::{RecursiveRetriever, RecursiveExitStatus};
 pub use spider::Spider;
-pub use xattr::{FileMetadata, set_xattr, get_xattr, RemotePermissions, apply_permissions};
 pub use tls_pool::TlsConnectionPool;
+pub use types::{
+    BodyResult, DocumentFlags, ProtocolState, RequestOptions, ResponseMeta, RetrieveError,
+    RetrieveOutcome,
+};
+pub use url_queue::{QueueEntry, UrlQueue};
 pub use utils::{no_proxy_matches, redact_set_cookie_value};
+pub use xattr::{apply_permissions, get_xattr, set_xattr, FileMetadata, RemotePermissions};
 
 #[cfg(feature = "http2")]
-pub use h2_integration::{H2Retriever, should_use_http2};
+pub use h2_integration::{should_use_http2, H2Retriever};

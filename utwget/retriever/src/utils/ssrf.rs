@@ -42,12 +42,9 @@ pub(crate) fn enforce_connect_ssrf(
     let addrs = match crate::dns::cache_lookup(host, port) {
         Some(addrs) => addrs,
         None => {
-            let result = crate::dns::resolve_with_timeout(
-                host,
-                port,
-                config.dns_timeout.or(config.timeout),
-            )
-            .map_err(RetrieveError::Protocol)?;
+            let result =
+                crate::dns::resolve_with_timeout(host, port, config.dns_timeout.or(config.timeout))
+                    .map_err(RetrieveError::Protocol)?;
             if !result.is_empty() {
                 crate::dns::cache_insert(host, port, result.clone());
             }
@@ -60,7 +57,11 @@ pub(crate) fn enforce_connect_ssrf(
     Ok(())
 }
 
-fn check_ssrf_addr(_config: &Config, host: &str, ip: &std::net::IpAddr) -> Result<(), RetrieveError> {
+fn check_ssrf_addr(
+    _config: &Config,
+    host: &str,
+    ip: &std::net::IpAddr,
+) -> Result<(), RetrieveError> {
     use crate::dns::is_private_ip;
     if is_private_ip(ip) {
         warn!("SSRF risk: {} resolves to private/loopback IP {}", host, ip);
@@ -76,6 +77,49 @@ fn check_ssrf_addr(_config: &Config, host: &str, ip: &std::net::IpAddr) -> Resul
     Ok(())
 }
 
+/// SSRF 校验 + 字面量 pin：flag 关闭时原样返回 `host`；开启时解析、
+/// 校验每个地址非私网，并返回验证过的 IP 字面量供连接使用——连接
+/// 目标即被校验的目标，消除"校验后重解析"的 rebinding 窗口（架构
+/// SS-2）。仅适用于连接地址不参与 TLS SNI/证书校验的路径（plain
+/// FTP 控制连接）；FTPS/H2 因 SNI 需要主机名，改用
+/// [`enforce_connect_ssrf`] 的共享 DNS 缓存 pin 语义。
+pub(crate) fn ssrf_pinned_host(
+    config: &Config,
+    host: &str,
+    port: u16,
+) -> Result<String, RetrieveError> {
+    use std::str::FromStr;
+
+    if !config.block_private_redirects {
+        return Ok(host.to_string());
+    }
+    // 字面量：校验后即连接目标本身。
+    if let Ok(ip) = std::net::IpAddr::from_str(host) {
+        check_ssrf_addr(config, host, &ip)?;
+        return Ok(host.to_string());
+    }
+    let addrs = match crate::dns::cache_lookup(host, port) {
+        Some(addrs) => addrs,
+        None => {
+            let result =
+                crate::dns::resolve_with_timeout(host, port, config.dns_timeout.or(config.timeout))
+                    .map_err(RetrieveError::Protocol)?;
+            if !result.is_empty() {
+                crate::dns::cache_insert(host, port, result.clone());
+            }
+            result
+        }
+    };
+    let mut pinned: Option<String> = None;
+    for addr in &addrs {
+        check_ssrf_addr(config, host, &addr.ip())?;
+        if pinned.is_none() {
+            pinned = Some(addr.ip().to_string());
+        }
+    }
+    // 无解析结果：保持主机名（连接阶段按原错误路径失败）。
+    Ok(pinned.unwrap_or_else(|| host.to_string()))
+}
 
 #[cfg(test)]
 mod ssrf_tests {
@@ -135,7 +179,10 @@ mod ssrf_tests {
     #[test]
     fn ssrf_pin_passthrough_when_disabled() {
         let cfg = config_with_block(false);
-        assert_eq!(ssrf_pinned_host(&cfg, "example.internal", 21).unwrap(), "example.internal");
+        assert_eq!(
+            ssrf_pinned_host(&cfg, "example.internal", 21).unwrap(),
+            "example.internal"
+        );
     }
 
     #[test]
@@ -157,7 +204,8 @@ mod ssrf_tests {
     #[cfg(unix)]
     #[test]
     fn nofollow_rejects_planted_symlink() {
-        let base = std::env::temp_dir().join(format!("utwget-nofollow-link-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("utwget-nofollow-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("host")).unwrap();
         // 预置符号链接：host/reports -> base/target
@@ -165,61 +213,12 @@ mod ssrf_tests {
         std::fs::create_dir_all(&target).unwrap();
         std::os::unix::fs::symlink(&target, base.join("host").join("reports")).unwrap();
 
-        let err = crate::utils::create_dir_all_nofollow(&base.join("host").join("reports").join("sub")).unwrap_err();
+        let err =
+            crate::utils::create_dir_all_nofollow(&base.join("host").join("reports").join("sub"))
+                .unwrap_err();
         assert!(err.to_string().contains("symlink"), "got: {}", err);
         // 目标目录未被写入
         assert!(std::fs::read_dir(&target).unwrap().count() == 0);
         let _ = std::fs::remove_dir_all(&base);
     }
 }
-
-
-/// SSRF 校验 + 字面量 pin：flag 关闭时原样返回 `host`；开启时解析、
-/// 校验每个地址非私网，并返回验证过的 IP 字面量供连接使用——连接
-/// 目标即被校验的目标，消除"校验后重解析"的 rebinding 窗口（架构
-/// SS-2）。仅适用于连接地址不参与 TLS SNI/证书校验的路径（plain
-/// FTP 控制连接）；FTPS/H2 因 SNI 需要主机名，改用
-/// [`enforce_connect_ssrf`] 的共享 DNS 缓存 pin 语义。
-pub(crate) fn ssrf_pinned_host(
-    config: &Config,
-    host: &str,
-    port: u16,
-) -> Result<String, RetrieveError> {
-    use std::str::FromStr;
-
-    if !config.block_private_redirects {
-        return Ok(host.to_string());
-    }
-    // 字面量：校验后即连接目标本身。
-    if let Ok(ip) = std::net::IpAddr::from_str(host) {
-        check_ssrf_addr(config, host, &ip)?;
-        return Ok(host.to_string());
-    }
-    let addrs = match crate::dns::cache_lookup(host, port) {
-        Some(addrs) => addrs,
-        None => {
-            let result = crate::dns::resolve_with_timeout(
-                host,
-                port,
-                config.dns_timeout.or(config.timeout),
-            )
-            .map_err(RetrieveError::Protocol)?;
-            if !result.is_empty() {
-                crate::dns::cache_insert(host, port, result.clone());
-            }
-            result
-        }
-    };
-    let mut pinned: Option<String> = None;
-    for addr in &addrs {
-        check_ssrf_addr(config, host, &addr.ip())?;
-        if pinned.is_none() {
-            pinned = Some(addr.ip().to_string());
-        }
-    }
-    // 无解析结果：保持主机名（连接阶段按原错误路径失败）。
-    Ok(pinned.unwrap_or_else(|| host.to_string()))
-
-}
-
-

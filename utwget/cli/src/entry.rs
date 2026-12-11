@@ -60,12 +60,14 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
         ('d', "no-directories"),
         ('c', "no-clobber"),
         ('p', "no-parent"),
-    ].iter().copied().collect();
+    ]
+    .iter()
+    .copied()
+    .collect();
 
     // Also keep the old-style compound map for backward compat (e.g. -x)
-    let compound_short_opts: std::collections::HashMap<&str, &str> = [
-        ("x", "force-directories"),
-    ].iter().copied().collect();
+    let compound_short_opts: std::collections::HashMap<&str, &str> =
+        [("x", "force-directories")].iter().copied().collect();
 
     let mut args: Vec<String> = Vec::new();
     for arg in original_args {
@@ -153,7 +155,8 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
             // 审查 §3.4-A7/M8：与长选项统一——下一参数即值（不再拒绝
             // 以 '-' 开头的值，此前 `-O http://x` 把 URL 当 URL，与
             // getopt/wget 行为相反）；缺值报错。
-            if short_opts_with_value.contains(&opt_char) { // Vec<char> contains(&char) ok
+            if short_opts_with_value.contains(&opt_char) {
+                // Vec<char> contains(&char) ok
                 if i + 1 < args.len() {
                     i += 1;
                     options.push(args[i].clone());
@@ -190,9 +193,8 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
 
     // --no-FOO forms already declared in args.rs are accepted by clap
     // directly; every other boolean option gets the hidden-flag rewrite.
-    let declared_longs: std::collections::HashSet<String> = crate::args::declared_long_options()
-        .into_iter()
-        .collect();
+    let declared_longs: std::collections::HashSet<String> =
+        crate::args::declared_long_options().into_iter().collect();
 
     // Args after `--` are positional URLs, not options: the --no-FOO rewrite
     // must not touch them (a URL is free to start with "--no-...").
@@ -305,7 +307,7 @@ impl log::Log for WarcTeeLogger {
 ///
 /// * `0` - All downloads completed successfully
 /// * `1` - One or more downloads failed, or a configuration/parsing error occurred
-
+///
 /// 审查 §4.3-M11：`-e`/`--execute` 按命令行位置即时生效（GNU main.c
 /// getopt 循环内 case 'e' 即时 setoptval，main.c:1520-1523）——此前
 /// 统一在全部 CLI 参数之后应用，`-e tries=5 --tries=1` 结果 tries=5
@@ -347,7 +349,9 @@ pub fn apply_cli_positional(config: &mut ut_core::Config, argv: &[String]) -> Re
                     i += 1;
                     match argv.get(i) {
                         Some(v) => v.clone(),
-                        None => return Err(format!("invalid --execute: missing value for {}", arg)),
+                        None => {
+                            return Err(format!("invalid --execute: missing value for {}", arg))
+                        }
                     }
                 };
                 // 关闭当前段：段内选项已应用，随后应用该边界的 -e。
@@ -416,7 +420,8 @@ pub fn apply_cli_positional(config: &mut ut_core::Config, argv: &[String]) -> Re
             let value = parts[1].trim();
             let v = value.trim();
             let is_true = v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("yes") || v == "1";
-            let is_false = v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("no") || v == "0";
+            let is_false =
+                v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("no") || v == "0";
             let result = if is_true || is_false {
                 crate::wgetrc::WgetrcParser::apply_onoff(key, is_true, config)
             } else {
@@ -436,7 +441,9 @@ pub fn cli_main() -> ExitCode {
 
     // Install signal handlers (SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGPIPE)
     // SAFETY: Signal handlers only set atomic flags, which is async-signal-safe.
-    unsafe { crate::signal::install_signal_handlers(); }
+    unsafe {
+        crate::signal::install_signal_handlers();
+    }
 
     // Rearrange args to handle wget-style command line
     // 审查 §3.4-A7/M8：取值缺失在此统一报错退出（exit 2）。
@@ -487,10 +494,16 @@ pub fn cli_main() -> ExitCode {
         // 审查 §5.6-高：--version 输出走 i18n（此前整体硬编码中文，
         // 英文环境也输出中文）；Copyright 对齐 utwget 身份（此前
         // 声称 FSF 版权——重构版的版权应为 utwget 维护者）。
-        safe_println!("{}", crate::i18n::translate_with_args("utwget.version_compiled", &[
-            ("version", env!("CARGO_PKG_VERSION").to_string()),
-            ("target", env!("TARGET").to_string()),
-        ]));
+        safe_println!(
+            "{}",
+            crate::i18n::translate_with_args(
+                "utwget.version_compiled",
+                &[
+                    ("version", env!("CARGO_PKG_VERSION").to_string()),
+                    ("target", env!("TARGET").to_string()),
+                ]
+            )
+        );
         safe_println!();
         safe_println!("{}", crate::i18n::translate("utwget.version_title"));
         safe_println!();
@@ -522,12 +535,20 @@ pub fn cli_main() -> ExitCode {
         safe_println!("{}", crate::i18n::translate("utwget.version_wgetrc_system"));
         safe_println!("{}", crate::i18n::translate("utwget.version_wgetrc_user"));
         safe_println!();
-        safe_println!("{}", crate::i18n::translate_with_args("utwget.version_build", &[
-            ("version", env!("RUSTC_VERSION").to_string()),
-        ]));
-        safe_println!("{}", crate::i18n::translate_with_args("utwget.version_link", &[
-            ("target", env!("TARGET").to_string()),
-        ]));
+        safe_println!(
+            "{}",
+            crate::i18n::translate_with_args(
+                "utwget.version_build",
+                &[("version", env!("RUSTC_VERSION").to_string()),]
+            )
+        );
+        safe_println!(
+            "{}",
+            crate::i18n::translate_with_args(
+                "utwget.version_link",
+                &[("target", env!("TARGET").to_string()),]
+            )
+        );
         safe_println!();
         safe_println!("{}", crate::i18n::translate("utwget.version_copyright"));
         safe_println!("{}", crate::i18n::translate("utwget.version_license"));
@@ -558,11 +579,7 @@ pub fn cli_main() -> ExitCode {
                         crate::wgetrc::WgetrcParser::apply_numbered(&commands, &mut config)
                     {
                         // GNU run_wgetrc 报文格式（init.c:712-713）。
-                        safe_eprintln!(
-                            "utwget: Error in {} at line {}.",
-                            path.display(),
-                            ln
-                        );
+                        safe_eprintln!("utwget: Error in {} at line {}.", path.display(), ln);
                         safe_eprintln!("utwget:   {}", e);
                         wgetrc_errors.push(e.to_string());
                     }
@@ -601,7 +618,9 @@ pub fn cli_main() -> ExitCode {
     // `args.append_output || config.append_output` 任一存在即追加，
     // `-o new.log` + wgetrc append_output 会把 new.log 以 O_APPEND 打开
     // 而非 O_TRUNC，违反 -o 截断语义。
-    let log_target = args.output_file.clone()
+    let log_target = args
+        .output_file
+        .clone()
         .or(args.append_output.clone())
         .or(config.output_file.clone())
         .or(config.append_output.clone());
@@ -789,199 +808,682 @@ fn print_wget_help() {
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_startup"));
-    safe_println!("  -V,  --version                   {}", t("utwget.help_version"));
-    safe_println!("  -h,  --help                      {}", t("utwget.help_help"));
-    safe_println!("  -b,  --background                {}", t("utwget.help_background"));
-    safe_println!("  -e,  --execute=COMMAND           {}", t("utwget.help_execute"));
+    safe_println!(
+        "  -V,  --version                   {}",
+        t("utwget.help_version")
+    );
+    safe_println!(
+        "  -h,  --help                      {}",
+        t("utwget.help_help")
+    );
+    safe_println!(
+        "  -b,  --background                {}",
+        t("utwget.help_background")
+    );
+    safe_println!(
+        "  -e,  --execute=COMMAND           {}",
+        t("utwget.help_execute")
+    );
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_logging"));
-    safe_println!("  -o,  --output-file=FILE          {}", t("utwget.help_output_file"));
-    safe_println!("  -a,  --append-output=FILE        {}", t("utwget.help_append_output"));
-    safe_println!("  -d,  --debug                     {}", t("utwget.help_debug"));
-    safe_println!("  -q,  --quiet                     {}", t("utwget.help_quiet"));
-    safe_println!("  -v,  --verbose                   {}", t("utwget.help_verbose"));
-    safe_println!("  -nv, --no-verbose                {}", t("utwget.help_no_verbose"));
-    safe_println!("       --report-speed=TYPE         {}", t("utwget.help_report_speed"));
-    safe_println!("  -i,  --input-file=FILE           {}", t("utwget.help_input_file"));
-    safe_println!("  -F,  --force-html                {}", t("utwget.help_force_html"));
-    safe_println!("  -B,  --base=URL                  {}", t("utwget.help_base"));
-    safe_println!("       --config=FILE               {}", t("utwget.help_config"));
-    safe_println!("       --no-config                 {}", t("utwget.help_no_config"));
-    safe_println!("       --rejected-log=FILE         {}", t("utwget.help_rejected_log"));
+    safe_println!(
+        "  -o,  --output-file=FILE          {}",
+        t("utwget.help_output_file")
+    );
+    safe_println!(
+        "  -a,  --append-output=FILE        {}",
+        t("utwget.help_append_output")
+    );
+    safe_println!(
+        "  -d,  --debug                     {}",
+        t("utwget.help_debug")
+    );
+    safe_println!(
+        "  -q,  --quiet                     {}",
+        t("utwget.help_quiet")
+    );
+    safe_println!(
+        "  -v,  --verbose                   {}",
+        t("utwget.help_verbose")
+    );
+    safe_println!(
+        "  -nv, --no-verbose                {}",
+        t("utwget.help_no_verbose")
+    );
+    safe_println!(
+        "       --report-speed=TYPE         {}",
+        t("utwget.help_report_speed")
+    );
+    safe_println!(
+        "  -i,  --input-file=FILE           {}",
+        t("utwget.help_input_file")
+    );
+    safe_println!(
+        "  -F,  --force-html                {}",
+        t("utwget.help_force_html")
+    );
+    safe_println!(
+        "  -B,  --base=URL                  {}",
+        t("utwget.help_base")
+    );
+    safe_println!(
+        "       --config=FILE               {}",
+        t("utwget.help_config")
+    );
+    safe_println!(
+        "       --no-config                 {}",
+        t("utwget.help_no_config")
+    );
+    safe_println!(
+        "       --rejected-log=FILE         {}",
+        t("utwget.help_rejected_log")
+    );
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_download"));
-    safe_println!("  -t,  --tries=NUMBER              {}", t("utwget.help_tries"));
-    safe_println!("       --retry-connrefused         {}", t("utwget.help_retry_connrefused"));
-    safe_println!("       --retry-on-host-error       {}", t("utwget.help_retry_on_host_error"));
-    safe_println!("       --retry-on-http-error=ERRORS    {}", t("utwget.help_retry_on_http_error"));
-    safe_println!("  -O,  --output-document=FILE      {}", t("utwget.help_output_document"));
-    safe_println!("  -nc, --no-clobber                {}", t("utwget.help_no_clobber"));
-    safe_println!("       --no-netrc                  {}", t("utwget.help_no_netrc"));
-    safe_println!("  -c,  --continue                  {}", t("utwget.help_continue"));
-    safe_println!("       --start-pos=OFFSET          {}", t("utwget.help_start_pos"));
-    safe_println!("       --progress=TYPE             {}", t("utwget.help_progress"));
-    safe_println!("       --show-progress             {}", t("utwget.help_show_progress"));
-    safe_println!("  -N,  --timestamping              {}", t("utwget.help_timestamping"));
-    safe_println!("  -S,  --server-response           {}", t("utwget.help_server_response"));
-    safe_println!("       --spider                    {}", t("utwget.help_spider"));
-    safe_println!("  -T,  --timeout=SECONDS           {}", t("utwget.help_timeout"));
-    safe_println!("       --connect-timeout=SECS      {}", t("utwget.help_connect_timeout"));
-    safe_println!("       --read-timeout=SECS         {}", t("utwget.help_read_timeout"));
-    safe_println!("       --dns-timeout=SECS          {}", t("utwget.help_dns_timeout"));
-    safe_println!("  -w,  --wait=SECONDS              {}", t("utwget.help_wait"));
-    safe_println!("       --waitretry=SECONDS         {}", t("utwget.help_waitretry"));
-    safe_println!("       --random-wait               {}", t("utwget.help_random_wait"));
-    safe_println!("       --no-proxy                  {}", t("utwget.help_no_proxy"));
-    safe_println!("  -4,  --inet4-only                {}", t("utwget.help_inet4_only"));
-    safe_println!("  -6,  --inet6-only                {}", t("utwget.help_inet6_only"));
-    safe_println!("       --proxy-user=USER           {}", t("utwget.help_proxy_user"));
-    safe_println!("       --proxy-password=PASS       {}", t("utwget.help_proxy_password"));
-    safe_println!("  -Q,  --quota=NUMBER              {}", t("utwget.help_quota"));
-    safe_println!("       --limit-rate=RATE           {}", t("utwget.help_limit_rate"));
-    safe_println!("       --delete-after              {}", t("utwget.help_delete_after"));
-    safe_println!("       --content-disposition       {}", t("utwget.help_content_disposition"));
-    safe_println!("       --auth-no-challenge          {}", t("utwget.help_auth_no_challenge"));
-    safe_println!("       --ask-password              {}", t("utwget.help_ask_password"));
-    safe_println!("       --use-askpass=PROGRAM       {}", t("utwget.help_use_askpass"));
-    safe_println!("       --trust-server-names         {}", t("utwget.help_trust_server_names"));
-    safe_println!("       --block-private-redirects    {}", t("utwget.help_block_private_redirects"));
-    safe_println!("       --unlink                    {}", t("utwget.help_unlink"));
-    safe_println!("       --xattr                     {}", t("utwget.help_xattr"));
-    safe_println!("       --preserve-permissions      {}", t("utwget.help_preserve_permissions"));
-    safe_println!("       --backups=N                 {}", t("utwget.help_backups"));
-    safe_println!("       --bind-address=ADDRESS      {}", t("utwget.help_bind_address"));
-    safe_println!("       --no-dns-cache              {}", t("utwget.help_no_dns_cache"));
-    safe_println!("       --restrict-file-names=MODES {}", t("utwget.help_restrict_file_names"));
-    safe_println!("       --prefer-family=ADDRESS     {}", t("utwget.help_prefer_family"));
+    safe_println!(
+        "  -t,  --tries=NUMBER              {}",
+        t("utwget.help_tries")
+    );
+    safe_println!(
+        "       --retry-connrefused         {}",
+        t("utwget.help_retry_connrefused")
+    );
+    safe_println!(
+        "       --retry-on-host-error       {}",
+        t("utwget.help_retry_on_host_error")
+    );
+    safe_println!(
+        "       --retry-on-http-error=ERRORS    {}",
+        t("utwget.help_retry_on_http_error")
+    );
+    safe_println!(
+        "  -O,  --output-document=FILE      {}",
+        t("utwget.help_output_document")
+    );
+    safe_println!(
+        "  -nc, --no-clobber                {}",
+        t("utwget.help_no_clobber")
+    );
+    safe_println!(
+        "       --no-netrc                  {}",
+        t("utwget.help_no_netrc")
+    );
+    safe_println!(
+        "  -c,  --continue                  {}",
+        t("utwget.help_continue")
+    );
+    safe_println!(
+        "       --start-pos=OFFSET          {}",
+        t("utwget.help_start_pos")
+    );
+    safe_println!(
+        "       --progress=TYPE             {}",
+        t("utwget.help_progress")
+    );
+    safe_println!(
+        "       --show-progress             {}",
+        t("utwget.help_show_progress")
+    );
+    safe_println!(
+        "  -N,  --timestamping              {}",
+        t("utwget.help_timestamping")
+    );
+    safe_println!(
+        "  -S,  --server-response           {}",
+        t("utwget.help_server_response")
+    );
+    safe_println!(
+        "       --spider                    {}",
+        t("utwget.help_spider")
+    );
+    safe_println!(
+        "  -T,  --timeout=SECONDS           {}",
+        t("utwget.help_timeout")
+    );
+    safe_println!(
+        "       --connect-timeout=SECS      {}",
+        t("utwget.help_connect_timeout")
+    );
+    safe_println!(
+        "       --read-timeout=SECS         {}",
+        t("utwget.help_read_timeout")
+    );
+    safe_println!(
+        "       --dns-timeout=SECS          {}",
+        t("utwget.help_dns_timeout")
+    );
+    safe_println!(
+        "  -w,  --wait=SECONDS              {}",
+        t("utwget.help_wait")
+    );
+    safe_println!(
+        "       --waitretry=SECONDS         {}",
+        t("utwget.help_waitretry")
+    );
+    safe_println!(
+        "       --random-wait               {}",
+        t("utwget.help_random_wait")
+    );
+    safe_println!(
+        "       --no-proxy                  {}",
+        t("utwget.help_no_proxy")
+    );
+    safe_println!(
+        "  -4,  --inet4-only                {}",
+        t("utwget.help_inet4_only")
+    );
+    safe_println!(
+        "  -6,  --inet6-only                {}",
+        t("utwget.help_inet6_only")
+    );
+    safe_println!(
+        "       --proxy-user=USER           {}",
+        t("utwget.help_proxy_user")
+    );
+    safe_println!(
+        "       --proxy-password=PASS       {}",
+        t("utwget.help_proxy_password")
+    );
+    safe_println!(
+        "  -Q,  --quota=NUMBER              {}",
+        t("utwget.help_quota")
+    );
+    safe_println!(
+        "       --limit-rate=RATE           {}",
+        t("utwget.help_limit_rate")
+    );
+    safe_println!(
+        "       --delete-after              {}",
+        t("utwget.help_delete_after")
+    );
+    safe_println!(
+        "       --content-disposition       {}",
+        t("utwget.help_content_disposition")
+    );
+    safe_println!(
+        "       --auth-no-challenge          {}",
+        t("utwget.help_auth_no_challenge")
+    );
+    safe_println!(
+        "       --ask-password              {}",
+        t("utwget.help_ask_password")
+    );
+    safe_println!(
+        "       --use-askpass=PROGRAM       {}",
+        t("utwget.help_use_askpass")
+    );
+    safe_println!(
+        "       --trust-server-names         {}",
+        t("utwget.help_trust_server_names")
+    );
+    safe_println!(
+        "       --block-private-redirects    {}",
+        t("utwget.help_block_private_redirects")
+    );
+    safe_println!(
+        "       --unlink                    {}",
+        t("utwget.help_unlink")
+    );
+    safe_println!(
+        "       --xattr                     {}",
+        t("utwget.help_xattr")
+    );
+    safe_println!(
+        "       --preserve-permissions      {}",
+        t("utwget.help_preserve_permissions")
+    );
+    safe_println!(
+        "       --backups=N                 {}",
+        t("utwget.help_backups")
+    );
+    safe_println!(
+        "       --bind-address=ADDRESS      {}",
+        t("utwget.help_bind_address")
+    );
+    safe_println!(
+        "       --no-dns-cache              {}",
+        t("utwget.help_no_dns_cache")
+    );
+    safe_println!(
+        "       --restrict-file-names=MODES {}",
+        t("utwget.help_restrict_file_names")
+    );
+    safe_println!(
+        "       --prefer-family=ADDRESS     {}",
+        t("utwget.help_prefer_family")
+    );
     safe_println!();
     safe_println!("{}:", t("utwget.help_directories"));
-    safe_println!("  -nd, --no-directories            {}", t("utwget.help_no_directories"));
-    safe_println!("  -x,  --force-directories         {}", t("utwget.help_force_directories"));
-    safe_println!("  -nH, --no-host-directories       {}", t("utwget.help_no_host_directories"));
-    safe_println!("       --protocol-directories      {}", t("utwget.help_protocol_directories"));
-    safe_println!("  -P,  --directory-prefix=PREFIX   {}", t("utwget.help_directory_prefix"));
-    safe_println!("       --cut-dirs=NUMBER           {}", t("utwget.help_cut_dirs"));
+    safe_println!(
+        "  -nd, --no-directories            {}",
+        t("utwget.help_no_directories")
+    );
+    safe_println!(
+        "  -x,  --force-directories         {}",
+        t("utwget.help_force_directories")
+    );
+    safe_println!(
+        "  -nH, --no-host-directories       {}",
+        t("utwget.help_no_host_directories")
+    );
+    safe_println!(
+        "       --protocol-directories      {}",
+        t("utwget.help_protocol_directories")
+    );
+    safe_println!(
+        "  -P,  --directory-prefix=PREFIX   {}",
+        t("utwget.help_directory_prefix")
+    );
+    safe_println!(
+        "       --cut-dirs=NUMBER           {}",
+        t("utwget.help_cut_dirs")
+    );
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_http_options"));
-    safe_println!("       --user=USER                  {}", t("utwget.help_user"));
-    safe_println!("       --password=PASS              {}", t("utwget.help_password"));
-    safe_println!("       --http-user=USER            {}", t("utwget.help_http_user"));
-    safe_println!("       --http-password=PASS        {}", t("utwget.help_http_password"));
-    safe_println!("       --no-cache                  {}", t("utwget.help_no_cache"));
-    safe_println!("  -E,  --adjust-extension          {}", t("utwget.help_adjust_extension"));
-    safe_println!("       --header=STRING             {}", t("utwget.help_header"));
-    safe_println!("       --compression=TYPE          {}", t("utwget.help_compression"));
-    safe_println!("  -U,  --user-agent=AGENT          {}", t("utwget.help_user_agent"));
-    safe_println!("       --no-cookies                {}", t("utwget.help_no_cookies"));
-    safe_println!("       --load-cookies=FILE         {}", t("utwget.help_load_cookies"));
-    safe_println!("       --save-cookies=FILE         {}", t("utwget.help_save_cookies"));
-    safe_println!("       --keep-session-cookies      {}", t("utwget.help_keep_session_cookies"));
-    safe_println!("       --post-data=STRING          {}", t("utwget.help_post_data"));
-    safe_println!("       --post-file=FILE            {}", t("utwget.help_post_file"));
-    safe_println!("       --method=METHOD             {}", t("utwget.help_method"));
-    safe_println!("       --body-data=STRING          {}", t("utwget.help_body_data"));
-    safe_println!("       --body-file=FILE            {}", t("utwget.help_body_file"));
-    safe_println!("       --content-on-error          {}", t("utwget.help_content_on_error"));
-    safe_println!("       --save-headers              {}", t("utwget.help_save_headers"));
-    safe_println!("       --ignore-length             {}", t("utwget.help_ignore_length"));
-    safe_println!("       --max-redirect=NUM          {}", t("utwget.help_max_redirect"));
-    safe_println!("       --follow-tags=LIST          {}", t("utwget.help_follow_tags"));
-    safe_println!("       --ignore-tags=LIST          {}", t("utwget.help_ignore_tags"));
-    safe_println!("       --default-page=NAME         {}", t("utwget.help_default_page"));
-    safe_println!("       --no-http-keep-alive        {}", t("utwget.help_no_http_keep_alive"));
-    safe_println!("       --no-if-modified-since      {}", t("utwget.help_no_if_modified_since"));
-    safe_println!("       --no-use-server-timestamps  {}", t("utwget.help_no_use_server_timestamps"));
-    safe_println!("       --referer=URL               {}", t("utwget.help_referer"));
-    safe_println!("       --local-encoding=ENC        {}", t("utwget.help_local_encoding"));
-    safe_println!("       --remote-encoding=ENC       {}", t("utwget.help_remote_encoding"));
-    safe_println!("       --no-iri                    {}", t("utwget.help_no_iri"));
+    safe_println!(
+        "       --user=USER                  {}",
+        t("utwget.help_user")
+    );
+    safe_println!(
+        "       --password=PASS              {}",
+        t("utwget.help_password")
+    );
+    safe_println!(
+        "       --http-user=USER            {}",
+        t("utwget.help_http_user")
+    );
+    safe_println!(
+        "       --http-password=PASS        {}",
+        t("utwget.help_http_password")
+    );
+    safe_println!(
+        "       --no-cache                  {}",
+        t("utwget.help_no_cache")
+    );
+    safe_println!(
+        "  -E,  --adjust-extension          {}",
+        t("utwget.help_adjust_extension")
+    );
+    safe_println!(
+        "       --header=STRING             {}",
+        t("utwget.help_header")
+    );
+    safe_println!(
+        "       --compression=TYPE          {}",
+        t("utwget.help_compression")
+    );
+    safe_println!(
+        "  -U,  --user-agent=AGENT          {}",
+        t("utwget.help_user_agent")
+    );
+    safe_println!(
+        "       --no-cookies                {}",
+        t("utwget.help_no_cookies")
+    );
+    safe_println!(
+        "       --load-cookies=FILE         {}",
+        t("utwget.help_load_cookies")
+    );
+    safe_println!(
+        "       --save-cookies=FILE         {}",
+        t("utwget.help_save_cookies")
+    );
+    safe_println!(
+        "       --keep-session-cookies      {}",
+        t("utwget.help_keep_session_cookies")
+    );
+    safe_println!(
+        "       --post-data=STRING          {}",
+        t("utwget.help_post_data")
+    );
+    safe_println!(
+        "       --post-file=FILE            {}",
+        t("utwget.help_post_file")
+    );
+    safe_println!(
+        "       --method=METHOD             {}",
+        t("utwget.help_method")
+    );
+    safe_println!(
+        "       --body-data=STRING          {}",
+        t("utwget.help_body_data")
+    );
+    safe_println!(
+        "       --body-file=FILE            {}",
+        t("utwget.help_body_file")
+    );
+    safe_println!(
+        "       --content-on-error          {}",
+        t("utwget.help_content_on_error")
+    );
+    safe_println!(
+        "       --save-headers              {}",
+        t("utwget.help_save_headers")
+    );
+    safe_println!(
+        "       --ignore-length             {}",
+        t("utwget.help_ignore_length")
+    );
+    safe_println!(
+        "       --max-redirect=NUM          {}",
+        t("utwget.help_max_redirect")
+    );
+    safe_println!(
+        "       --follow-tags=LIST          {}",
+        t("utwget.help_follow_tags")
+    );
+    safe_println!(
+        "       --ignore-tags=LIST          {}",
+        t("utwget.help_ignore_tags")
+    );
+    safe_println!(
+        "       --default-page=NAME         {}",
+        t("utwget.help_default_page")
+    );
+    safe_println!(
+        "       --no-http-keep-alive        {}",
+        t("utwget.help_no_http_keep_alive")
+    );
+    safe_println!(
+        "       --no-if-modified-since      {}",
+        t("utwget.help_no_if_modified_since")
+    );
+    safe_println!(
+        "       --no-use-server-timestamps  {}",
+        t("utwget.help_no_use_server_timestamps")
+    );
+    safe_println!(
+        "       --referer=URL               {}",
+        t("utwget.help_referer")
+    );
+    safe_println!(
+        "       --local-encoding=ENC        {}",
+        t("utwget.help_local_encoding")
+    );
+    safe_println!(
+        "       --remote-encoding=ENC       {}",
+        t("utwget.help_remote_encoding")
+    );
+    safe_println!(
+        "       --no-iri                    {}",
+        t("utwget.help_no_iri")
+    );
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_https_options"));
-    safe_println!("       --secure-protocol=PR        {}", t("utwget.help_secure_protocol"));
-    safe_println!("       --https-only                {}", t("utwget.help_https_only"));
-    safe_println!("       --no-check-certificate      {}", t("utwget.help_no_check_certificate"));
-    safe_println!("       --certificate=FILE          {}", t("utwget.help_certificate"));
-    safe_println!("       --ca-certificate=FILE       {}", t("utwget.help_ca_certificate"));
-    safe_println!("       --ca-directory=DIR          {}", t("utwget.help_ca_directory"));
-    safe_println!("       --crl-file=FILE             {}", t("utwget.help_crl_file"));
-    safe_println!("       --ciphers=STR               {}", t("utwget.help_ciphers"));
-    safe_println!("       --pinnedpubkey=FILE         {}", t("utwget.help_pinnedpubkey"));
-    safe_println!("       --private-key=FILE          {}", t("utwget.help_private_key"));
-    safe_println!("       --private-key-type=TYPE     {}", t("utwget.help_private_key_type"));
-    safe_println!("       --certificate-type=TYPE     {}", t("utwget.help_certificate_type"));
+    safe_println!(
+        "       --secure-protocol=PR        {}",
+        t("utwget.help_secure_protocol")
+    );
+    safe_println!(
+        "       --https-only                {}",
+        t("utwget.help_https_only")
+    );
+    safe_println!(
+        "       --no-check-certificate      {}",
+        t("utwget.help_no_check_certificate")
+    );
+    safe_println!(
+        "       --certificate=FILE          {}",
+        t("utwget.help_certificate")
+    );
+    safe_println!(
+        "       --ca-certificate=FILE       {}",
+        t("utwget.help_ca_certificate")
+    );
+    safe_println!(
+        "       --ca-directory=DIR          {}",
+        t("utwget.help_ca_directory")
+    );
+    safe_println!(
+        "       --crl-file=FILE             {}",
+        t("utwget.help_crl_file")
+    );
+    safe_println!(
+        "       --ciphers=STR               {}",
+        t("utwget.help_ciphers")
+    );
+    safe_println!(
+        "       --pinnedpubkey=FILE         {}",
+        t("utwget.help_pinnedpubkey")
+    );
+    safe_println!(
+        "       --private-key=FILE          {}",
+        t("utwget.help_private_key")
+    );
+    safe_println!(
+        "       --private-key-type=TYPE     {}",
+        t("utwget.help_private_key_type")
+    );
+    safe_println!(
+        "       --certificate-type=TYPE     {}",
+        t("utwget.help_certificate_type")
+    );
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_hsts_options"));
-    safe_println!("       --no-hsts                   {}", t("utwget.help_no_hsts"));
-    safe_println!("       --hsts-file=FILE            {}", t("utwget.help_hsts_file"));
+    safe_println!(
+        "       --no-hsts                   {}",
+        t("utwget.help_no_hsts")
+    );
+    safe_println!(
+        "       --hsts-file=FILE            {}",
+        t("utwget.help_hsts_file")
+    );
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_ftp_options"));
-    safe_println!("       --ftp-user=USER             {}", t("utwget.help_ftp_user"));
-    safe_println!("       --ftp-password=PASS         {}", t("utwget.help_ftp_password"));
-    safe_println!("       --no-remove-listing         {}", t("utwget.help_no_remove_listing"));
-    safe_println!("       --no-glob                   {}", t("utwget.help_no_glob"));
-    safe_println!("       --no-passive-ftp            {}", t("utwget.help_no_passive_ftp"));
-    safe_println!("       --retr-symlinks             {}", t("utwget.help_retr_symlinks"));
-    safe_println!("       --ftps-implicit             {}", t("utwget.help_ftps_implicit"));
-    safe_println!("       --ftps-resume-ssl           {}", t("utwget.help_ftps_resume_ssl"));
-    safe_println!("       --ftps-clear-data-connection {}", t("utwget.help_ftps_clear_data_connection"));
-    safe_println!("       --ftps-fallback-to-ftp      {}", t("utwget.help_ftps_fallback_to_ftp"));
+    safe_println!(
+        "       --ftp-user=USER             {}",
+        t("utwget.help_ftp_user")
+    );
+    safe_println!(
+        "       --ftp-password=PASS         {}",
+        t("utwget.help_ftp_password")
+    );
+    safe_println!(
+        "       --no-remove-listing         {}",
+        t("utwget.help_no_remove_listing")
+    );
+    safe_println!(
+        "       --no-glob                   {}",
+        t("utwget.help_no_glob")
+    );
+    safe_println!(
+        "       --no-passive-ftp            {}",
+        t("utwget.help_no_passive_ftp")
+    );
+    safe_println!(
+        "       --retr-symlinks             {}",
+        t("utwget.help_retr_symlinks")
+    );
+    safe_println!(
+        "       --ftps-implicit             {}",
+        t("utwget.help_ftps_implicit")
+    );
+    safe_println!(
+        "       --ftps-resume-ssl           {}",
+        t("utwget.help_ftps_resume_ssl")
+    );
+    safe_println!(
+        "       --ftps-clear-data-connection {}",
+        t("utwget.help_ftps_clear_data_connection")
+    );
+    safe_println!(
+        "       --ftps-fallback-to-ftp      {}",
+        t("utwget.help_ftps_fallback_to_ftp")
+    );
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_recursive_download"));
-    safe_println!("  -r,  --recursive                 {}", t("utwget.help_recursive"));
-    safe_println!("  -l,  --level=NUMBER              {}", t("utwget.help_level"));
-    safe_println!("  -k,  --convert-links             {}", t("utwget.help_convert_links"));
-    safe_println!("  -K,  --backup-converted          {}", t("utwget.help_backup_converted"));
-    safe_println!("  -m,  --mirror                    {}", t("utwget.help_mirror"));
-    safe_println!("  -p,  --page-requisites           {}", t("utwget.help_page_requisites"));
-    safe_println!("       --strict-comments           {}", t("utwget.help_strict_comments"));
-    safe_println!("       --convert-file-only         {}", t("utwget.help_convert_file_only"));
+    safe_println!(
+        "  -r,  --recursive                 {}",
+        t("utwget.help_recursive")
+    );
+    safe_println!(
+        "  -l,  --level=NUMBER              {}",
+        t("utwget.help_level")
+    );
+    safe_println!(
+        "  -k,  --convert-links             {}",
+        t("utwget.help_convert_links")
+    );
+    safe_println!(
+        "  -K,  --backup-converted          {}",
+        t("utwget.help_backup_converted")
+    );
+    safe_println!(
+        "  -m,  --mirror                    {}",
+        t("utwget.help_mirror")
+    );
+    safe_println!(
+        "  -p,  --page-requisites           {}",
+        t("utwget.help_page_requisites")
+    );
+    safe_println!(
+        "       --strict-comments           {}",
+        t("utwget.help_strict_comments")
+    );
+    safe_println!(
+        "       --convert-file-only         {}",
+        t("utwget.help_convert_file_only")
+    );
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_recursive_accept"));
-    safe_println!("  -A,  --accept=LIST               {}", t("utwget.help_accept"));
-    safe_println!("  -R,  --reject=LIST               {}", t("utwget.help_reject"));
-    safe_println!("       --accept-regex=REGEX        {}", t("utwget.help_accept_regex"));
-    safe_println!("       --reject-regex=REGEX        {}", t("utwget.help_reject_regex"));
-    safe_println!("  -D,  --domains=LIST              {}", t("utwget.help_domains"));
-    safe_println!("       --exclude-domains=LIST      {}", t("utwget.help_exclude_domains"));
-    safe_println!("       --follow-ftp                {}", t("utwget.help_follow_ftp"));
-    safe_println!("  -H,  --span-hosts                {}", t("utwget.help_span_hosts"));
-    safe_println!("  -L,  --relative                  {}", t("utwget.help_relative"));
-    safe_println!("  -I,  --include-directories=LIST  {}", t("utwget.help_include_directories"));
-    safe_println!("  -X,  --exclude-directories=LIST  {}", t("utwget.help_exclude_directories"));
-    safe_println!("  -np, --no-parent                 {}", t("utwget.help_no_parent"));
-    safe_println!("       --robots                    {}", t("utwget.help_robots"));
-    safe_println!("       --regex-type=TYPE           {}", t("utwget.help_regex_type"));
-    safe_println!("       --ignore-case               {}", t("utwget.help_ignore_case"));
+    safe_println!(
+        "  -A,  --accept=LIST               {}",
+        t("utwget.help_accept")
+    );
+    safe_println!(
+        "  -R,  --reject=LIST               {}",
+        t("utwget.help_reject")
+    );
+    safe_println!(
+        "       --accept-regex=REGEX        {}",
+        t("utwget.help_accept_regex")
+    );
+    safe_println!(
+        "       --reject-regex=REGEX        {}",
+        t("utwget.help_reject_regex")
+    );
+    safe_println!(
+        "  -D,  --domains=LIST              {}",
+        t("utwget.help_domains")
+    );
+    safe_println!(
+        "       --exclude-domains=LIST      {}",
+        t("utwget.help_exclude_domains")
+    );
+    safe_println!(
+        "       --follow-ftp                {}",
+        t("utwget.help_follow_ftp")
+    );
+    safe_println!(
+        "  -H,  --span-hosts                {}",
+        t("utwget.help_span_hosts")
+    );
+    safe_println!(
+        "  -L,  --relative                  {}",
+        t("utwget.help_relative")
+    );
+    safe_println!(
+        "  -I,  --include-directories=LIST  {}",
+        t("utwget.help_include_directories")
+    );
+    safe_println!(
+        "  -X,  --exclude-directories=LIST  {}",
+        t("utwget.help_exclude_directories")
+    );
+    safe_println!(
+        "  -np, --no-parent                 {}",
+        t("utwget.help_no_parent")
+    );
+    safe_println!(
+        "       --robots                    {}",
+        t("utwget.help_robots")
+    );
+    safe_println!(
+        "       --regex-type=TYPE           {}",
+        t("utwget.help_regex_type")
+    );
+    safe_println!(
+        "       --ignore-case               {}",
+        t("utwget.help_ignore_case")
+    );
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_metalink_options"));
-    safe_println!("       --metalink-over-http        {}", t("utwget.help_metalink_over_http"));
-    safe_println!("       --input-metalink=FILE       {}", t("utwget.help_input_metalink"));
-    safe_println!("       --preferred-location=LOCALE {}", t("utwget.help_preferred_location"));
-    safe_println!("       --preferred-protocols=L1,L2 {}", t("utwget.help_preferred_protocols"));
+    safe_println!(
+        "       --metalink-over-http        {}",
+        t("utwget.help_metalink_over_http")
+    );
+    safe_println!(
+        "       --input-metalink=FILE       {}",
+        t("utwget.help_input_metalink")
+    );
+    safe_println!(
+        "       --preferred-location=LOCALE {}",
+        t("utwget.help_preferred_location")
+    );
+    safe_println!(
+        "       --preferred-protocols=L1,L2 {}",
+        t("utwget.help_preferred_protocols")
+    );
     safe_println!();
 
     safe_println!("{}:", t("utwget.help_warc_options"));
-    safe_println!("       --warc-file=FILENAME        {}", t("utwget.help_warc_file"));
-    safe_println!("       --warc-max-size=NUMBER      {}", t("utwget.help_warc_maxsize"));
-    safe_println!("       --warc-cdx                  {}", t("utwget.help_warc_cdx"));
-    safe_println!("       --warc-dedup=FILE           {}", t("utwget.help_warc_dedup"));
-    safe_println!("       --warc-compression          {}", t("utwget.help_warc_compression"));
-    safe_println!("       --no-warc-compression       {}", t("utwget.help_no_warc_compression"));
-    safe_println!("       --warc-digests              {}", t("utwget.help_warc_digests"));
-    safe_println!("       --no-warc-digests           {}", t("utwget.help_no_warc_digests"));
-    safe_println!("       --warc-keep-log             {}", t("utwget.help_warc_keep_log"));
-    safe_println!("       --no-warc-keep-log          {}", t("utwget.help_no_warc_keep_log"));
-    safe_println!("       --warc-tempdir=DIR          {}", t("utwget.help_warc_temp_dir"));
-    safe_println!("       --warc-header=STRING        {}", t("utwget.help_warc_header"));
+    safe_println!(
+        "       --warc-file=FILENAME        {}",
+        t("utwget.help_warc_file")
+    );
+    safe_println!(
+        "       --warc-max-size=NUMBER      {}",
+        t("utwget.help_warc_maxsize")
+    );
+    safe_println!(
+        "       --warc-cdx                  {}",
+        t("utwget.help_warc_cdx")
+    );
+    safe_println!(
+        "       --warc-dedup=FILE           {}",
+        t("utwget.help_warc_dedup")
+    );
+    safe_println!(
+        "       --warc-compression          {}",
+        t("utwget.help_warc_compression")
+    );
+    safe_println!(
+        "       --no-warc-compression       {}",
+        t("utwget.help_no_warc_compression")
+    );
+    safe_println!(
+        "       --warc-digests              {}",
+        t("utwget.help_warc_digests")
+    );
+    safe_println!(
+        "       --no-warc-digests           {}",
+        t("utwget.help_no_warc_digests")
+    );
+    safe_println!(
+        "       --warc-keep-log             {}",
+        t("utwget.help_warc_keep_log")
+    );
+    safe_println!(
+        "       --no-warc-keep-log          {}",
+        t("utwget.help_no_warc_keep_log")
+    );
+    safe_println!(
+        "       --warc-tempdir=DIR          {}",
+        t("utwget.help_warc_temp_dir")
+    );
+    safe_println!(
+        "       --warc-header=STRING        {}",
+        t("utwget.help_warc_header")
+    );
     safe_println!();
 
     safe_println!("{}", t("utwget.help_email"));
@@ -1023,7 +1525,11 @@ pub fn reopen_log_on_sighup() {
     if let Some(path) = path {
         unsafe {
             if let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) {
-                let fd = libc::open(c_path.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND, 0o600);
+                let fd = libc::open(
+                    c_path.as_ptr(),
+                    libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND,
+                    0o600,
+                );
                 if fd >= 0 && libc::dup2(fd, libc::STDERR_FILENO) >= 0 && fd > libc::STDERR_FILENO {
                     libc::close(fd);
                 }
@@ -1033,7 +1539,10 @@ pub fn reopen_log_on_sighup() {
     }
 }
 
-fn redirect_log_output(file: &std::path::Path, append: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn redirect_log_output(
+    file: &std::path::Path,
+    append: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     // `-o -` (or `-a -`) routes logs to stdout.
     if file == std::path::Path::new("-") {
         // dup2(stdout, stderr) so safe_eprintln!/log go to stdout.
@@ -1045,7 +1554,13 @@ fn redirect_log_output(file: &std::path::Path, append: bool) -> Result<(), Box<d
         return Ok(());
     }
 
-    let flags = libc::O_WRONLY | libc::O_CREAT | if append { libc::O_APPEND } else { libc::O_TRUNC };
+    let flags = libc::O_WRONLY
+        | libc::O_CREAT
+        | if append {
+            libc::O_APPEND
+        } else {
+            libc::O_TRUNC
+        };
     let fd = unsafe {
         let c_path = std::ffi::CString::new(file.as_os_str().as_encoded_bytes())
             .map_err(|e| format!("invalid log path: {e}"))?;
@@ -1108,7 +1623,9 @@ fn daemonize(redirect_stderr_to_null: bool) -> Result<i32, Box<dyn std::error::E
         // but this process has no controlling terminal anymore and must not
         // fall back to the normal download flow. Terminate immediately.
         safe_eprintln!("utwget: unable to daemonize: setsid failed");
-        unsafe { libc::_exit(1); }
+        unsafe {
+            libc::_exit(1);
+        }
     }
 
     // Second fork (prevent the daemon from acquiring a controlling terminal)
@@ -1120,11 +1637,15 @@ fn daemonize(redirect_stderr_to_null: bool) -> Result<i32, Box<dyn std::error::E
         // losing the double-fork isolation. _exit skips atexit handlers
         // and any chance of re-entering app code.
         safe_eprintln!("utwget: unable to daemonize: second fork failed");
-        unsafe { libc::_exit(1); }
+        unsafe {
+            libc::_exit(1);
+        }
     }
     if pid > 0 {
         // First child - exit
-        unsafe { libc::_exit(0); }
+        unsafe {
+            libc::_exit(0);
+        }
     }
 
     // Grandchild (daemon) process — redirect stdin/stdout/stderr to /dev/null
@@ -1145,7 +1666,9 @@ fn daemonize(redirect_stderr_to_null: bool) -> Result<i32, Box<dyn std::error::E
     }
 
     // Reinstall signal handlers in the daemon process.
-    unsafe { crate::signal::install_signal_handlers(); }
+    unsafe {
+        crate::signal::install_signal_handlers();
+    }
 
     // Return a sentinel PID (0) — the child never actually reaches this
     // return because the parent already returned above.  This is just to

@@ -6,14 +6,13 @@
 //! wget retr.c: `--tries` loop, `--waitretry` linear backoff,
 //! `--random-wait` jitter between retrievals.
 
+use super::Retriever;
+use crate::types::{ProtocolState, RetrieveError, RetrieveOutcome};
+use crate::utils::is_retryable;
 use log::{debug, info};
 use std::time::Duration;
-use ut_core::{WgetError};
 use ut_core::url::ParsedUrl;
-use crate::types::{ProtocolState, RetrieveError, RetrieveOutcome};
-use crate::utils::{is_retryable};
-use super::Retriever;
-
+use ut_core::WgetError;
 
 impl Retriever {
     /// Shared retry loop for `retrieve_with_retry` /
@@ -39,8 +38,12 @@ impl Retriever {
             if self.basic_authed_hosts.len() >= MAX_BASIC_AUTHED_HOSTS {
                 // HashSet 无序——淘汰任一半数（递归场景冷 host 居多）。
                 let to_drop = self.basic_authed_hosts.len() / 2;
-                let evict: Vec<String> =
-                    self.basic_authed_hosts.iter().take(to_drop).cloned().collect();
+                let evict: Vec<String> = self
+                    .basic_authed_hosts
+                    .iter()
+                    .take(to_drop)
+                    .cloned()
+                    .collect();
                 for h in evict {
                     self.basic_authed_hosts.remove(&h);
                 }
@@ -98,11 +101,12 @@ impl Retriever {
             }
         }
 
-        Err(last_error.unwrap_or(RetrieveError::Protocol(
-            WgetError::Other("unknown error".into()),
-        )))
+        Err(
+            last_error.unwrap_or(RetrieveError::Protocol(WgetError::Other(
+                "unknown error".into(),
+            ))),
+        )
     }
-
 
     /// Sleep between retry attempts, mirroring GNU wget's
     /// sleep_between_retrievals (retr.c:1333-1375):
@@ -160,8 +164,14 @@ mod backoff_tests {
             ..Default::default()
         };
         let retriever = r(config);
-        assert_eq!(retriever.calculate_backoff(0), std::time::Duration::from_secs(7));
-        assert_eq!(retriever.calculate_backoff(3), std::time::Duration::from_secs(7));
+        assert_eq!(
+            retriever.calculate_backoff(0),
+            std::time::Duration::from_secs(7)
+        );
+        assert_eq!(
+            retriever.calculate_backoff(3),
+            std::time::Duration::from_secs(7)
+        );
     }
 
     #[test]
@@ -173,8 +183,17 @@ mod backoff_tests {
         let retriever = r(config);
         // count = attempt + 2：attempt 0 → 1s，attempt 2 → 3s，
         // 超过 waitretry 封顶 10s。
-        assert_eq!(retriever.calculate_backoff(0), std::time::Duration::from_secs(1));
-        assert_eq!(retriever.calculate_backoff(2), std::time::Duration::from_secs(3));
-        assert_eq!(retriever.calculate_backoff(20), std::time::Duration::from_secs(10));
+        assert_eq!(
+            retriever.calculate_backoff(0),
+            std::time::Duration::from_secs(1)
+        );
+        assert_eq!(
+            retriever.calculate_backoff(2),
+            std::time::Duration::from_secs(3)
+        );
+        assert_eq!(
+            retriever.calculate_backoff(20),
+            std::time::Duration::from_secs(10)
+        );
     }
 }

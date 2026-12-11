@@ -173,7 +173,10 @@ pub fn establish_tunnel_on_stream(
 
 /// Reject CR/LF/NUL bytes that would enable request/header smuggling.
 fn reject_crlf(label: &str, s: &str) -> Result<(), ProxyError> {
-    if s.as_bytes().iter().any(|&b| b == b'\r' || b == b'\n' || b == 0) {
+    if s.as_bytes()
+        .iter()
+        .any(|&b| b == b'\r' || b == b'\n' || b == 0)
+    {
         return Err(ProxyError::InvalidConfig(format!(
             "{} contains invalid control character (CR/LF/NUL)",
             label
@@ -358,8 +361,7 @@ fn connect_with_timeout(addr: &str, timeout: Duration) -> Result<TcpStream, Prox
                 // CONNECT 响应读取；写超时不再设为 connect 超值残留。
                 // 调用方（connect_via_proxy）随后以 read_timeout 覆盖
                 // 读侧，数据/TLS 握手阶段的超时语义由调用方决定。
-                s.set_read_timeout(Some(timeout))
-                    .map_err(ProxyError::Io)?;
+                s.set_read_timeout(Some(timeout)).map_err(ProxyError::Io)?;
                 return Ok(s);
             }
             Err(e) => {
@@ -369,9 +371,9 @@ fn connect_with_timeout(addr: &str, timeout: Duration) -> Result<TcpStream, Prox
         }
     }
 
-    Err(ProxyError::ConnectFailed(
-        last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "no proxy addresses")),
-    ))
+    Err(ProxyError::ConnectFailed(last_err.unwrap_or_else(|| {
+        io::Error::new(io::ErrorKind::Other, "no proxy addresses")
+    })))
 }
 
 /// Parses the HTTP status code from a proxy response line.

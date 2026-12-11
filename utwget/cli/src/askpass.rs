@@ -151,10 +151,7 @@ pub(crate) fn prompt_password(prompt: &str) -> Option<String> {
 pub(crate) fn run_askpass(program: &str, prompt: &str) -> Option<String> {
     use std::process::Command;
 
-    let result = Command::new(program)
-        .arg(prompt)
-        .output()
-        .ok()?;
+    let result = Command::new(program).arg(prompt).output().ok()?;
 
     if result.status.success() {
         let password = String::from_utf8_lossy(&result.stdout);

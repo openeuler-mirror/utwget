@@ -84,7 +84,9 @@ impl NetrcDb {
                 log::warn!(
                     "Refusing to load .netrc {}: permissions {:o} are too open \
                      (should be 0600 or stricter). Use `chmod 600 {}` to fix.",
-                    path.display(), mode & 0o777, path.display()
+                    path.display(),
+                    mode & 0o777,
+                    path.display()
                 );
                 return Ok(());
             }

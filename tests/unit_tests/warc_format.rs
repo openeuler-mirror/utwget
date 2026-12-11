@@ -62,9 +62,9 @@ fn test_warc_header_serialize_all_record_types() {
 
     for (record_type, expected_str) in types {
         let header = format::WarcHeader {
-        ip_address: None,
-        warcinfo_id: None,
-        warc_filename: None,
+            ip_address: None,
+            warcinfo_id: None,
+            warc_filename: None,
             record_type,
             record_id: "<urn:uuid:test>".to_string(),
             date: "2025-06-17T00:00:00Z".to_string(),
@@ -78,7 +78,7 @@ fn test_warc_header_serialize_all_record_types() {
             truncated: None,
             wagon: None,
             payload_digest: None,
-        block_digest: None,
+            block_digest: None,
         };
 
         let bytes = header.serialize();
@@ -307,8 +307,14 @@ fn test_warcinfo_content_type() {
 #[test]
 fn test_response_request_content_types() {
     // response/request 记录使用 application/http;msgtype=...
-    assert_eq!(format::response_content_type(), "application/http;msgtype=response");
-    assert_eq!(format::request_content_type(), "application/http;msgtype=request");
+    assert_eq!(
+        format::response_content_type(),
+        "application/http;msgtype=response"
+    );
+    assert_eq!(
+        format::request_content_type(),
+        "application/http;msgtype=request"
+    );
 }
 
 // ========== 记录分隔符测试 ==========
@@ -328,7 +334,10 @@ fn test_format_date_basic() {
     // 基本日期格式化
     use chrono::{TimeZone, Utc};
 
-    let dt = Utc.with_ymd_and_hms(2025, 6, 17, 12, 30, 45).single().unwrap();
+    let dt = Utc
+        .with_ymd_and_hms(2025, 6, 17, 12, 30, 45)
+        .single()
+        .unwrap();
     let formatted = format_date(dt);
 
     assert_eq!(formatted, "2025-06-17T12:30:45Z");
@@ -350,7 +359,10 @@ fn test_format_date_end_of_day() {
     // 一天结束时间
     use chrono::{TimeZone, Utc};
 
-    let dt = Utc.with_ymd_and_hms(2025, 12, 31, 23, 59, 59).single().unwrap();
+    let dt = Utc
+        .with_ymd_and_hms(2025, 12, 31, 23, 59, 59)
+        .single()
+        .unwrap();
     let formatted = format_date(dt);
 
     assert_eq!(formatted, "2025-12-31T23:59:59Z");
@@ -548,12 +560,17 @@ fn test_warc_header_strips_crlf_injection() {
 
     // The injected text must not start its own header line (i.e. it must not
     // be preceded by CRLF). It may appear collapsed inside a value.
-    assert!(!text.contains("\r\nWARC-Injected: forged"), "CRLF injected a new WARC header line");
-    assert!(!text.contains("\r\nWARC-Also: bad"), "CRLF injected via truncated field");
+    assert!(
+        !text.contains("\r\nWARC-Injected: forged"),
+        "CRLF injected a new WARC header line"
+    );
+    assert!(
+        !text.contains("\r\nWARC-Also: bad"),
+        "CRLF injected via truncated field"
+    );
     // The target URI value is collapsed to a single line.
     assert!(text.contains("WARC-Target-URI: http://evil/WARC-Injected: forged\r\n"));
 }
-
 
 // W1：finalize_temp_file 的 resource 记录在文件中必须含
 // WARC-Block-Digest（此前摘要只赋回内存对象，文件内缺失）

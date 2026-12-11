@@ -10,10 +10,10 @@
 
 use std::io::{Read, Write};
 
+use crate::ProgressDisplay;
 use log::debug;
 use ut_core::WgetError;
 use ut_http::response::HttpResponse;
-use crate::ProgressDisplay;
 
 use crate::types::RetrieveError;
 
@@ -88,10 +88,7 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
     // 仍然为空）。此前 CL≤64KB 时 discard_pending_body 会按 CL 尝试
     // 排空不存在的 body，每个条件请求（-N/--mirror）都阻塞至
     // --read-timeout 后断连。304 与 204/205 一样按纯头处理。
-    if response.status_code == 204
-        || response.status_code == 205
-        || response.status_code == 304
-    {
+    if response.status_code == 204 || response.status_code == 205 || response.status_code == 304 {
         return Ok(BodyReadResult {
             bytes: 0,
             connection_reusable: true,
@@ -102,10 +99,9 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
     if response.is_chunked() {
         let mut received = 0u64;
         let mut chunked = ut_http::chunked::ChunkedReader::new(reader);
-        while let Some(chunk) = chunked
-            .read_next_chunk()
-            .map_err(|e| RetrieveError::Protocol(classify_read_error(&e, "chunked body read error")))?
-        {
+        while let Some(chunk) = chunked.read_next_chunk().map_err(|e| {
+            RetrieveError::Protocol(classify_read_error(&e, "chunked body read error"))
+        })? {
             writer.write_all(&chunk).map_err(RetrieveError::Io)?;
             received += chunk.len() as u64;
             progress.update(resume_from + received, start.elapsed());
@@ -123,9 +119,9 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
             let mut tmp = [0u8; IO_BUFFER_SIZE];
             while received < len {
                 let want = ((len - received) as usize).min(tmp.len());
-                let n = reader
-                    .read(&mut tmp[..want])
-                    .map_err(|e| RetrieveError::Protocol(classify_read_error(&e, "body read error")))?;
+                let n = reader.read(&mut tmp[..want]).map_err(|e| {
+                    RetrieveError::Protocol(classify_read_error(&e, "body read error"))
+                })?;
                 if n == 0 {
                     // Truncated body: the server closed the connection before
                     // delivering all promised bytes. Return an error so the caller
@@ -252,10 +248,12 @@ pub fn read_response_head<R: Read>(
             }
             interim_count += 1;
             if interim_count > MAX_INTERIM_RESPONSES {
-                return Err(RetrieveError::Protocol(WgetError::MalformedResponse(format!(
+                return Err(RetrieveError::Protocol(WgetError::MalformedResponse(
+                    format!(
                     "server sent more than {} interim (1xx) responses before the final response",
                     MAX_INTERIM_RESPONSES
-                ))));
+                ),
+                )));
             }
             debug!(
                 "skipping informational response: {} {}",
@@ -287,7 +285,11 @@ fn read_one_response_head_with_prefix<R: Read>(
     loop {
         if let Some(body_start) = ut_http::response::find_header_end(prefix) {
             let response = ut_http::response::parse_response_head(&prefix[..body_start])
-                .ok_or_else(|| RetrieveError::Protocol(WgetError::MalformedResponse("unparseable response head".into())))?;
+                .ok_or_else(|| {
+                    RetrieveError::Protocol(WgetError::MalformedResponse(
+                        "unparseable response head".into(),
+                    ))
+                })?;
             let leftover: Vec<u8> = prefix[body_start..].to_vec();
             return Ok((response, leftover));
         }
@@ -333,7 +335,11 @@ pub(crate) struct CappedBodyWriter<'a> {
 
 impl<'a> CappedBodyWriter<'a> {
     pub(crate) fn new(buf: &'a mut Vec<u8>, cap: usize) -> Self {
-        CappedBodyWriter { buf, cap, hit_cap: false }
+        CappedBodyWriter {
+            buf,
+            cap,
+            hit_cap: false,
+        }
     }
 
     pub(crate) fn hit_cap(&self) -> bool {

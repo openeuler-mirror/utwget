@@ -3,8 +3,8 @@
 //! Tests for Metalink XML parsing and file info extraction.
 
 use std::io::Cursor;
-use ut_metalink::MetalinkParser;
 use ut_metalink::checksum::ChecksumType;
+use ut_metalink::MetalinkParser;
 
 #[test]
 fn test_metalink_xml_structure() {
@@ -32,7 +32,8 @@ fn test_metalink_file_name() {
 #[test]
 fn test_metalink_file_size() {
     let xml = r#"<size>1048576</size>"#;
-    let size: u64 = xml.trim()
+    let size: u64 = xml
+        .trim()
         .strip_prefix("<size>")
         .unwrap()
         .strip_suffix("</size>")
@@ -197,14 +198,38 @@ fn test_metalink_parse_extended_checksums() {
 
 #[test]
 fn test_checksum_type_from_str_all() {
-    assert_eq!(("md5").parse::<ChecksumType>().ok(), Some(ChecksumType::Md5));
-    assert_eq!(("sha-1").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha1));
-    assert_eq!(("sha1").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha1));
-    assert_eq!(("sha-224").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha224));
-    assert_eq!(("sha-256").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha256));
-    assert_eq!(("sha-384").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha384));
-    assert_eq!(("sha-512").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha512));
-    assert_eq!(("SHA-512").parse::<ChecksumType>().ok(), Some(ChecksumType::Sha512));
+    assert_eq!(
+        ("md5").parse::<ChecksumType>().ok(),
+        Some(ChecksumType::Md5)
+    );
+    assert_eq!(
+        ("sha-1").parse::<ChecksumType>().ok(),
+        Some(ChecksumType::Sha1)
+    );
+    assert_eq!(
+        ("sha1").parse::<ChecksumType>().ok(),
+        Some(ChecksumType::Sha1)
+    );
+    assert_eq!(
+        ("sha-224").parse::<ChecksumType>().ok(),
+        Some(ChecksumType::Sha224)
+    );
+    assert_eq!(
+        ("sha-256").parse::<ChecksumType>().ok(),
+        Some(ChecksumType::Sha256)
+    );
+    assert_eq!(
+        ("sha-384").parse::<ChecksumType>().ok(),
+        Some(ChecksumType::Sha384)
+    );
+    assert_eq!(
+        ("sha-512").parse::<ChecksumType>().ok(),
+        Some(ChecksumType::Sha512)
+    );
+    assert_eq!(
+        ("SHA-512").parse::<ChecksumType>().ok(),
+        Some(ChecksumType::Sha512)
+    );
     assert_eq!(("unknown").parse::<ChecksumType>().ok(), None);
 }
 
@@ -261,7 +286,11 @@ fn self_closing_hash_element_does_not_swallow_next_element() {
     let files = MetalinkParser::parse(Cursor::new(xml)).expect("parse");
     assert_eq!(files.len(), 1);
     // The <url> after the self-closing <hash/> must still be parsed.
-    assert_eq!(files[0].resources.len(), 1, "url element must survive a self-closing <hash/>");
+    assert_eq!(
+        files[0].resources.len(),
+        1,
+        "url element must survive a self-closing <hash/>"
+    );
     assert_eq!(files[0].resources[0].url, "http://example.com/f.iso");
 }
 
@@ -288,7 +317,10 @@ fake
 
     let files = MetalinkParser::parse(std::io::Cursor::new(xml)).unwrap();
     assert_eq!(files.len(), 1);
-    let sig = files[0].signature.as_ref().expect("signature must be parsed (was silently dropped)");
+    let sig = files[0]
+        .signature
+        .as_ref()
+        .expect("signature must be parsed (was silently dropped)");
     assert_eq!(sig.mediatype, "application/pgp-signature");
     assert!(sig.content.contains("PGP SIGNATURE"));
 }

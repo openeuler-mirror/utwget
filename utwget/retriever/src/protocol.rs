@@ -19,7 +19,11 @@ struct TokenBucket {
 
 impl TokenBucket {
     fn new(bytes_per_second: u64) -> Self {
-        let bps = if bytes_per_second == 0 { u64::MAX } else { bytes_per_second };
+        let bps = if bytes_per_second == 0 {
+            u64::MAX
+        } else {
+            bytes_per_second
+        };
         TokenBucket {
             bytes_per_second: bps,
             bucket: bps,
@@ -59,7 +63,10 @@ pub struct RateLimitedReader<'a, R: Read> {
 
 impl<'a, R: Read> RateLimitedReader<'a, R> {
     pub fn new(inner: &'a mut R, limit: Option<u64>) -> Self {
-        RateLimitedReader { inner, bucket: TokenBucket::new(limit.unwrap_or(0)) }
+        RateLimitedReader {
+            inner,
+            bucket: TokenBucket::new(limit.unwrap_or(0)),
+        }
     }
 }
 
@@ -214,7 +221,6 @@ pub fn apply_rate_limit<W: Write + 'static>(writer: W, limit: Option<u64>) -> Bo
         _ => Box::new(writer),
     }
 }
-
 
 /// Writer wrapper that feeds byte counts into a `ProgressDisplay` during
 /// FTP/FTPS transfers (架构 F8：此前 FTP 进度条只在 begin/finish 各打印

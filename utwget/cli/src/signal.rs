@@ -33,7 +33,9 @@ pub unsafe fn install_signal_handlers() {
             // Second Ctrl+C: force immediate exit
             // We call _exit directly to avoid running destructors
             // that might hang (e.g., waiting for network I/O)
-            unsafe { libc::_exit(130); }
+            unsafe {
+                libc::_exit(130);
+            }
         }
     }
 

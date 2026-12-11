@@ -149,7 +149,8 @@ impl DotProgress {
     fn print_row_stats(&self, stderr: &mut io::Stderr, elapsed: Duration, last: bool) {
         let row_bytes = self.bytes_per_dot * self.dots_per_line;
         // bytes_displayed：已用点数标示的字节量（含 -c 续传的起点）。
-        let mut bytes_displayed = self.line_count * row_bytes + self.current_dots * self.bytes_per_dot;
+        let mut bytes_displayed =
+            self.line_count * row_bytes + self.current_dots * self.bytes_per_dot;
         if last {
             bytes_displayed += self.current_bytes;
         }
@@ -165,7 +166,8 @@ impl DotProgress {
         let dt = elapsed.saturating_sub(self.last_row_elapsed);
         let row_bytes_u64 = row_bytes as u64;
         let bytes_this_row = if last {
-            (self.current_dots as u64 * self.bytes_per_dot as u64 + self.current_bytes as u64) as f64
+            (self.current_dots as u64 * self.bytes_per_dot as u64 + self.current_bytes as u64)
+                as f64
                 - if self.line_count as u64 * row_bytes_u64 <= self.initial_length {
                     (self.initial_length % row_bytes_u64) as f64
                 } else {
@@ -179,7 +181,11 @@ impl DotProgress {
                     0.0
                 }
         };
-        let rate = if dt.as_secs_f64() > 0.0 { bytes_this_row / dt.as_secs_f64() } else { 0.0 };
+        let rate = if dt.as_secs_f64() > 0.0 {
+            bytes_this_row / dt.as_secs_f64()
+        } else {
+            0.0
+        };
         const NAMES: [char; 5] = [' ', 'K', 'M', 'G', 'T'];
         let mut units = 0usize;
         let mut value = rate;
@@ -187,7 +193,13 @@ impl DotProgress {
             value /= 1024.0;
             units += 1;
         }
-        let precision = if value >= 99.95 { 0 } else if value >= 9.995 { 1 } else { 2 };
+        let precision = if value >= 99.95 {
+            0
+        } else if value >= 9.995 {
+            1
+        } else {
+            2
+        };
         let _ = stderr.write_all(format!(" {:.*}{}", precision, value, NAMES[units]).as_bytes());
     }
 }
@@ -293,22 +305,31 @@ impl ProgressDisplay for DotProgress {
 
         match status {
             FinishStatus::Success { downloaded, .. } => {
-                let _ = stderr.write_all(format!(
-                    "{}\n",
-                    crate::status::dot_success_line(downloaded, self.total_downloaded)
-                ).as_bytes());
+                let _ = stderr.write_all(
+                    format!(
+                        "{}\n",
+                        crate::status::dot_success_line(downloaded, self.total_downloaded)
+                    )
+                    .as_bytes(),
+                );
             }
             FinishStatus::Error(ref err) => {
-                let _ = stderr.write_all(format!("{}\n", crate::status::dot_error_line(err)).as_bytes());
+                let _ = stderr
+                    .write_all(format!("{}\n", crate::status::dot_error_line(err)).as_bytes());
             }
             FinishStatus::AlreadyExists => {
-                let _ = stderr.write_all(format!("{}\n", crate::status::dot_already_exists_line()).as_bytes());
+                let _ = stderr.write_all(
+                    format!("{}\n", crate::status::dot_already_exists_line()).as_bytes(),
+                );
             }
             FinishStatus::NotModified(_) => {
-                let _ = stderr.write_all(format!("{}\n", crate::status::dot_not_modified_line()).as_bytes());
+                let _ = stderr
+                    .write_all(format!("{}\n", crate::status::dot_not_modified_line()).as_bytes());
             }
             FinishStatus::Redirected(ref new_url) => {
-                let _ = stderr.write_all(format!("{}\n", crate::status::dot_redirected_line(new_url)).as_bytes());
+                let _ = stderr.write_all(
+                    format!("{}\n", crate::status::dot_redirected_line(new_url)).as_bytes(),
+                );
             }
         }
 

@@ -249,7 +249,10 @@ impl<'a, T: Read> ChunkedReader<'a, T> {
         if size > MAX_CHUNK_SIZE {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("chunk size too large: {} bytes (max {})", size, MAX_CHUNK_SIZE),
+                format!(
+                    "chunk size too large: {} bytes (max {})",
+                    size, MAX_CHUNK_SIZE
+                ),
             ));
         }
 
@@ -392,7 +395,6 @@ impl<'a, T: Read> Iterator for ChunkedReader<'a, T> {
     }
 }
 
-
 #[cfg(test)]
 mod chunked_tests {
     use super::ChunkedReader;
@@ -418,7 +420,11 @@ mod chunked_tests {
         let mut reader = ChunkedReader::new(&mut cursor);
         let err = reader.read_next_chunk().unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
-        assert!(err.to_string().contains("too long"), "unexpected error: {}", err);
+        assert!(
+            err.to_string().contains("too long"),
+            "unexpected error: {}",
+            err
+        );
     }
 }
 
@@ -504,7 +510,6 @@ mod chunked_edge_tests {
     }
 }
 
-
 #[cfg(test)]
 mod max_chunk_size_tests {
     use super::*;
@@ -515,7 +520,11 @@ mod max_chunk_size_tests {
         let mut cur = std::io::Cursor::new(&data[..]);
         let mut r = ChunkedReader::new(&mut cur);
         let err = r.read_next_chunk().unwrap_err();
-        assert!(err.to_string().contains("chunk size too large"), "got: {}", err);
+        assert!(
+            err.to_string().contains("chunk size too large"),
+            "got: {}",
+            err
+        );
     }
 
     #[test]

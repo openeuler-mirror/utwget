@@ -84,12 +84,7 @@ impl CompositeFilter {
     /// * `url` - The full URL to check.
     /// * `filename` - The filename portion of the URL.
     /// * `non_leaf_html` - Whether this URL is a non-leaf HTML document.
-    pub fn is_accepted_html_exempt(
-        &self,
-        url: &str,
-        filename: &str,
-        non_leaf_html: bool,
-    ) -> bool {
+    pub fn is_accepted_html_exempt(&self, url: &str, filename: &str, non_leaf_html: bool) -> bool {
         self.filters
             .iter()
             .all(|(f, leaf)| (non_leaf_html && *leaf) || f.is_accepted(url, filename))
@@ -98,7 +93,9 @@ impl CompositeFilter {
 
 impl UrlFilter for CompositeFilter {
     fn is_accepted(&self, url: &str, filename: &str) -> bool {
-        self.filters.iter().all(|(f, _)| f.is_accepted(url, filename))
+        self.filters
+            .iter()
+            .all(|(f, _)| f.is_accepted(url, filename))
     }
 }
 
@@ -136,7 +133,11 @@ impl PatternAcceptFilter {
         } else {
             Vec::new()
         };
-        PatternAcceptFilter { patterns, ignore_case, patterns_lc }
+        PatternAcceptFilter {
+            patterns,
+            ignore_case,
+            patterns_lc,
+        }
     }
 }
 
@@ -179,7 +180,11 @@ impl PatternRejectFilter {
         } else {
             Vec::new()
         };
-        PatternRejectFilter { patterns, ignore_case, patterns_lc }
+        PatternRejectFilter {
+            patterns,
+            ignore_case,
+            patterns_lc,
+        }
     }
 }
 
@@ -665,7 +670,6 @@ fn glob_match_bytes(t: &[u8], p: &[u8]) -> bool {
     }
     pi == p.len()
 }
-
 
 #[cfg(test)]
 mod glob_match_tests {

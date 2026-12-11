@@ -6,13 +6,12 @@
 //! a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
+use super::Retriever;
+use crate::dns::is_private_ip;
+use crate::types::RetrieveError;
 use log::{debug, warn};
 use std::io::{self, Read};
-use ut_core::{WgetError};
-use crate::types::{RetrieveError};
-use crate::dns::is_private_ip;
-use super::Retriever;
-
+use ut_core::WgetError;
 
 impl Retriever {
     /// Create a TCP connection with optional timeout, bind address, and address family restrictions.
@@ -48,7 +47,11 @@ impl Retriever {
         ut_net::tcp::connect_with_bind(remote, bind_addr, timeout)
     }
 
-    pub(super) fn create_tcp_stream(&self, host: &str, port: u16) -> Result<std::net::TcpStream, RetrieveError> {
+    pub(super) fn create_tcp_stream(
+        &self,
+        host: &str,
+        port: u16,
+    ) -> Result<std::net::TcpStream, RetrieveError> {
         // Try to get a connection from the pool first
         if let Some(conn) = self.connection_pool.get_tcp(host, port) {
             debug!("reusing pooled TCP connection to {}:{}", host, port);
@@ -89,13 +92,20 @@ impl Retriever {
         };
 
         if addresses.is_empty() {
-            return Err(RetrieveError::Protocol(WgetError::HostNotFound(host.to_string())));
+            return Err(RetrieveError::Protocol(WgetError::HostNotFound(
+                host.to_string(),
+            )));
         }
 
         // Filter addresses based on address family settings
-        log::debug!("IPv4 filter: {}, IPv6 filter: {}", self.config.force_ipv4, self.config.force_ipv6);
+        log::debug!(
+            "IPv4 filter: {}, IPv6 filter: {}",
+            self.config.force_ipv4,
+            self.config.force_ipv6
+        );
         log::debug!("Before filter: {:?}", addresses);
-        let filtered_addresses: Vec<std::net::SocketAddr> = addresses.into_iter()
+        let filtered_addresses: Vec<std::net::SocketAddr> = addresses
+            .into_iter()
             .filter(|addr| {
                 if self.config.force_ipv4 {
                     matches!(addr, std::net::SocketAddr::V4(_))
@@ -136,7 +146,7 @@ impl Retriever {
                     format!("no IPv6 addresses found for {}", host)
                 } else {
                     format!("no addresses found for {}", host)
-                }
+                },
             )));
         }
 
@@ -154,7 +164,11 @@ impl Retriever {
         if self.config.block_private_redirects {
             for addr in &sorted_addresses {
                 if is_private_ip(&addr.ip()) {
-                    warn!("SSRF risk: {} resolves to private/loopback IP {}", host, addr.ip());
+                    warn!(
+                        "SSRF risk: {} resolves to private/loopback IP {}",
+                        host,
+                        addr.ip()
+                    );
                     eprintln!(
                         "utwget: WARNING: {} resolves to private/loopback IP {} (potential SSRF); blocked by --block-private-redirects",
                         host,
@@ -182,7 +196,10 @@ impl Retriever {
             // Apply bind address if set: create a socket, bind to the
             // specified local address, then connect to the remote.
             let stream_result = if let Some(ref bind_addr) = self.config.bind_address {
-                debug!("--bind-address={} requested for connection to {}", bind_addr, addr);
+                debug!(
+                    "--bind-address={} requested for connection to {}",
+                    bind_addr, addr
+                );
                 Self::connect_with_bind(&addr, bind_addr, connect_timeout)
             } else if let Some(timeout) = connect_timeout {
                 std::net::TcpStream::connect_timeout(&addr, timeout)
@@ -197,13 +214,15 @@ impl Retriever {
 
                     // Apply read timeout if set
                     if let Some(timeout) = self.config.read_timeout.or(self.config.timeout) {
-                        stream.set_read_timeout(Some(timeout))
+                        stream
+                            .set_read_timeout(Some(timeout))
                             .map_err(RetrieveError::Io)?;
                     }
 
                     // Apply write timeout (using same timeout value)
                     if let Some(timeout) = self.config.timeout {
-                        stream.set_write_timeout(Some(timeout))
+                        stream
+                            .set_write_timeout(Some(timeout))
                             .map_err(RetrieveError::Io)?;
                     }
 
@@ -221,9 +240,12 @@ impl Retriever {
         }
 
         Err(RetrieveError::Protocol(WgetError::SocketError(
-            last_error.unwrap_or_else(|| io::Error::new(io::ErrorKind::ConnectionRefused, "connection failed"))
+            last_error.unwrap_or_else(|| {
+                io::Error::new(io::ErrorKind::ConnectionRefused, "connection failed")
+            }),
         )))
-    }    /// Establish an HTTP CONNECT tunnel through a proxy for HTTPS connections.
+    }
+    /// Establish an HTTP CONNECT tunnel through a proxy for HTTPS connections.
     ///
     /// Sends a CONNECT request to the proxy, reads the response, and returns
     /// a cloned stream ready for TLS wrapping.
@@ -260,9 +282,7 @@ impl Retriever {
             proxy_user,
             proxy_password,
         )
-        .map_err(|e| {
-            RetrieveError::Protocol(WgetError::Other(format!("proxy CONNECT: {}", e)))
-        })?;
+        .map_err(|e| RetrieveError::Protocol(WgetError::Other(format!("proxy CONNECT: {}", e))))?;
 
         // 审查 §4.6-L23：恶意代理在 CONNECT 响应头后注入的字节若继续
         // 送入 TLS 握手，握手输入被污染——fail-closed（与 H2 路径一致）。
@@ -328,7 +348,9 @@ impl OwnedTransportRead {
 impl Read for OwnedTransportRead {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self.inner.as_mut() {
-            Some(t) => t.read(buf).map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string())),
+            Some(t) => t
+                .read(buf)
+                .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string())),
             None => Ok(0), // transport already taken; behave as EOF
         }
     }

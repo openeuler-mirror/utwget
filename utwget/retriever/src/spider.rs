@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
+use crate::ProgressDisplay;
 use log::info;
 use ut_core::Config;
-use crate::ProgressDisplay;
 
 use crate::recursive::{RecursiveExitStatus, RecursiveRetriever};
 
@@ -209,11 +209,18 @@ impl Spider {
     /// links found during the spider operation.
     pub fn print_broken_links(&self) {
         if self.broken_links.is_empty() {
-            info!("spider finished: {} links checked, no broken links found", self.total_checked);
+            info!(
+                "spider finished: {} links checked, no broken links found",
+                self.total_checked
+            );
             return;
         }
 
-        info!("spider finished: {} links checked, {} broken", self.total_checked, self.broken_links.len());
+        info!(
+            "spider finished: {} links checked, {} broken",
+            self.total_checked,
+            self.broken_links.len()
+        );
         info!("broken links:");
         for (url, referer, error) in &self.broken_links {
             info!("  {} (from {}) - {}", url, referer, error);

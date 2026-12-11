@@ -68,7 +68,9 @@ fn ftps_over_http_connect_proxy_e2e() {
 
     let targets = seen.lock().unwrap().clone();
     assert!(
-        targets.iter().any(|t| t.ends_with(&format!(":{}", ftps_port))),
+        targets
+            .iter()
+            .any(|t| t.ends_with(&format!(":{}", ftps_port))),
         "proxy did not see the control CONNECT"
     );
     done.store(true, Ordering::SeqCst);
@@ -104,9 +106,15 @@ fn handle_proxy_connect(stream: std::net::TcpStream, seen: Arc<Mutex<Vec<String>
         .unwrap_or("")
         .to_string();
     seen.lock().unwrap().push(target.clone());
-    let Some((host, port_str)) = target.rsplit_once(':') else { return };
-    let Ok(port) = port_str.parse::<u16>() else { return };
-    let Ok(target_stream) = std::net::TcpStream::connect((host, port)) else { return };
+    let Some((host, port_str)) = target.rsplit_once(':') else {
+        return;
+    };
+    let Ok(port) = port_str.parse::<u16>() else {
+        return;
+    };
+    let Ok(target_stream) = std::net::TcpStream::connect((host, port)) else {
+        return;
+    };
     let _ = stream.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n");
     // Blind splice
     let mut a = stream.try_clone().unwrap();
@@ -116,13 +124,17 @@ fn handle_proxy_connect(stream: std::net::TcpStream, seen: Arc<Mutex<Vec<String>
     let ab = std::thread::spawn(move || {
         let mut tmp = [0u8; 4096];
         while let Ok(n) = a.read(&mut tmp) {
-            if n == 0 || b.write_all(&tmp[..n]).is_err() { return; }
+            if n == 0 || b.write_all(&tmp[..n]).is_err() {
+                return;
+            }
         }
     });
     let ba = std::thread::spawn(move || {
         let mut tmp = [0u8; 4096];
         while let Ok(n) = b2.read(&mut tmp) {
-            if n == 0 || a2.write_all(&tmp[..n]).is_err() { return; }
+            if n == 0 || a2.write_all(&tmp[..n]).is_err() {
+                return;
+            }
         }
     });
     let _ = ab.join();

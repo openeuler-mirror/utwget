@@ -1,6 +1,6 @@
 use std::fs::{self, File};
-use std::io::{Read as _, Seek as _};
 use std::io::Write;
+use std::io::{Read as _, Seek as _};
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
@@ -270,7 +270,11 @@ impl WarcWriterImpl {
     /// Returns `WarcError::Io` if the file cannot be created.
     fn open_file(&mut self) -> Result<()> {
         self.file_counter += 1;
-        let ext = if self.gzip_enabled { ".warc.gz" } else { ".warc" };
+        let ext = if self.gzip_enabled {
+            ".warc.gz"
+        } else {
+            ".warc"
+        };
         let stem = self
             .base_path
             .file_stem()
@@ -460,7 +464,12 @@ impl WarcWriterImpl {
     /// GNU wget stores only the actual HTTP response (status line + response
     /// headers + body) in the response record. The request is a separate
     /// *request* record.
-    fn build_response_payload(http_version: &str, status_code: u16, headers: &[u8], body: &[u8]) -> Vec<u8> {
+    fn build_response_payload(
+        http_version: &str,
+        status_code: u16,
+        headers: &[u8],
+        body: &[u8],
+    ) -> Vec<u8> {
         let crlf: &[u8] = b"\r\n";
         let mut payload = Vec::new();
         // Status line: <actual protocol version> <code> [<reason>] — the
@@ -501,14 +510,17 @@ impl WarcWriterImpl {
     ///
     /// # Arguments
     ///
+    /// 审查 §5.3-a：从原始响应头字节提取 Location 值（CDX redirect
+    /// 字段，GNU warc.c:1565 传 Location——此前硬编码 ""，3xx 的 CDX
+    /// k 字段永远 "-"）。
+    ///
+    /// # Arguments
+    ///
     /// * `header` - The WARC header of the response record
     /// * `mime` - The MIME type of the response body ("-" if unknown)
     /// * `response_code` - The HTTP response status code
     /// * `redirect` - The redirect Location value (empty = "-")
     /// * `payload_digest` - The `sha1:<base32>` payload digest (empty = "-")
-    /// 审查 §5.3-a：从原始响应头字节提取 Location 值（CDX redirect
-    /// 字段，GNU warc.c:1565 传 Location——此前硬编码 ""，3xx 的 CDX
-    /// k 字段永远 "-"）。
     fn location_from_headers(headers: &[u8]) -> String {
         let text = String::from_utf8_lossy(headers);
         for line in text.split_inclusive('\n') {
@@ -537,14 +549,12 @@ impl WarcWriterImpl {
         };
         // 14-digit CDX timestamp: "YYYY-mm-ddTHH:MM:SSZ" → "YYYYmmddHHMMSS"
         // (warc.c:1384-1394 strips '-', 'T', ':' and the trailing 'Z').
-        let ts: String = header
-            .date
-            .chars()
-            .filter(|c| c.is_ascii_digit())
-            .collect();
+        let ts: String = header.date.chars().filter(|c| c.is_ascii_digit()).collect();
         // 审查 §4.7-L8：date 不足 14 位数字时 ts[..14] 会 panic——
         // 内部生成虽安全，仍做防御截断。
-        let ts = format!("{:0<14}", ts)[..14.min(ts.len().max(14))].to_string();
+        // clippy（min/max 恒定结果）：截断到 14 位——不足时 0 填充已
+        // 保证长度 >= 14。
+        let ts: String = format!("{:0<14}", ts).chars().take(14).collect();
         let mime = if mime.trim().is_empty() {
             "-"
         } else {
@@ -778,7 +788,17 @@ impl WarcWriterImpl {
         date: chrono::DateTime<Utc>,
         server_ip: Option<&str>,
     ) -> Result<()> {
-        self.write_response_linked(url, http_version, status_code, headers, body, content_type, date, server_ip, None)
+        self.write_response_linked(
+            url,
+            http_version,
+            status_code,
+            headers,
+            body,
+            content_type,
+            date,
+            server_ip,
+            None,
+        )
     }
 
     /// like [`Self::write_response`] + WARC-Concurrent-To（审查
@@ -853,7 +873,13 @@ impl WarcWriterImpl {
         if self.cdx_enabled {
             // 审查 §5.3-a：CDX redirect 字段传 Location。
             let redirect = Self::location_from_headers(headers);
-            self.add_cdx_entry(&header, content_type, status_code, &redirect, &compute_sha1(body));
+            self.add_cdx_entry(
+                &header,
+                content_type,
+                status_code,
+                &redirect,
+                &compute_sha1(body),
+            );
         }
 
         Ok(())
@@ -896,16 +922,19 @@ impl WarcWriterImpl {
             Some(payload_digest.to_string()),
             self.block_digest_for(&block),
         )?;
-        header.refers_to = Some(refers_to.trim_start_matches("<urn:uuid:").trim_end_matches('>').to_string());
-        header.profile = Some(
-            "http://netpreserve.org/warc/1.0/revisit/identical-payload-digest".into(),
+        header.refers_to = Some(
+            refers_to
+                .trim_start_matches("<urn:uuid:")
+                .trim_end_matches('>')
+                .to_string(),
         );
+        header.profile =
+            Some("http://netpreserve.org/warc/1.0/revisit/identical-payload-digest".into());
         header.truncated = Some("length".into());
 
         self.write_record(&header, &block)?;
         Ok(())
     }
-
 
     /// Writes a WARC resource record.
     ///
@@ -954,7 +983,9 @@ impl WarcWriterImpl {
         body_file.seek(std::io::SeekFrom::Start(0))?;
         loop {
             let n = body_file.read(&mut buf)?;
-            if n == 0 { break; }
+            if n == 0 {
+                break;
+            }
             hasher.update(&buf[..n]);
             body_len += n as u64;
         }
@@ -996,7 +1027,9 @@ impl WarcWriterImpl {
         body_file.seek(std::io::SeekFrom::Start(0))?;
         loop {
             let n = body_file.read(&mut buf)?;
-            if n == 0 { break; }
+            if n == 0 {
+                break;
+            }
             block_hasher.update(&buf[..n]);
         }
         let block_digest_opt = if self.digest_enabled {
@@ -1058,14 +1091,19 @@ impl WarcWriterImpl {
                     std::io::ErrorKind::Other,
                     "no WARC file open",
                 )))?;
-                let mut cw = CountingWriter { inner: file, count: &mut counter };
+                let mut cw = CountingWriter {
+                    inner: file,
+                    count: &mut counter,
+                };
                 let mut enc = GzEncoder::new(&mut cw, Compression::default());
                 enc.write_all(&header_wire).map_err(WarcError::Io)?;
                 enc.write_all(&payload_head).map_err(WarcError::Io)?;
                 body_file.seek(std::io::SeekFrom::Start(0))?;
                 loop {
                     let n = body_file.read(&mut buf)?;
-                    if n == 0 { break; }
+                    if n == 0 {
+                        break;
+                    }
                     enc.write_all(&buf[..n]).map_err(WarcError::Io)?;
                 }
                 enc.write_all(record_separator()).map_err(WarcError::Io)?;
@@ -1083,18 +1121,27 @@ impl WarcWriterImpl {
                 body_file.seek(std::io::SeekFrom::Start(0))?;
                 loop {
                     let n = body_file.read(&mut buf)?;
-                    if n == 0 { break; }
+                    if n == 0 {
+                        break;
+                    }
                     file.write_all(&buf[..n]).map_err(WarcError::Io)?;
                 }
                 file.write_all(record_separator()).map_err(WarcError::Io)?;
             }
-            self.current_size += header_wire.len() as u64 + payload_head.len() as u64 + body_len + 4;
+            self.current_size +=
+                header_wire.len() as u64 + payload_head.len() as u64 + body_len + 4;
         }
 
         if self.cdx_enabled {
             // 审查 §5.3-a：CDX redirect 字段传 Location。
             let redirect = Self::location_from_headers(headers);
-            self.add_cdx_entry(&header, content_type, status_code, &redirect, &payload_digest);
+            self.add_cdx_entry(
+                &header,
+                content_type,
+                status_code,
+                &redirect,
+                &payload_digest,
+            );
         }
         Ok(())
     }
@@ -1247,7 +1294,9 @@ impl WarcWriterImpl {
             let mut buf = [0u8; 65536];
             loop {
                 let n = data_file.read(&mut buf).map_err(WarcError::Io)?;
-                if n == 0 { break; }
+                if n == 0 {
+                    break;
+                }
                 hasher.update(&buf[..n]);
             }
             Some(hasher.finalize())
@@ -1270,7 +1319,9 @@ impl WarcWriterImpl {
             let mut buf = [0u8; 65536];
             loop {
                 let n = data_file.read(&mut buf).map_err(WarcError::Io)?;
-                if n == 0 { break; }
+                if n == 0 {
+                    break;
+                }
                 hasher.update(&buf[..n]);
             }
             Some(hasher.finalize())
@@ -1313,10 +1364,14 @@ impl WarcWriterImpl {
                     let mut buf = [0u8; 65536];
                     loop {
                         let n = data_file.read(&mut buf).map_err(WarcError::Io)?;
-                        if n == 0 { break; }
+                        if n == 0 {
+                            break;
+                        }
                         encoder.write_all(&buf[..n]).map_err(WarcError::Io)?;
                     }
-                    encoder.write_all(record_separator()).map_err(WarcError::Io)?;
+                    encoder
+                        .write_all(record_separator())
+                        .map_err(WarcError::Io)?;
                     let member = encoder.finish().map_err(WarcError::Io)?;
                     f.write_all(&member).map_err(WarcError::Io)?;
                     self.current_size += member.len() as u64;
@@ -1328,7 +1383,9 @@ impl WarcWriterImpl {
                     let mut buf = [0u8; 65536];
                     loop {
                         let n = data_file.read(&mut buf).map_err(WarcError::Io)?;
-                        if n == 0 { break; }
+                        if n == 0 {
+                            break;
+                        }
                         f.write_all(&buf[..n]).map_err(WarcError::Io)?;
                     }
                     f.write_all(record_separator()).map_err(WarcError::Io)?;
@@ -1382,7 +1439,11 @@ impl WarcWriterImpl {
         // 直接截断覆盖同名文件；改走 create_restricted_file 单一实现
         //（O_EXCL 防覆盖）。
         let stem = if prefix.is_empty() { "wget" } else { prefix };
-        let ext = if self.gzip_enabled { ".warc.gz" } else { ".warc" };
+        let ext = if self.gzip_enabled {
+            ".warc.gz"
+        } else {
+            ".warc"
+        };
         let name = format!("{}{}", stem, ext);
         let path = self
             .base_path

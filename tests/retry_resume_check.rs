@@ -85,7 +85,10 @@ fn retry_without_continue_resumes_from_received_bytes() {
     match &outcome {
         ut_retriever::RetrieveOutcome::Success(r) => {
             // 续传尝试只接收余下 10 字节（首发已落盘 10 字节）。
-            assert_eq!(r.bytes_read, 10, "second attempt fetches only the remainder");
+            assert_eq!(
+                r.bytes_read, 10,
+                "second attempt fetches only the remainder"
+            );
         }
         other => panic!("expected success, got {:?}", other),
     }

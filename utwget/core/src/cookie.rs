@@ -42,7 +42,10 @@ fn is_cookie_domain_acceptable(request_host: &str, cookie_domain: &str) -> bool 
     let list = psl::List;
     match list.suffix(cd.as_bytes()) {
         Some(suffix) => {
-            let is_listed = matches!(suffix.typ(), Some(psl::Type::Icann) | Some(psl::Type::Private));
+            let is_listed = matches!(
+                suffix.typ(),
+                Some(psl::Type::Icann) | Some(psl::Type::Private)
+            );
             let suffix_is_whole_domain = suffix.as_bytes() == cd.as_bytes();
             !(is_listed && suffix_is_whole_domain)
         }
@@ -315,7 +318,10 @@ impl CookieJar {
                 continue;
             }
             let (key, val) = match attr.find('=') {
-                Some(idx) => (attr[..idx].trim().to_ascii_lowercase(), Some(attr[idx + 1..].trim())),
+                Some(idx) => (
+                    attr[..idx].trim().to_ascii_lowercase(),
+                    Some(attr[idx + 1..].trim()),
+                ),
                 None => (attr.to_ascii_lowercase(), None),
             };
 
@@ -350,7 +356,8 @@ impl CookieJar {
                             max_age_seen = true;
                             if secs <= 0 {
                                 // Max-Age=0 means immediately expire the cookie
-                                expires_from_max_age = Some(Utc::now() - chrono::Duration::seconds(1));
+                                expires_from_max_age =
+                                    Some(Utc::now() - chrono::Duration::seconds(1));
                             } else {
                                 persistent = true;
                                 // Clamp to a sane maximum: `chrono::Duration::seconds`
@@ -360,13 +367,13 @@ impl CookieJar {
                                 // upper bound; anything past the year 9999 behaves
                                 // the same as "far future". The HSTS module
                                 // (hsts.rs) already uses this checked pattern.
-                                let far_future = Utc::now() + chrono::Duration::try_days(3650)
-                                    .unwrap_or_else(chrono::Duration::zero);
-                                let dur = chrono::Duration::try_seconds(secs)
-                                    .filter(|d| {
-                                        // Reject if the resulting expiry would overflow
-                                        Utc::now().checked_add_signed(*d).is_some()
-                                    });
+                                let far_future = Utc::now()
+                                    + chrono::Duration::try_days(3650)
+                                        .unwrap_or_else(chrono::Duration::zero);
+                                let dur = chrono::Duration::try_seconds(secs).filter(|d| {
+                                    // Reject if the resulting expiry would overflow
+                                    Utc::now().checked_add_signed(*d).is_some()
+                                });
                                 expires_from_max_age = match dur {
                                     Some(d) => Some(Utc::now() + d),
                                     // Overflow (or near-overflow) → treat as far future
@@ -447,7 +454,11 @@ impl CookieJar {
                 cookie.path.clone(),
                 cookie.name.clone(),
             );
-            if self.cookies.get(&key).map_or(false, |existing| existing.secure) {
+            if self
+                .cookies
+                .get(&key)
+                .map_or(false, |existing| existing.secure)
+            {
                 log::warn!(
                     "cookie '{}' for {}{} ignored: received over a non-secure \
                      connection and would overwrite a Secure cookie",
@@ -569,11 +580,13 @@ impl CookieJar {
         // browser limits; eviction is expired-entries first, then the
         // oldest-created cookie (same ordering the send path uses).
         const MAX_COOKIES: usize = 3000;
-        if self.cookies.len() >= MAX_COOKIES && !self.cookies.contains_key(&(
-            cookie.domain.clone(),
-            cookie.path.clone(),
-            cookie.name.clone(),
-        )) {
+        if self.cookies.len() >= MAX_COOKIES
+            && !self.cookies.contains_key(&(
+                cookie.domain.clone(),
+                cookie.path.clone(),
+                cookie.name.clone(),
+            ))
+        {
             self.remove_expired();
             if self.cookies.len() >= MAX_COOKIES {
                 if let Some(oldest) = self
@@ -586,7 +599,11 @@ impl CookieJar {
                 }
             }
         }
-        let key = (cookie.domain.clone(), cookie.path.clone(), cookie.name.clone());
+        let key = (
+            cookie.domain.clone(),
+            cookie.path.clone(),
+            cookie.name.clone(),
+        );
         self.cookies.insert(key, cookie);
     }
 
@@ -649,9 +666,10 @@ impl CookieJar {
             let expires = if fields[4] == "0" {
                 None
             } else {
-                fields[4].parse::<i64>().ok().and_then(|ts| {
-                    DateTime::from_timestamp(ts, 0)
-                })
+                fields[4]
+                    .parse::<i64>()
+                    .ok()
+                    .and_then(|ts| DateTime::from_timestamp(ts, 0))
             };
             let name = fields[5].to_string();
             let value = fields[6].to_string();
@@ -712,16 +730,26 @@ impl CookieJar {
     /// jar.save_to_writer(file, false)?;
     /// # Ok::<(), std::io::Error>(())
     /// ```
-    pub fn save_to_writer<W: Write>(&self, mut writer: W, keep_session_cookies: bool) -> std::io::Result<()> {
+    pub fn save_to_writer<W: Write>(
+        &self,
+        mut writer: W,
+        keep_session_cookies: bool,
+    ) -> std::io::Result<()> {
         let mut cookies: Vec<_> = self.cookies.values().collect();
         cookies.sort_by(|a, b| {
-            a.domain.cmp(&b.domain).then_with(|| a.path.cmp(&b.path).then_with(|| a.name.cmp(&b.name)))
+            a.domain
+                .cmp(&b.domain)
+                .then_with(|| a.path.cmp(&b.path).then_with(|| a.name.cmp(&b.name)))
         });
 
         // Header lines matching GNU wget (cookies.c:1385-1387).
         writeln!(writer, "# HTTP Cookie File")?;
         let now = chrono::Utc::now();
-        writeln!(writer, "# Generated by Wget on {}.", now.format("%Y-%m-%d %H:%M:%S"))?;
+        writeln!(
+            writer,
+            "# Generated by Wget on {}.",
+            now.format("%Y-%m-%d %H:%M:%S")
+        )?;
         writeln!(writer, "# Edit at your own risk.\n")?;
 
         for c in cookies {
@@ -757,13 +785,7 @@ impl CookieJar {
             writeln!(
                 writer,
                 "{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                domain_field,
-                subdomain_flag,
-                c.path,
-                secure,
-                expires,
-                c.name,
-                c.value,
+                domain_field, subdomain_flag, c.path, secure, expires, c.name, c.value,
             )?;
         }
         Ok(())
@@ -821,8 +843,7 @@ fn path_matches(request_path: &str, cookie_path: &str) -> bool {
         return true;
     }
     if request_path.starts_with(cookie_path)
-        && (cookie_path.ends_with('/')
-            || request_path[cookie_path.len()..].starts_with('/'))
+        && (cookie_path.ends_with('/') || request_path[cookie_path.len()..].starts_with('/'))
     {
         return true;
     }

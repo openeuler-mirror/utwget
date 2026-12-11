@@ -5,19 +5,18 @@
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
-use crate::FinishStatus;
-use std::fs;
-use std::path::{Path};
-use log::warn;
-use chrono::{Local};
-use ut_core::{WgetError};
-use ut_core::url::ParsedUrl;
-use ut_http::request::{HttpRequest};
-use ut_http::response::{HttpResponse};
-use crate::types::{BodyResult, ProtocolState, ResponseMeta, RetrieveError, RetrieveOutcome};
-use crate::utils::{adjust_file_extension};
 use super::Retriever;
-
+use crate::types::{BodyResult, ProtocolState, ResponseMeta, RetrieveError, RetrieveOutcome};
+use crate::utils::adjust_file_extension;
+use crate::FinishStatus;
+use chrono::Local;
+use log::warn;
+use std::fs;
+use std::path::Path;
+use ut_core::url::ParsedUrl;
+use ut_core::WgetError;
+use ut_http::request::HttpRequest;
+use ut_http::response::HttpResponse;
 
 impl Retriever {
     /// 请求阶段 UI：时间戳行、--debug 请求头打印（脱敏）、DNS 解析与
@@ -130,7 +129,10 @@ impl Retriever {
     pub(crate) fn log_response_phase(&self, response: &HttpResponse) {
         if self.config.debug {
             eprintln!("---响应头---");
-            eprintln!("{} {} {}", response.version, response.status_code, response.reason);
+            eprintln!(
+                "{} {} {}",
+                response.version, response.status_code, response.reason
+            );
             for (key, value) in response.headers.iter() {
                 let display = if key.eq_ignore_ascii_case("set-cookie") {
                     crate::utils::redact_set_cookie_value(value)
@@ -152,7 +154,10 @@ impl Retriever {
         // status line, are prefixed with two spaces (http.c:3491 passes
         // "  " as the prefix to print_server_response).
         if self.config.server_response {
-            eprintln!("  {} {} {}", response.version, response.status_code, response.reason);
+            eprintln!(
+                "  {} {} {}",
+                response.version, response.status_code, response.reason
+            );
             for (key, value) in response.headers.iter() {
                 let display = if key.eq_ignore_ascii_case("set-cookie") {
                     crate::utils::redact_set_cookie_value(value)
@@ -165,7 +170,12 @@ impl Retriever {
     }
 
     /// 传输计划显示：Content-Length 摘要与"正在保存至"行。
-    pub(crate) fn log_transfer_plan(&self, response: &HttpResponse, output_path: &Path, resume_from: u64) {
+    pub(crate) fn log_transfer_plan(
+        &self,
+        response: &HttpResponse,
+        output_path: &Path,
+        resume_from: u64,
+    ) {
         // 架构 #2：-nv（verbose==0）抑制长度/保存行。
         if !self.config.quiet && self.config.verbose > 0 {
             if let Some(len) = response.content_length() {
@@ -175,7 +185,13 @@ impl Retriever {
                 //（wget http.c: "Length: 102400 (100K), 62400 remaining"）。
                 let remaining = resume_from;
                 if remaining > 0 && len > remaining {
-                    eprintln!("长度：{} ({})，剩余 {} [{}]", len, human, len - remaining, ct);
+                    eprintln!(
+                        "长度：{} ({})，剩余 {} [{}]",
+                        len,
+                        human,
+                        len - remaining,
+                        ct
+                    );
                 } else {
                     eprintln!("长度：{} ({}) [{}]", len, human, ct);
                 }
@@ -266,14 +282,20 @@ impl Retriever {
         };
 
         // Register the *final* local path so link conversion resolves to it.
-        self.registry().register_download(&url.display(), &final_output_path);
+        self.registry()
+            .register_download(&url.display(), &final_output_path);
         // Track Content-Type-classified documents for --convert-links
         // (wget's downloaded_html_set / downloaded_css_set, convert.c:197-198):
         // a page served as `index.php` or extensionless must still be
         // converted. The conversion loop falls back to extension checks for
         // non-HTTP sources (e.g. FTP).
         if let Some(ct) = resp_meta.content_type.as_deref() {
-            let ct_lc = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+            let ct_lc = ct
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
             if ct_lc == "text/html" || ct_lc == "application/xhtml+xml" {
                 self.registry().mark_html(&final_output_path);
             } else if ct_lc == "text/css" {
@@ -304,7 +326,11 @@ impl Retriever {
             link_headers: resp_meta.link_headers.clone(),
             digest_headers: resp_meta.digest_headers.clone(),
             elapsed,
-            local_file: if self.config.delete_after { None } else { Some(final_output_path) },
+            local_file: if self.config.delete_after {
+                None
+            } else {
+                Some(final_output_path)
+            },
             content_type: resp_meta.content_type.clone(),
             body_mem: None,
         };

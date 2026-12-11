@@ -4,10 +4,10 @@
 //! for HTTP, HTTPS, FTP, and FTPS URLs. It supports IRI (Internationalized
 //! Resource Identifiers) for handling non-ASCII characters in URLs.
 
+use crate::config::FilenameRestrictions;
 use crate::error::{Result, WgetError};
 use crate::types::Scheme;
 use crate::utils::safe_filename;
-use crate::config::FilenameRestrictions;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -113,9 +113,7 @@ impl ParsedUrl {
         // host and DNS resolution failed. IPv6 literals are safe: a valid
         // literal cannot contain '/', '?' or '#', so the first terminator
         // still sits after the closing bracket.
-        let authority_end = rest
-            .find(|c| c == '/' || c == '?' || c == '#')
-            .unwrap_or(rest.len());
+        let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let (authority, after_authority) = rest.split_at(authority_end);
         // The path part keeps the leading '/' (or is empty for
         // scheme://host and scheme://host?query forms).
@@ -146,7 +144,11 @@ impl ParsedUrl {
         } else {
             (path.clone(), None)
         };
-        let path_only = if path_only.is_empty() { "/".to_string() } else { path_only };
+        let path_only = if path_only.is_empty() {
+            "/".to_string()
+        } else {
+            path_only
+        };
         // Normalize "." and ".." segments per RFC 3986 §5.2.4.
         // GNU wget calls path_simplify() during url_parse(); failing to do so
         // here would leave literal ".." in the path, enabling path traversal
@@ -194,10 +196,10 @@ impl ParsedUrl {
     /// ```
     /// use ut_core::url::ParsedUrl;
     ///
-/// let base = ParsedUrl::parse("https://example.com/page").unwrap();
-/// let merged = base.merge("/other").unwrap();
-/// assert_eq!(merged.path, "/other");
-/// ```
+    /// let base = ParsedUrl::parse("https://example.com/page").unwrap();
+    /// let merged = base.merge("/other").unwrap();
+    /// assert_eq!(merged.path, "/other");
+    /// ```
     pub fn merge(&self, relative: &str) -> Result<Self> {
         let relative = relative.trim();
 
@@ -248,7 +250,12 @@ impl ParsedUrl {
         };
         let new_path = format!("{}{}{}", base_dir, separator, relative);
         let normalized = normalize_dot_segments(&new_path);
-        let full = format!("{}://{}{}", self.scheme, self.authority_string(), normalized);
+        let full = format!(
+            "{}://{}{}",
+            self.scheme,
+            self.authority_string(),
+            normalized
+        );
         ParsedUrl::parse(&full)
     }
 
@@ -338,13 +345,19 @@ impl ParsedUrl {
     /// - CR/LF and other ASCII control characters are stripped as
     ///   defense-in-depth against request-line / header splitting.
     pub fn host_header(&self) -> String {
-        let clean: String = self.host.chars()
+        let clean: String = self
+            .host
+            .chars()
             .filter(|&c| c != '\r' && c != '\n' && !c.is_ascii_control())
             .collect();
         let is_ipv6 = clean.contains(':');
         let default_port = self.scheme.default_port();
         if self.port == default_port {
-            if is_ipv6 { format!("[{}]", clean) } else { clean }
+            if is_ipv6 {
+                format!("[{}]", clean)
+            } else {
+                clean
+            }
         } else if is_ipv6 {
             format!("[{}]:{}", clean, self.port)
         } else {
@@ -369,7 +382,11 @@ impl ParsedUrl {
         // Only create directory structure when -x (no_host_directories=false) is NOT the default
         // Actually, wget default is to just use the filename, not create directories
         // The directory structure is created only with -x or -r options
-        let name = if self.file.is_empty() { "index.html" } else { &self.file };
+        let name = if self.file.is_empty() {
+            "index.html"
+        } else {
+            &self.file
+        };
         PathBuf::from(safe_filename(name))
     }
 
@@ -386,8 +403,16 @@ impl ParsedUrl {
     /// # Returns
     ///
     /// A `PathBuf` with restrictions applied.
-    pub fn to_filename_with_restrictions(&self, _no_host_directories: bool, restrictions: &FilenameRestrictions) -> PathBuf {
-        let name = if self.file.is_empty() { "index.html" } else { &self.file };
+    pub fn to_filename_with_restrictions(
+        &self,
+        _no_host_directories: bool,
+        restrictions: &FilenameRestrictions,
+    ) -> PathBuf {
+        let name = if self.file.is_empty() {
+            "index.html"
+        } else {
+            &self.file
+        };
         let safe_name = crate::utils::safe_filename_with_restrictions(
             name,
             restrictions.restrict_os,
@@ -767,7 +792,10 @@ fn parse_path_query_fragment(input: &str) -> (String, Option<String>, Option<Str
         let after_q = rest;
         let frag_in_q = after_q.find('#').unwrap_or(usize::MAX);
         if frag_in_q < after_q.len() {
-            (Some(after_q[..frag_in_q].to_string()), Some(after_q[frag_in_q + 1..].to_string()))
+            (
+                Some(after_q[..frag_in_q].to_string()),
+                Some(after_q[frag_in_q + 1..].to_string()),
+            )
         } else {
             (Some(after_q.to_string()), None)
         }
@@ -836,7 +864,6 @@ fn extract_file(path: &str) -> String {
     }
 }
 
-
 /// Normalize `.` and `..` segments in a URL path (RFC 3986 §5.2.4).
 ///
 /// - `.` segments are removed
@@ -895,10 +922,24 @@ pub fn encode_userinfo(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for &b in s.as_bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9'
-            | b'-' | b'.' | b'_' | b'~'
-            | b'!' | b'$' | b'&' | b'\'' | b'(' | b')'
-            | b'*' | b'+' | b',' | b';' | b'='
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'.'
+            | b'_'
+            | b'~'
+            | b'!'
+            | b'$'
+            | b'&'
+            | b'\''
+            | b'('
+            | b')'
+            | b'*'
+            | b'+'
+            | b','
+            | b';'
+            | b'='
             | b':' => out.push(b as char),
             _ => out.push_str(&format!("%{:02X}", b)),
         }
@@ -930,7 +971,10 @@ mod request_target_tests {
     #[test]
     fn normal_path_is_unchanged() {
         assert_eq!(encode_request_target("/path/to/file"), "/path/to/file");
-        assert_eq!(encode_request_target("/path;params?q=1&a=b"), "/path;params?q=1&a=b");
+        assert_eq!(
+            encode_request_target("/path;params?q=1&a=b"),
+            "/path;params?q=1&a=b"
+        );
     }
 
     #[test]
@@ -1025,7 +1069,9 @@ fn is_absolute_uri(s: &str) -> bool {
         Some((scheme, rest)) => {
             !scheme.is_empty()
                 && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-                && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
                 && rest.starts_with("//")
         }
         None => false,
@@ -1039,11 +1085,23 @@ mod absolute_uri_tests {
     #[test]
     fn is_absolute_uri_rfc3986_scheme() {
         // H-9：合法 scheme
-        for s in ["http://x/", "https://example.com/p", "FTP://y/", "my-app+v1.2://z"] {
+        for s in [
+            "http://x/",
+            "https://example.com/p",
+            "FTP://y/",
+            "my-app+v1.2://z",
+        ] {
             assert!(is_absolute_uri(s), "{}", s);
         }
         // 相对引用：query/路径中含 "://" 子串不被误判
-        for s in ["/path?a=b://c", "//host/path", "relative/path", "a/b?c=d", "?q=1", "#frag"] {
+        for s in [
+            "/path?a=b://c",
+            "//host/path",
+            "relative/path",
+            "a/b?c=d",
+            "?q=1",
+            "#frag",
+        ] {
             assert!(!is_absolute_uri(s), "{}", s);
         }
     }

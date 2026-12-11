@@ -3,7 +3,7 @@
 //! Tests cover response parsing, status code classification, header handling,
 //! and transfer encoding detection.
 
-use ut_http::response::{HttpResponse, HeaderMap, parse_response_head, find_header_end};
+use ut_http::response::{find_header_end, parse_response_head, HeaderMap, HttpResponse};
 
 // =============================================================================
 // HttpResponse Construction Tests
@@ -11,11 +11,7 @@ use ut_http::response::{HttpResponse, HeaderMap, parse_response_head, find_heade
 
 #[test]
 fn test_http_response_new() {
-    let resp = HttpResponse::new(
-        "HTTP/1.1".to_string(),
-        200,
-        "OK".to_string(),
-    );
+    let resp = HttpResponse::new("HTTP/1.1".to_string(), 200, "OK".to_string());
 
     assert_eq!(resp.version, "HTTP/1.1");
     assert_eq!(resp.status_code, 200);
@@ -26,11 +22,7 @@ fn test_http_response_new() {
 
 #[test]
 fn test_http_response_new_404() {
-    let resp = HttpResponse::new(
-        "HTTP/1.0".to_string(),
-        404,
-        "Not Found".to_string(),
-    );
+    let resp = HttpResponse::new("HTTP/1.0".to_string(), 404, "Not Found".to_string());
 
     assert_eq!(resp.version, "HTTP/1.0");
     assert_eq!(resp.status_code, 404);
@@ -348,7 +340,10 @@ fn test_header_map_content_disposition() {
     let mut hm = HeaderMap::new();
     hm.insert("Content-Disposition", "attachment; filename=\"test.txt\"");
 
-    assert_eq!(hm.content_disposition(), Some("attachment; filename=\"test.txt\""));
+    assert_eq!(
+        hm.content_disposition(),
+        Some("attachment; filename=\"test.txt\"")
+    );
 }
 
 // =============================================================================
@@ -449,7 +444,10 @@ fn test_find_header_end_simple() {
 fn test_find_header_end_with_headers() {
     let data = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
     let end = find_header_end(data).unwrap();
-    assert_eq!(&data[..end], b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n");
+    assert_eq!(
+        &data[..end],
+        b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n"
+    );
     assert_eq!(&data[end..], b"hello");
 }
 

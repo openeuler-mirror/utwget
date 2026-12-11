@@ -1,14 +1,12 @@
-use std::process::Command;
 use std::path::PathBuf;
+use std::process::Command;
 
 fn utwget_bin() -> PathBuf {
-    let release = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("target/release/utwget");
+    let release = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/release/utwget");
     if release.exists() {
         release
     } else {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("target/debug/utwget")
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug/utwget")
     }
 }
 
@@ -31,8 +29,10 @@ fn output_file_captures_stderr() {
     let _ = std::fs::remove_file(&tmp);
     // The resolve/connect messages should be in the log file.
     assert!(!log_content.is_empty(), "log file should not be empty");
-    assert!(log_content.contains("127.0.0.1") || log_content.contains("连接"),
-        "log should contain connection info: got {log_content}");
+    assert!(
+        log_content.contains("127.0.0.1") || log_content.contains("连接"),
+        "log should contain connection info: got {log_content}"
+    );
 }
 
 #[test]
@@ -51,8 +51,10 @@ fn append_output_preserves_existing() {
     let content = std::fs::read_to_string(&tmp).unwrap_or_default();
     let _ = std::fs::remove_file(&tmp);
     // Pre-existing content must survive (append, not truncate).
-    assert!(content.starts_with("PREEXISTING"),
-        "append should preserve existing content: got {content}");
+    assert!(
+        content.starts_with("PREEXISTING"),
+        "append should preserve existing content: got {content}"
+    );
 }
 
 #[test]

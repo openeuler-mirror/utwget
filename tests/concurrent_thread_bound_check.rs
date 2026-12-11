@@ -75,8 +75,10 @@ fn concurrent_mode_thread_count_is_bounded() {
         }
     });
 
-    let tmp_out = std::env::temp_dir()
-        .join(format!("utwget-test-concurrent-bound-{}", std::process::id()));
+    let tmp_out = std::env::temp_dir().join(format!(
+        "utwget-test-concurrent-bound-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&tmp_out);
     let config = Config {
         concurrent_downloads: CONCURRENCY,
@@ -85,7 +87,9 @@ fn concurrent_mode_thread_count_is_bounded() {
         ..Default::default()
     };
 
-    let urls: Vec<String> = (0..URLS).map(|i| format!("http://127.0.0.1:{}/f{}.bin", port, i)).collect();
+    let urls: Vec<String> = (0..URLS)
+        .map(|i| format!("http://127.0.0.1:{}/f{}.bin", port, i))
+        .collect();
     let mut app = App::new(config).expect("App::new");
     let result = app.run(&urls);
 
@@ -97,7 +101,11 @@ fn concurrent_mode_thread_count_is_bounded() {
         "all downloads must succeed, got {:?}",
         result
     );
-    assert_eq!(counter.load(Ordering::SeqCst), URLS, "all URLs must be downloaded");
+    assert_eq!(
+        counter.load(Ordering::SeqCst),
+        URLS,
+        "all URLs must be downloaded"
+    );
 
     let peak_threads = peak.load(Ordering::SeqCst);
     assert!(

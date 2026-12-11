@@ -142,7 +142,11 @@ impl MetalinkDownloader {
     /// * `MetalinkError::NoResources` - No suitable download resources available.
     /// * `MetalinkError::Download` - The download operation failed.
     /// * `MetalinkError::Io` - An I/O error occurred during verification.
-    pub fn download(&self, file: &MetalinkFile, output_dir: &Path) -> Result<DownloadResult, MetalinkError> {
+    pub fn download(
+        &self,
+        file: &MetalinkFile,
+        output_dir: &Path,
+    ) -> Result<DownloadResult, MetalinkError> {
         let safe_name = sanitize_metalink_filename(&file.name);
         let mut output_path = output_dir.join(&safe_name);
         // 审查 §5.2-c：rename 防覆盖——GNU metalink.c:453 用
@@ -166,11 +170,8 @@ impl MetalinkDownloader {
         // rename 原子提交——未校验内容不再以正式文件名暴露（TOCTOU
         // 窗口），校验失败时正式路径从未被触碰。多个镜像复用同一
         // 临时文件（下载方以 create/truncate 打开）。
-        let tmp_path = output_dir.join(format!(
-            ".{}.utwget-part-{}",
-            safe_name,
-            std::process::id()
-        ));
+        let tmp_path =
+            output_dir.join(format!(".{}.utwget-part-{}", safe_name, std::process::id()));
         // 清理上次运行可能残留的临时文件
         let _ = std::fs::remove_file(&tmp_path);
 
@@ -201,40 +202,38 @@ impl MetalinkDownloader {
 
         for resource in resources {
             info!("downloading {} from {}", file.name, resource.url);
-            let download_result =
-                (self.download_fn)(&resource.url, &tmp_path)
-                    .and_then(|_| {
-                        // Verify checksums AND declared size before
-                        // accepting the download.
-                        let checksums_ok = self.verify_file(file, &tmp_path)?;
-                        if !checksums_ok {
-                            return Err(MetalinkError::Download(format!(
-                                "checksum verification failed for {}",
-                                resource.url
-                            )));
-                        }
-                        let size_ok = self.verify_size(file, &tmp_path)?;
-                        if !size_ok {
-                            return Err(MetalinkError::Download(format!(
-                                "size verification failed for {} (expected {})",
-                                resource.url,
-                                file.size.unwrap_or(0)
-                            )));
-                        }
-                        // 审查 §5.2-b：加密签名验证——<signature> 存在时
-                        // 用 gpg 验证（GNU metalink.c:696-760 用 gpgme；
-                        // mediatype 非 pgp-signature 报错）。失败 → 该镜像
-                        // 拒绝、回退下一镜像。
-                        if let Some(ref sig) = file.signature {
-                            verify_pgp_signature(sig, &tmp_path).map_err(|e| {
-                                MetalinkError::Download(format!(
-                                    "signature verification failed for {}: {}",
-                                    resource.url, e
-                                ))
-                            })?;
-                        }
-                        Ok(())
-                    });
+            let download_result = (self.download_fn)(&resource.url, &tmp_path).and_then(|_| {
+                // Verify checksums AND declared size before
+                // accepting the download.
+                let checksums_ok = self.verify_file(file, &tmp_path)?;
+                if !checksums_ok {
+                    return Err(MetalinkError::Download(format!(
+                        "checksum verification failed for {}",
+                        resource.url
+                    )));
+                }
+                let size_ok = self.verify_size(file, &tmp_path)?;
+                if !size_ok {
+                    return Err(MetalinkError::Download(format!(
+                        "size verification failed for {} (expected {})",
+                        resource.url,
+                        file.size.unwrap_or(0)
+                    )));
+                }
+                // 审查 §5.2-b：加密签名验证——<signature> 存在时
+                // 用 gpg 验证（GNU metalink.c:696-760 用 gpgme；
+                // mediatype 非 pgp-signature 报错）。失败 → 该镜像
+                // 拒绝、回退下一镜像。
+                if let Some(ref sig) = file.signature {
+                    verify_pgp_signature(sig, &tmp_path).map_err(|e| {
+                        MetalinkError::Download(format!(
+                            "signature verification failed for {}: {}",
+                            resource.url, e
+                        ))
+                    })?;
+                }
+                Ok(())
+            });
 
             match download_result {
                 Ok(()) => {
@@ -242,7 +241,8 @@ impl MetalinkDownloader {
                     std::fs::rename(&tmp_path, &output_path).map_err(|e| {
                         MetalinkError::Download(format!(
                             "failed to commit verified download {}: {}",
-                            output_path.display(), e
+                            output_path.display(),
+                            e
                         ))
                     })?;
                     let elapsed = start.elapsed();
@@ -267,8 +267,7 @@ impl MetalinkDownloader {
             }
         }
 
-        Err(last_error
-            .unwrap_or_else(|| MetalinkError::Download("no mirrors succeeded".into())))
+        Err(last_error.unwrap_or_else(|| MetalinkError::Download("no mirrors succeeded".into())))
     }
 
     /// Selects all usable resources in priority order (best first).
@@ -298,10 +297,7 @@ impl MetalinkDownloader {
             r.type_
                 .as_ref()
                 .map(|t| t.to_ascii_lowercase())
-                .or_else(|| {
-                    r.url.split("://").next()
-                        .map(|s| s.to_ascii_lowercase())
-                })
+                .or_else(|| r.url.split("://").next().map(|s| s.to_ascii_lowercase()))
         };
         {
             let allowed: Vec<usize> = indices
@@ -385,10 +381,7 @@ impl MetalinkDownloader {
             let mut saw_weak_only = true;
             let mut strong_failed: Option<String> = None;
             for checksum in &file.hashes {
-                let strong = !matches!(
-                    checksum.hash_type,
-                    ChecksumType::Md5 | ChecksumType::Sha1
-                );
+                let strong = !matches!(checksum.hash_type, ChecksumType::Md5 | ChecksumType::Sha1);
                 if strong {
                     saw_weak_only = false;
                 }
@@ -421,9 +414,10 @@ impl MetalinkDownloader {
             }
             // Only weak hashes present: their verdict is the best we have.
             if saw_weak_only {
-                let any_failed = file.hashes.iter().any(|c| {
-                    !matches!(c.verify(path), Ok(true))
-                });
+                let any_failed = file
+                    .hashes
+                    .iter()
+                    .any(|c| !matches!(c.verify(path), Ok(true)));
                 if any_failed {
                     warn!("verification failed: only weak hashes (md5/sha1) present and one mismatched");
                     return Ok(false);
@@ -496,7 +490,10 @@ impl MetalinkDownloader {
         const MAX_PIECE_SIZE: u64 = 1024 * 1024 * 1024; // 1 GiB
         for (i, piece) in pieces.iter().enumerate() {
             if piece.length > MAX_PIECE_SIZE {
-                warn!("piece {} skipped: length {} exceeds max {}", i, piece.length, MAX_PIECE_SIZE);
+                warn!(
+                    "piece {} skipped: length {} exceeds max {}",
+                    i, piece.length, MAX_PIECE_SIZE
+                );
                 all_ok = false;
                 continue;
             }
@@ -515,13 +512,15 @@ impl MetalinkDownloader {
             }
 
             buf.truncate(total_read);
-            let actual =
-                FileChecksum::compute(piece.hash_type.clone(), buf.as_slice())?;
+            let actual = FileChecksum::compute(piece.hash_type.clone(), buf.as_slice())?;
 
             if actual.eq_ignore_ascii_case(&piece.hash) {
                 debug!("piece {} verified", i);
             } else {
-                warn!("piece {} hash mismatch: expected {}, got {}", i, piece.hash, actual);
+                warn!(
+                    "piece {} hash mismatch: expected {}, got {}",
+                    i, piece.hash, actual
+                );
                 all_ok = false;
             }
         }
@@ -566,7 +565,6 @@ pub fn sanitize_metalink_filename(name: &str) -> String {
     safe_parts.join("/")
 }
 
-
 /// 审查 §5.2-b：PGP 签名验证——armor 签名写入临时文件后用 `gpg
 /// --verify` 验证（GNU 用 gpgme 库；shell out 无 gpgme 绑定依赖）。
 /// mediatype 非 application/pgp-signature 报错（GNU metalink.c 同语义）。
@@ -574,7 +572,10 @@ fn verify_pgp_signature(
     sig: &crate::parser::MetalinkSignature,
     file_path: &std::path::Path,
 ) -> Result<(), String> {
-    if !sig.mediatype.eq_ignore_ascii_case("application/pgp-signature") {
+    if !sig
+        .mediatype
+        .eq_ignore_ascii_case("application/pgp-signature")
+    {
         return Err(format!(
             "unsupported signature mediatype: {} (only application/pgp-signature)",
             sig.mediatype
@@ -603,9 +604,7 @@ fn verify_pgp_signature(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             // gpg 未安装：GNU 编译期 HAVE_GPGME 可选——不阻断下载，
             // 但必须显式告知用户签名未验证。
-            eprintln!(
-                "utwget: WARNING: gpg not found; signature not verified"
-            );
+            eprintln!("utwget: WARNING: gpg not found; signature not verified");
             Ok(())
         }
         Err(e) => Err(format!("cannot run gpg: {}", e)),

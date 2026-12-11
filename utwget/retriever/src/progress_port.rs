@@ -88,7 +88,10 @@ pub fn timestamp_skip_line(local_path: &std::path::Path) -> String {
         .to_ascii_lowercase()
         .starts_with("zh");
     if zh {
-        format!("远程文件比本地文件 {} 更老 -- 不获取。", local_path.display())
+        format!(
+            "远程文件比本地文件 {} 更老 -- 不获取。",
+            local_path.display()
+        )
     } else {
         format!(
             "Server file no newer than local file {} -- not retrieving.",

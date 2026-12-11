@@ -16,8 +16,8 @@
 //! 2. Server responds with Type 2 (Challenge) message
 //! 3. Client sends Type 3 (Authenticate) message with proof of credentials
 
-use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 
 use super::{AuthChallenge, AuthError, AuthScheme, Authenticator};
 
@@ -91,21 +91,36 @@ impl NtlmAuthenticator {
         }
 
         // Check message type (should be 2)
-        let msg_type = u32::from_le_bytes([challenge_data[8], challenge_data[9], challenge_data[10], challenge_data[11]]);
+        let msg_type = u32::from_le_bytes([
+            challenge_data[8],
+            challenge_data[9],
+            challenge_data[10],
+            challenge_data[11],
+        ]);
         if msg_type != 2 {
-            return Err(AuthError::InvalidChallenge(format!("expected type 2, got {}", msg_type)));
+            return Err(AuthError::InvalidChallenge(format!(
+                "expected type 2, got {}",
+                msg_type
+            )));
         }
 
         // Parse target name
         let target_name_len = u16::from_le_bytes([challenge_data[12], challenge_data[13]]) as usize;
-        let target_name_offset = u32::from_le_bytes([challenge_data[16], challenge_data[17], challenge_data[18], challenge_data[19]]) as usize;
+        let target_name_offset = u32::from_le_bytes([
+            challenge_data[16],
+            challenge_data[17],
+            challenge_data[18],
+            challenge_data[19],
+        ]) as usize;
 
-        let target_name = if target_name_len > 0 && target_name_offset + target_name_len <= challenge_data.len() {
+        let target_name = if target_name_len > 0
+            && target_name_offset + target_name_len <= challenge_data.len()
+        {
             String::from_utf16_lossy(
                 &challenge_data[target_name_offset..target_name_offset + target_name_len]
                     .chunks_exact(2)
                     .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>(),
             )
         } else {
             String::new()
@@ -117,9 +132,16 @@ impl NtlmAuthenticator {
 
         // Parse target info (for NTLMv2)
         let target_info_len = u16::from_le_bytes([challenge_data[40], challenge_data[41]]) as usize;
-        let target_info_offset = u32::from_le_bytes([challenge_data[44], challenge_data[45], challenge_data[46], challenge_data[47]]) as usize;
+        let target_info_offset = u32::from_le_bytes([
+            challenge_data[44],
+            challenge_data[45],
+            challenge_data[46],
+            challenge_data[47],
+        ]) as usize;
 
-        let target_info = if target_info_len > 0 && target_info_offset + target_info_len <= challenge_data.len() {
+        let target_info = if target_info_len > 0
+            && target_info_offset + target_info_len <= challenge_data.len()
+        {
             challenge_data[target_info_offset..target_info_offset + target_info_len].to_vec()
         } else {
             Vec::new()
@@ -197,10 +219,22 @@ impl NtlmAuthenticator {
         challenge: &NtlmChallenge,
     ) -> Result<Vec<u8>, AuthError> {
         // Convert strings to UTF-16LE
-        let username_bytes = username.encode_utf16().flat_map(|c| c.to_le_bytes()).collect::<Vec<_>>();
-        let password_bytes = password.encode_utf16().flat_map(|c| c.to_le_bytes()).collect::<Vec<_>>();
-        let domain_bytes = domain.encode_utf16().flat_map(|c| c.to_le_bytes()).collect::<Vec<_>>();
-        let workstation_bytes = workstation.encode_utf16().flat_map(|c| c.to_le_bytes()).collect::<Vec<_>>();
+        let username_bytes = username
+            .encode_utf16()
+            .flat_map(|c| c.to_le_bytes())
+            .collect::<Vec<_>>();
+        let password_bytes = password
+            .encode_utf16()
+            .flat_map(|c| c.to_le_bytes())
+            .collect::<Vec<_>>();
+        let domain_bytes = domain
+            .encode_utf16()
+            .flat_map(|c| c.to_le_bytes())
+            .collect::<Vec<_>>();
+        let workstation_bytes = workstation
+            .encode_utf16()
+            .flat_map(|c| c.to_le_bytes())
+            .collect::<Vec<_>>();
 
         // NTLM message fields use u16 for length; reject if any field exceeds limit
         let max = u16::MAX as usize;
@@ -478,7 +512,10 @@ impl Authenticator for NtlmAuthenticator {
         // Check if this is a Type 2 challenge
         if challenge_data.starts_with(b"NTLMSSP\x00") && challenge_data.len() >= 12 {
             let msg_type = u32::from_le_bytes([
-                challenge_data[8], challenge_data[9], challenge_data[10], challenge_data[11]
+                challenge_data[8],
+                challenge_data[9],
+                challenge_data[10],
+                challenge_data[11],
             ]);
 
             if msg_type == 2 {
@@ -577,11 +614,19 @@ fn lm_hash(password: &[u8]) -> [u8; 16] {
 
     // First half: DES(pwd[0..7], "KGS!@#$%")
     let key1 = create_des_key(&pwd[0..7]);
-    des_encrypt(&[0x4b, 0x47, 0x53, 0x21, 0x40, 0x23, 0x24, 0x25], &key1, &mut hash[0..8]);
+    des_encrypt(
+        &[0x4b, 0x47, 0x53, 0x21, 0x40, 0x23, 0x24, 0x25],
+        &key1,
+        &mut hash[0..8],
+    );
 
     // Second half: DES(pwd[7..14], "KGS!@#$%")
     let key2 = create_des_key(&pwd[7..14]);
-    des_encrypt(&[0x4b, 0x47, 0x53, 0x21, 0x40, 0x23, 0x24, 0x25], &key2, &mut hash[8..16]);
+    des_encrypt(
+        &[0x4b, 0x47, 0x53, 0x21, 0x40, 0x23, 0x24, 0x25],
+        &key2,
+        &mut hash[8..16],
+    );
 
     hash
 }
@@ -655,7 +700,11 @@ fn ntlm_v2_hash(nt_hash: &[u8; 16], username: &[u8], domain: &[u8]) -> [u8; 16] 
         // Windows 约定按 code unit 折叠：ASCII a-z 上移 32，其余不变
         // （避免 Rust to_uppercase 的展开语义 ß→SS 与 UTF-16 单元
         // 折叠不一致）。
-        let up = if (0x61..=0x7a).contains(&u) { u - 0x20 } else { u };
+        let up = if (0x61..=0x7a).contains(&u) {
+            u - 0x20
+        } else {
+            u
+        };
         data.extend_from_slice(&up.to_le_bytes());
     }
     data.extend_from_slice(domain);
@@ -829,7 +878,11 @@ impl Md4 {
         let bit_len = (self.total_len * 8).to_le_bytes();
 
         // Pad message
-        let pad_len = if self.buffer_len < 56 { 56 - self.buffer_len } else { 120 - self.buffer_len };
+        let pad_len = if self.buffer_len < 56 {
+            56 - self.buffer_len
+        } else {
+            120 - self.buffer_len
+        };
         let mut padding = vec![0u8; pad_len];
         padding[0] = 0x80;
 
@@ -863,19 +916,39 @@ impl Md4 {
         // Round 1
         for &k in &[0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15] {
             a = a.wrapping_add(f(b, c, d)).wrapping_add(x[k]).rotate_left(3);
-            let t = d; d = c; c = b; b = a; a = t;
+            let t = d;
+            d = c;
+            c = b;
+            b = a;
+            a = t;
         }
 
         // Round 2
         for &k in &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] {
-            a = a.wrapping_add(g(b, c, d)).wrapping_add(x[k]).wrapping_add(0x5a827999).rotate_left(5);
-            let t = d; d = c; c = b; b = a; a = t;
+            a = a
+                .wrapping_add(g(b, c, d))
+                .wrapping_add(x[k])
+                .wrapping_add(0x5a827999)
+                .rotate_left(5);
+            let t = d;
+            d = c;
+            c = b;
+            b = a;
+            a = t;
         }
 
         // Round 3
         for &k in &[0, 2, 1, 3, 4, 6, 5, 7, 8, 10, 9, 11, 12, 14, 13, 15] {
-            a = a.wrapping_add(h(b, c, d)).wrapping_add(x[k]).wrapping_add(0x6ed9eba1).rotate_left(9);
-            let t = d; d = c; c = b; b = a; a = t;
+            a = a
+                .wrapping_add(h(b, c, d))
+                .wrapping_add(x[k])
+                .wrapping_add(0x6ed9eba1)
+                .rotate_left(9);
+            let t = d;
+            d = c;
+            c = b;
+            b = a;
+            a = t;
         }
 
         self.state[0] = self.state[0].wrapping_add(a);
@@ -886,11 +959,17 @@ impl Md4 {
 }
 
 /// MD4 round 1 function.
-fn f(x: u32, y: u32, z: u32) -> u32 { (x & y) | (!x & z) }
+fn f(x: u32, y: u32, z: u32) -> u32 {
+    (x & y) | (!x & z)
+}
 /// MD4 round 2 function.
-fn g(x: u32, y: u32, z: u32) -> u32 { (x & y) | (x & z) | (y & z) }
+fn g(x: u32, y: u32, z: u32) -> u32 {
+    (x & y) | (x & z) | (y & z)
+}
 /// MD4 round 3 function.
-fn h(x: u32, y: u32, z: u32) -> u32 { x ^ y ^ z }
+fn h(x: u32, y: u32, z: u32) -> u32 {
+    x ^ y ^ z
+}
 
 /// Computes HMAC-MD5 per RFC 2104.
 ///
@@ -948,7 +1027,7 @@ fn hmac_md5(key: &[u8], data: &[u8]) -> [u8; 16] {
 ///
 /// The 16-byte MD5 digest.
 fn md5_hash(data: &[u8]) -> [u8; 16] {
-    use md5::{Md5, Digest};
+    use md5::{Digest, Md5};
     let mut hasher = Md5::new();
     hasher.update(data);
     let result = hasher.finalize();

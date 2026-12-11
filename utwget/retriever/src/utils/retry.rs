@@ -44,7 +44,6 @@ pub(crate) fn is_retryable(err: &RetrieveError, config: &Config) -> bool {
     }
 }
 
-
 /// 审查 §4.3-M3：504 默认可重试回归。
 #[cfg(test)]
 mod gateway_timeout_tests {
@@ -60,7 +59,10 @@ mod gateway_timeout_tests {
             status: 504,
             message: "Gateway Timeout".to_string(),
         });
-        assert!(is_retryable(&err, &config), "504 must retry (GNU http.c:4154 GATEWAYTIMEOUT nonfatal)");
+        assert!(
+            is_retryable(&err, &config),
+            "504 must retry (GNU http.c:4154 GATEWAYTIMEOUT nonfatal)"
+        );
         // 其他 5xx 仍走 --retry-on-http-error 门控。
         let err = RetrieveError::Response(WgetError::Http {
             status: 500,

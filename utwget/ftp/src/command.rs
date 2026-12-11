@@ -72,7 +72,10 @@ pub trait Transport {
             let n = self.read(&mut buf).map_err(FtpCommandError::Io)?;
             if n == 0 {
                 if line_bytes.is_empty() {
-                    return Err(FtpCommandError::Io(io::Error::new(io::ErrorKind::UnexpectedEof, "connection closed")));
+                    return Err(FtpCommandError::Io(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "connection closed",
+                    )));
                 }
                 break; // EOF mid-line: return what we have
             }
@@ -83,9 +86,10 @@ pub trait Transport {
             }
             line_bytes.extend_from_slice(&buf[..n]);
             if line_bytes.len() > MAX_FTP_LINE_LEN {
-                return Err(FtpCommandError::MalformedResponse(
-                    format!("FTP response line too long (exceeds {} bytes)", MAX_FTP_LINE_LEN)
-                ));
+                return Err(FtpCommandError::MalformedResponse(format!(
+                    "FTP response line too long (exceeds {} bytes)",
+                    MAX_FTP_LINE_LEN
+                )));
             }
         }
         Ok(line_bytes)
@@ -126,9 +130,10 @@ impl BufferedTransport {
                 return Ok(line);
             }
             if self.buf.len() > MAX_FTP_LINE_LEN {
-                return Err(FtpCommandError::MalformedResponse(
-                    format!("FTP response line too long (exceeds {} bytes)", MAX_FTP_LINE_LEN)
-                ));
+                return Err(FtpCommandError::MalformedResponse(format!(
+                    "FTP response line too long (exceeds {} bytes)",
+                    MAX_FTP_LINE_LEN
+                )));
             }
             let mut tmp = [0u8; 256];
             let n = self.inner.read(&mut tmp).map_err(FtpCommandError::Io)?;
@@ -148,7 +153,6 @@ impl BufferedTransport {
 }
 
 impl Transport for BufferedTransport {
-
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, io::Error> {
         // Serve from the internal buffer first; if empty, read from inner.
         if !self.buf.is_empty() {
@@ -200,11 +204,21 @@ impl IntoTcpStream for std::net::TcpStream {
 }
 
 impl Transport for std::net::TcpStream {
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, io::Error> { std::io::Read::read(self, buf) }
-    fn write_all(&mut self, buf: &[u8]) -> Result<(), io::Error> { std::io::Write::write_all(self, buf) }
-    fn flush(&mut self) -> Result<(), io::Error> { std::io::Write::flush(self) }
-    fn peer_addr(&self) -> Result<std::net::SocketAddr, io::Error> { std::net::TcpStream::peer_addr(self) }
-    fn local_addr(&self) -> Option<std::net::SocketAddr> { std::net::TcpStream::local_addr(self).ok() }
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, io::Error> {
+        std::io::Read::read(self, buf)
+    }
+    fn write_all(&mut self, buf: &[u8]) -> Result<(), io::Error> {
+        std::io::Write::write_all(self, buf)
+    }
+    fn flush(&mut self) -> Result<(), io::Error> {
+        std::io::Write::flush(self)
+    }
+    fn peer_addr(&self) -> Result<std::net::SocketAddr, io::Error> {
+        std::net::TcpStream::peer_addr(self)
+    }
+    fn local_addr(&self) -> Option<std::net::SocketAddr> {
+        std::net::TcpStream::local_addr(self).ok()
+    }
 }
 
 /// FTP command sender.
@@ -234,7 +248,9 @@ impl FtpCommand {
         if !full.ends_with("\r\n") {
             full.push_str("\r\n");
         }
-        transport.write_all(full.as_bytes()).map_err(FtpCommandError::Io)?;
+        transport
+            .write_all(full.as_bytes())
+            .map_err(FtpCommandError::Io)?;
         transport.flush().map_err(FtpCommandError::Io)?;
         // Redact FTP password in debug logs to prevent credential exposure.
         let log_cmd = if cmd.starts_with("PASS ") {
@@ -311,10 +327,10 @@ impl FtpResponse {
         // BufferedTransport 覆写保留 leftover 字节，默认实现为遗留的
         // 逐字节读取（非缓冲 Transport，仅测试路径）。
         let line_bytes = transport.read_line()?;
-        String::from_utf8(line_bytes)
-            .map_err(|e| FtpCommandError::Io(io::Error::new(io::ErrorKind::InvalidData, e.to_string())))
+        String::from_utf8(line_bytes).map_err(|e| {
+            FtpCommandError::Io(io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
+        })
     }
-
 
     /// Read a complete FTP response from the transport.
     ///
@@ -338,7 +354,9 @@ impl FtpResponse {
         let first_line = Self::read_line_from(transport)?;
         let trimmed = first_line.trim_end();
         if trimmed.len() < 3 {
-            return Err(FtpCommandError::MalformedResponse("response too short".into()));
+            return Err(FtpCommandError::MalformedResponse(
+                "response too short".into(),
+            ));
         }
 
         let code: u16 = trimmed[..3].parse().map_err(|_| {
@@ -353,9 +371,10 @@ impl FtpResponse {
                 let line = Self::read_line_from(transport)?;
                 total_size += line.len();
                 if total_size > MAX_FTP_RESPONSE_SIZE {
-                    return Err(FtpCommandError::MalformedResponse(
-                        format!("FTP multi-line response too large (exceeds {} bytes)", MAX_FTP_RESPONSE_SIZE)
-                    ));
+                    return Err(FtpCommandError::MalformedResponse(format!(
+                        "FTP multi-line response too large (exceeds {} bytes)",
+                        MAX_FTP_RESPONSE_SIZE
+                    )));
                 }
                 let t = line.trim_end();
                 // 审查 §4.4-F2：裸码终行（"226"）与 "NNN " 两种形态。
@@ -379,7 +398,11 @@ impl FtpResponse {
             });
         }
 
-        let text = if trimmed.len() > 4 { trimmed[4..].trim().to_string() } else { String::new() };
+        let text = if trimmed.len() > 4 {
+            trimmed[4..].trim().to_string()
+        } else {
+            String::new()
+        };
         let text_clone = text.clone();
         let (ppc, pco, pi, tn, pn) = Self::classify(code);
         Ok(FtpResponse {
@@ -409,16 +432,29 @@ impl FtpResponse {
     ///
     /// Returns `FtpCommandError::PermanentNegative` or `TransientNegative`
     /// for error responses, or `UnexpectedCode` for other mismatches.
-    pub fn expect(transport: &mut dyn Transport, expected_code: u16) -> Result<String, FtpCommandError> {
+    pub fn expect(
+        transport: &mut dyn Transport,
+        expected_code: u16,
+    ) -> Result<String, FtpCommandError> {
         let resp = Self::read(transport)?;
         if resp.code == expected_code {
             Ok(resp.text)
         } else if resp.is_permanent_negative {
-            Err(FtpCommandError::PermanentNegative { code: resp.code, message: resp.text })
+            Err(FtpCommandError::PermanentNegative {
+                code: resp.code,
+                message: resp.text,
+            })
         } else if resp.is_transient_negative {
-            Err(FtpCommandError::TransientNegative { code: resp.code, message: resp.text })
+            Err(FtpCommandError::TransientNegative {
+                code: resp.code,
+                message: resp.text,
+            })
         } else {
-            Err(FtpCommandError::UnexpectedCode { expected: expected_code, actual: resp.code, message: resp.text })
+            Err(FtpCommandError::UnexpectedCode {
+                expected: expected_code,
+                actual: resp.code,
+                message: resp.text,
+            })
         }
     }
 
@@ -441,7 +477,11 @@ pub enum FtpCommandError {
     MalformedResponse(String),
     /// The response code did not match the expected value.
     #[error("FTP unexpected response code: expected {expected}, got {actual}: {message}")]
-    UnexpectedCode { expected: u16, actual: u16, message: String },
+    UnexpectedCode {
+        expected: u16,
+        actual: u16,
+        message: String,
+    },
     /// The server returned a permanent negative reply (5xx).
     #[error("FTP permanent negative reply {code}: {message}")]
     PermanentNegative { code: u16, message: String },

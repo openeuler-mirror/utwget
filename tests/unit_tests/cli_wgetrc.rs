@@ -8,8 +8,8 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use utwget_cli::wgetrc::{WgetrcCommand, WgetrcParser};
 use ut_core::Config;
+use utwget_cli::wgetrc::{WgetrcCommand, WgetrcParser};
 
 // ============================================================================
 // Helper Functions
@@ -23,9 +23,14 @@ static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
 fn create_temp_wgetrc(content: &str) -> PathBuf {
     let temp_dir = std::env::temp_dir();
     let counter = TEST_COUNTER.fetch_add(1, Ordering::SeqCst);
-    let path = temp_dir.join(format!("test_wgetrc_{}_{}.tmp", std::process::id(), counter));
+    let path = temp_dir.join(format!(
+        "test_wgetrc_{}_{}.tmp",
+        std::process::id(),
+        counter
+    ));
     let mut file = fs::File::create(&path).expect("Failed to create temp file");
-    file.write_all(content.as_bytes()).expect("Failed to write temp file");
+    file.write_all(content.as_bytes())
+        .expect("Failed to write temp file");
     file.flush().expect("Failed to flush temp file");
     path
 }
@@ -78,8 +83,14 @@ user_agent = MyDownloader/1.0
     assert!(result.is_ok());
     let commands = result.unwrap();
     assert_eq!(commands.len(), 2);
-    assert_eq!(commands[0], WgetrcCommand::Set("dir_prefix".to_string(), "/downloads".to_string()));
-    assert_eq!(commands[1], WgetrcCommand::Set("user_agent".to_string(), "MyDownloader/1.0".to_string()));
+    assert_eq!(
+        commands[0],
+        WgetrcCommand::Set("dir_prefix".to_string(), "/downloads".to_string())
+    );
+    assert_eq!(
+        commands[1],
+        WgetrcCommand::Set("user_agent".to_string(), "MyDownloader/1.0".to_string())
+    );
 }
 
 #[test]
@@ -96,8 +107,14 @@ recursive = On
     let commands = result.unwrap();
     assert_eq!(commands.len(), 3);
     assert_eq!(commands[0], WgetrcCommand::OnOff("quiet".to_string(), true));
-    assert_eq!(commands[1], WgetrcCommand::OnOff("verbose".to_string(), true));
-    assert_eq!(commands[2], WgetrcCommand::OnOff("recursive".to_string(), true));
+    assert_eq!(
+        commands[1],
+        WgetrcCommand::OnOff("verbose".to_string(), true)
+    );
+    assert_eq!(
+        commands[2],
+        WgetrcCommand::OnOff("recursive".to_string(), true)
+    );
 }
 
 #[test]
@@ -113,9 +130,18 @@ recursive = Off
     assert!(result.is_ok());
     let commands = result.unwrap();
     assert_eq!(commands.len(), 3);
-    assert_eq!(commands[0], WgetrcCommand::OnOff("quiet".to_string(), false));
-    assert_eq!(commands[1], WgetrcCommand::OnOff("verbose".to_string(), false));
-    assert_eq!(commands[2], WgetrcCommand::OnOff("recursive".to_string(), false));
+    assert_eq!(
+        commands[0],
+        WgetrcCommand::OnOff("quiet".to_string(), false)
+    );
+    assert_eq!(
+        commands[1],
+        WgetrcCommand::OnOff("verbose".to_string(), false)
+    );
+    assert_eq!(
+        commands[2],
+        WgetrcCommand::OnOff("recursive".to_string(), false)
+    );
 }
 
 #[test]
@@ -130,8 +156,17 @@ reject *.pdf
     assert!(result.is_ok());
     let commands = result.unwrap();
     assert_eq!(commands.len(), 2);
-    assert_eq!(commands[0], WgetrcCommand::Command("accept".to_string(), vec!["*.html".to_string(), "*.css".to_string()]));
-    assert_eq!(commands[1], WgetrcCommand::Command("reject".to_string(), vec!["*.pdf".to_string()]));
+    assert_eq!(
+        commands[0],
+        WgetrcCommand::Command(
+            "accept".to_string(),
+            vec!["*.html".to_string(), "*.css".to_string()]
+        )
+    );
+    assert_eq!(
+        commands[1],
+        WgetrcCommand::Command("reject".to_string(), vec!["*.pdf".to_string()])
+    );
 }
 
 #[test]
@@ -152,12 +187,27 @@ accept *.html
     assert!(result.is_ok());
     let commands = result.unwrap();
     assert_eq!(commands.len(), 6);
-    assert_eq!(commands[0], WgetrcCommand::Set("dir_prefix".to_string(), "/downloads".to_string()));
+    assert_eq!(
+        commands[0],
+        WgetrcCommand::Set("dir_prefix".to_string(), "/downloads".to_string())
+    );
     assert_eq!(commands[1], WgetrcCommand::OnOff("quiet".to_string(), true));
-    assert_eq!(commands[2], WgetrcCommand::Set("tries".to_string(), "5".to_string()));
-    assert_eq!(commands[3], WgetrcCommand::Set("timeout".to_string(), "30".to_string()));
-    assert_eq!(commands[4], WgetrcCommand::OnOff("recursive".to_string(), false));
-    assert_eq!(commands[5], WgetrcCommand::Command("accept".to_string(), vec!["*.html".to_string()]));
+    assert_eq!(
+        commands[2],
+        WgetrcCommand::Set("tries".to_string(), "5".to_string())
+    );
+    assert_eq!(
+        commands[3],
+        WgetrcCommand::Set("timeout".to_string(), "30".to_string())
+    );
+    assert_eq!(
+        commands[4],
+        WgetrcCommand::OnOff("recursive".to_string(), false)
+    );
+    assert_eq!(
+        commands[5],
+        WgetrcCommand::Command("accept".to_string(), vec!["*.html".to_string()])
+    );
 }
 
 #[test]
@@ -173,9 +223,15 @@ quiet=on
     assert!(result.is_ok());
     let commands = result.unwrap();
     assert_eq!(commands.len(), 3);
-    assert_eq!(commands[0], WgetrcCommand::Set("dir_prefix".to_string(), "/downloads".to_string()));
+    assert_eq!(
+        commands[0],
+        WgetrcCommand::Set("dir_prefix".to_string(), "/downloads".to_string())
+    );
     assert_eq!(commands[1], WgetrcCommand::OnOff("quiet".to_string(), true));
-    assert_eq!(commands[2], WgetrcCommand::Set("tries".to_string(), "5".to_string()));
+    assert_eq!(
+        commands[2],
+        WgetrcCommand::Set("tries".to_string(), "5".to_string())
+    );
 }
 
 #[test]
@@ -209,7 +265,10 @@ fn test_apply_continues_after_error_line() {
     let numbered = vec![
         (1, WgetrcCommand::Set("tries".to_string(), "10".to_string())),
         // 非法值：bogus 不是合法的 tries 数字
-        (2, WgetrcCommand::Set("tries".to_string(), "bogus".to_string())),
+        (
+            2,
+            WgetrcCommand::Set("tries".to_string(), "bogus".to_string()),
+        ),
         (3, WgetrcCommand::OnOff("quiet".to_string(), true)),
     ];
     let mut config = Config::default();
@@ -229,7 +288,10 @@ fn test_parse_numbered_carries_line_numbers() {
     // 用例验证 parse_str 兼容路径仍工作。
     let commands = WgetrcParser::parse_str(content).unwrap();
     assert_eq!(commands.len(), 2);
-    assert_eq!(commands[0], WgetrcCommand::Set("tries".to_string(), "10".to_string()));
+    assert_eq!(
+        commands[0],
+        WgetrcCommand::Set("tries".to_string(), "10".to_string())
+    );
 }
 
 // ============================================================================
@@ -396,7 +458,10 @@ fn test_apply_span_hosts() {
 
 #[test]
 fn test_apply_dir_prefix() {
-    let commands = vec![WgetrcCommand::Set("dir_prefix".to_string(), "/downloads".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "dir_prefix".to_string(),
+        "/downloads".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
@@ -405,7 +470,10 @@ fn test_apply_dir_prefix() {
 
 #[test]
 fn test_apply_user_agent() {
-    let commands = vec![WgetrcCommand::Set("user_agent".to_string(), "MyDownloader/1.0".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "user_agent".to_string(),
+        "MyDownloader/1.0".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
@@ -454,7 +522,10 @@ fn test_apply_timeout_with_suffix() {
     assert_eq!(config.timeout, Some(Duration::from_secs(3600)));
 
     // Test with 'ms' suffix
-    let commands = vec![WgetrcCommand::Set("timeout".to_string(), "500ms".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "timeout".to_string(),
+        "500ms".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
@@ -471,7 +542,10 @@ fn test_apply_http_user_password() {
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
     assert_eq!(config.http.user, Some("testuser".to_string()));
-    assert_eq!(config.http.password.as_ref().map(|p| p.as_str()), Some("testpass"));
+    assert_eq!(
+        config.http.password.as_ref().map(|p| p.as_str()),
+        Some("testpass")
+    );
 }
 
 #[test]
@@ -484,36 +558,66 @@ fn test_apply_ftp_user_password() {
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
     assert_eq!(config.ftp.user, Some("ftpuser".to_string()));
-    assert_eq!(config.ftp.password.as_ref().map(|p| p.as_str()), Some("ftppass"));
+    assert_eq!(
+        config.ftp.password.as_ref().map(|p| p.as_str()),
+        Some("ftppass")
+    );
 }
 
 #[test]
 fn test_apply_proxy_settings() {
     let commands = vec![
-        WgetrcCommand::Set("http_proxy".to_string(), "http://proxy.example.com:8080".to_string()),
-        WgetrcCommand::Set("https_proxy".to_string(), "http://proxy.example.com:8080".to_string()),
-        WgetrcCommand::Set("ftp_proxy".to_string(), "http://proxy.example.com:8080".to_string()),
+        WgetrcCommand::Set(
+            "http_proxy".to_string(),
+            "http://proxy.example.com:8080".to_string(),
+        ),
+        WgetrcCommand::Set(
+            "https_proxy".to_string(),
+            "http://proxy.example.com:8080".to_string(),
+        ),
+        WgetrcCommand::Set(
+            "ftp_proxy".to_string(),
+            "http://proxy.example.com:8080".to_string(),
+        ),
     ];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
-    assert_eq!(config.proxy.http_proxy, Some("http://proxy.example.com:8080".to_string()));
-    assert_eq!(config.proxy.https_proxy, Some("http://proxy.example.com:8080".to_string()));
-    assert_eq!(config.proxy.ftp_proxy, Some("http://proxy.example.com:8080".to_string()));
+    assert_eq!(
+        config.proxy.http_proxy,
+        Some("http://proxy.example.com:8080".to_string())
+    );
+    assert_eq!(
+        config.proxy.https_proxy,
+        Some("http://proxy.example.com:8080".to_string())
+    );
+    assert_eq!(
+        config.proxy.ftp_proxy,
+        Some("http://proxy.example.com:8080".to_string())
+    );
 }
 
 #[test]
 fn test_apply_no_proxy() {
-    let commands = vec![WgetrcCommand::Set("no_proxy".to_string(), "localhost,example.com,.local".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "no_proxy".to_string(),
+        "localhost,example.com,.local".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
-    assert_eq!(config.proxy.no_proxy, vec!["localhost", "example.com", ".local"]);
+    assert_eq!(
+        config.proxy.no_proxy,
+        vec!["localhost", "example.com", ".local"]
+    );
 }
 
 #[test]
 fn test_apply_max_redirect() {
-    let commands = vec![WgetrcCommand::Set("max_redirect".to_string(), "10".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "max_redirect".to_string(),
+        "10".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
@@ -531,16 +635,25 @@ fn test_apply_level() {
 
 #[test]
 fn test_apply_accept_patterns() {
-    let commands = vec![WgetrcCommand::Set("accept".to_string(), "*.html,*.css,*.js".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "accept".to_string(),
+        "*.html,*.css,*.js".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
-    assert_eq!(config.recursive.accept_patterns, vec!["*.html", "*.css", "*.js"]);
+    assert_eq!(
+        config.recursive.accept_patterns,
+        vec!["*.html", "*.css", "*.js"]
+    );
 }
 
 #[test]
 fn test_apply_reject_patterns() {
-    let commands = vec![WgetrcCommand::Set("reject".to_string(), "*.pdf,*.zip".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "reject".to_string(),
+        "*.pdf,*.zip".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
@@ -549,7 +662,10 @@ fn test_apply_reject_patterns() {
 
 #[test]
 fn test_apply_domains() {
-    let commands = vec![WgetrcCommand::Set("domains".to_string(), "example.com,test.com".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "domains".to_string(),
+        "example.com,test.com".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
@@ -561,21 +677,30 @@ fn test_apply_secure_protocol() {
     use ut_core::SecureProtocol;
 
     // Test auto
-    let commands = vec![WgetrcCommand::Set("secure_protocol".to_string(), "auto".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "secure_protocol".to_string(),
+        "auto".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
     assert_eq!(config.tls.secure_protocol, SecureProtocol::Auto);
 
     // Test TLSv1.2
-    let commands = vec![WgetrcCommand::Set("secure_protocol".to_string(), "tlsv1.2".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "secure_protocol".to_string(),
+        "tlsv1.2".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
     assert_eq!(config.tls.secure_protocol, SecureProtocol::TlsV1_2);
 
     // Test TLSv1.3
-    let commands = vec![WgetrcCommand::Set("secure_protocol".to_string(), "tlsv1.3".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "secure_protocol".to_string(),
+        "tlsv1.3".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
@@ -590,21 +715,30 @@ fn test_apply_prefer_family() {
     // *优先*（PreferIpv4/PreferIpv6）而非仅 IPv4/IPv6（原实现映射
     // Ipv4/Ipv6 是与 CLI 路径漂移的 bug）。
     // Test IPv4
-    let commands = vec![WgetrcCommand::Set("prefer_family".to_string(), "ipv4".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "prefer_family".to_string(),
+        "ipv4".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
     assert_eq!(config.prefer_family, AddressFamily::PreferIpv4);
 
     // Test IPv6
-    let commands = vec![WgetrcCommand::Set("prefer_family".to_string(), "ipv6".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "prefer_family".to_string(),
+        "ipv6".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
     assert_eq!(config.prefer_family, AddressFamily::PreferIpv6);
 
     // Test prefer-ipv4
-    let commands = vec![WgetrcCommand::Set("prefer_family".to_string(), "prefer-ipv4".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "prefer_family".to_string(),
+        "prefer-ipv4".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
@@ -613,7 +747,10 @@ fn test_apply_prefer_family() {
 
 #[test]
 fn test_apply_bind_address() {
-    let commands = vec![WgetrcCommand::Set("bind_address".to_string(), "192.168.1.100".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "bind_address".to_string(),
+        "192.168.1.100".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
@@ -633,13 +770,22 @@ fn test_apply_cut_dirs() {
 fn test_apply_load_save_cookies() {
     let commands = vec![
         WgetrcCommand::Set("load_cookies".to_string(), "/tmp/cookies.txt".to_string()),
-        WgetrcCommand::Set("save_cookies".to_string(), "/tmp/cookies_new.txt".to_string()),
+        WgetrcCommand::Set(
+            "save_cookies".to_string(),
+            "/tmp/cookies_new.txt".to_string(),
+        ),
     ];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_ok());
-    assert_eq!(config.cookie.input_file, Some(PathBuf::from("/tmp/cookies.txt")));
-    assert_eq!(config.cookie.output_file, Some(PathBuf::from("/tmp/cookies_new.txt")));
+    assert_eq!(
+        config.cookie.input_file,
+        Some(PathBuf::from("/tmp/cookies.txt"))
+    );
+    assert_eq!(
+        config.cookie.output_file,
+        Some(PathBuf::from("/tmp/cookies_new.txt"))
+    );
 }
 
 // ============================================================================
@@ -648,7 +794,10 @@ fn test_apply_load_save_cookies() {
 
 #[test]
 fn test_error_invalid_tries() {
-    let commands = vec![WgetrcCommand::Set("tries".to_string(), "not_a_number".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "tries".to_string(),
+        "not_a_number".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_err());
@@ -656,7 +805,10 @@ fn test_error_invalid_tries() {
 
 #[test]
 fn test_error_invalid_timeout() {
-    let commands = vec![WgetrcCommand::Set("timeout".to_string(), "invalid".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "timeout".to_string(),
+        "invalid".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_err());
@@ -664,7 +816,10 @@ fn test_error_invalid_timeout() {
 
 #[test]
 fn test_error_invalid_secure_protocol() {
-    let commands = vec![WgetrcCommand::Set("secure_protocol".to_string(), "invalid_protocol".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "secure_protocol".to_string(),
+        "invalid_protocol".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_err());
@@ -672,7 +827,10 @@ fn test_error_invalid_secure_protocol() {
 
 #[test]
 fn test_error_invalid_prefer_family() {
-    let commands = vec![WgetrcCommand::Set("prefer_family".to_string(), "invalid".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "prefer_family".to_string(),
+        "invalid".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_err());
@@ -680,7 +838,10 @@ fn test_error_invalid_prefer_family() {
 
 #[test]
 fn test_error_invalid_max_redirect() {
-    let commands = vec![WgetrcCommand::Set("max_redirect".to_string(), "abc".to_string())];
+    let commands = vec![WgetrcCommand::Set(
+        "max_redirect".to_string(),
+        "abc".to_string(),
+    )];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
     assert!(result.is_err());
@@ -721,7 +882,10 @@ verbose = oFf
     let commands = result.unwrap();
     assert_eq!(commands.len(), 2);
     assert_eq!(commands[0], WgetrcCommand::OnOff("quiet".to_string(), true));
-    assert_eq!(commands[1], WgetrcCommand::OnOff("verbose".to_string(), false));
+    assert_eq!(
+        commands[1],
+        WgetrcCommand::OnOff("verbose".to_string(), false)
+    );
 }
 
 // ============================================================================
@@ -849,17 +1013,32 @@ max_redirect = 20
     assert!(config.timestamping);
     assert!(!config.quiet);
     assert!(config.verbose >= 1);
-    assert_eq!(config.http.user_agent, Some("Mozilla/5.0 (compatible; MyDownloader/1.0)".to_string()));
+    assert_eq!(
+        config.http.user_agent,
+        Some("Mozilla/5.0 (compatible; MyDownloader/1.0)".to_string())
+    );
     assert_eq!(config.http.user, Some("myuser".to_string()));
-    assert_eq!(config.http.password.as_ref().map(|p| p.as_str()), Some("mypassword"));
+    assert_eq!(
+        config.http.password.as_ref().map(|p| p.as_str()),
+        Some("mypassword")
+    );
     assert!(config.proxy.use_proxy);
-    assert_eq!(config.proxy.http_proxy, Some("http://proxy.example.com:8080".to_string()));
+    assert_eq!(
+        config.proxy.http_proxy,
+        Some("http://proxy.example.com:8080".to_string())
+    );
     assert!(!config.recursive.enabled);
     assert_eq!(config.recursive.max_level, Some(5));
-    assert_eq!(config.recursive.accept_patterns, vec!["*.html", "*.css", "*.js"]);
+    assert_eq!(
+        config.recursive.accept_patterns,
+        vec!["*.html", "*.css", "*.js"]
+    );
     assert_eq!(config.recursive.reject_patterns, vec!["*.pdf", "*.zip"]);
     assert!(config.cookie.enabled);
-    assert_eq!(config.cookie.input_file, Some(PathBuf::from("/tmp/cookies.txt")));
+    assert_eq!(
+        config.cookie.input_file,
+        Some(PathBuf::from("/tmp/cookies.txt"))
+    );
     assert_eq!(config.max_redirect, 20);
 }
 
@@ -912,7 +1091,10 @@ fn wgetrc_dnscache_short_name_is_accepted() {
     let commands = vec![WgetrcCommand::OnOff("dnscache".to_string(), false)];
     let mut config = Config::default();
     WgetrcParser::apply(&commands, &mut config).unwrap();
-    assert!(config.no_dns_cache, "dnscache = off must disable the DNS cache");
+    assert!(
+        config.no_dns_cache,
+        "dnscache = off must disable the DNS cache"
+    );
 }
 
 #[test]
@@ -920,7 +1102,10 @@ fn wgetrc_passiveftp_short_name_is_accepted() {
     let commands = vec![WgetrcCommand::OnOff("passiveftp".to_string(), false)];
     let mut config = Config::default();
     WgetrcParser::apply(&commands, &mut config).unwrap();
-    assert!(!config.ftp.passive, "passiveftp = off must switch to active mode");
+    assert!(
+        !config.ftp.passive,
+        "passiveftp = off must switch to active mode"
+    );
 }
 
 #[test]
@@ -928,7 +1113,10 @@ fn wgetrc_httpkeepalive_short_name_is_accepted() {
     let commands = vec![WgetrcCommand::OnOff("httpkeepalive".to_string(), false)];
     let mut config = Config::default();
     WgetrcParser::apply(&commands, &mut config).unwrap();
-    assert!(!config.http.keep_alive, "httpkeepalive = off must disable keep-alive");
+    assert!(
+        !config.http.keep_alive,
+        "httpkeepalive = off must disable keep-alive"
+    );
 }
 
 #[test]
@@ -955,7 +1143,10 @@ fn wgetrc_login_passwd_deprecated_ftp_aliases() {
     let mut config = Config::default();
     WgetrcParser::apply(&commands, &mut config).unwrap();
     assert_eq!(config.ftp.user.as_deref(), Some("ftpuser"));
-    assert_eq!(config.ftp.password.as_ref().map(|p| p.as_str()), Some("ftppass"));
+    assert_eq!(
+        config.ftp.password.as_ref().map(|p| p.as_str()),
+        Some("ftppass")
+    );
 }
 
 #[test]
@@ -1052,7 +1243,11 @@ fn test_warc_family_variables_wired() {
     ];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
-    assert!(result.is_ok(), "warc/startpos/regextype/retryonhttperror/... must be wired: {:?}", result);
+    assert!(
+        result.is_ok(),
+        "warc/startpos/regextype/retryonhttperror/... must be wired: {:?}",
+        result
+    );
     assert!(config.warc.cdx);
     assert!(!config.warc.digests);
     assert!(config.warc.keep_log);
@@ -1077,5 +1272,9 @@ fn test_known_gnu_variable_accept_ignored_not_fatal() {
     ];
     let mut config = Config::default();
     let result = WgetrcParser::apply(&commands, &mut config);
-    assert!(result.is_ok(), "known GNU variables must be accept-ignored: {:?}", result);
+    assert!(
+        result.is_ok(),
+        "known GNU variables must be accept-ignored: {:?}",
+        result
+    );
 }

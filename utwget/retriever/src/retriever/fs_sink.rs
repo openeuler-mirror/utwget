@@ -5,17 +5,16 @@
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
-use crate::FinishStatus;
-use log::{debug, info};
-use std::io;
-use std::fs;
-use std::path::{Path, PathBuf};
-use ut_core::url::ParsedUrl;
-use ut_http::response::{HttpResponse};
+use super::Retriever;
 use crate::types::{ResponseMeta, RetrieveError};
 use crate::utils::{apply_file_timestamp, parse_content_disposition, sanitize_filename};
-use super::Retriever;
-
+use crate::FinishStatus;
+use log::{debug, info};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use ut_core::url::ParsedUrl;
+use ut_http::response::HttpResponse;
 
 impl Retriever {
     /// Content-Disposition 文件名覆盖（--content-disposition）、目录创建
@@ -31,26 +30,30 @@ impl Retriever {
         // wget http.c:2319 同语义——-O 是用户的明确意图，服务器返回的
         // 文件名不得覆盖它，包括 -O - 写 stdout 的场景）。CD 仅在
         // 输出路径为自动推导时生效。
-        let output_path = if self.config.content_disposition
-            && self.config.output_document.is_none()
-        {
-            // Try to get filename from Content-Disposition header
-            let content_disp_filename = response.headers.get("Content-Disposition")
-                .and_then(parse_content_disposition);
+        let output_path =
+            if self.config.content_disposition && self.config.output_document.is_none() {
+                // Try to get filename from Content-Disposition header
+                let content_disp_filename = response
+                    .headers
+                    .get("Content-Disposition")
+                    .and_then(parse_content_disposition);
 
-            if let Some(ref filename) = content_disp_filename {
-                // Sanitize filename to prevent path traversal attacks
-                let safe_filename = sanitize_filename(filename);
-                debug!("using filename from Content-Disposition: {} (sanitized from: {})", safe_filename, filename);
-                let mut new_path = output_path.parent().unwrap_or(Path::new(".")).to_path_buf();
-                new_path.push(&safe_filename);
-                new_path
+                if let Some(ref filename) = content_disp_filename {
+                    // Sanitize filename to prevent path traversal attacks
+                    let safe_filename = sanitize_filename(filename);
+                    debug!(
+                        "using filename from Content-Disposition: {} (sanitized from: {})",
+                        safe_filename, filename
+                    );
+                    let mut new_path = output_path.parent().unwrap_or(Path::new(".")).to_path_buf();
+                    new_path.push(&safe_filename);
+                    new_path
+                } else {
+                    output_path.to_path_buf()
+                }
             } else {
                 output_path.to_path_buf()
-            }
-        } else {
-            output_path.to_path_buf()
-        };
+            };
 
         // Handle directory creation based on --no-directories / --force-directories
         if let Some(parent) = output_path.parent() {
@@ -61,7 +64,10 @@ impl Retriever {
                     if !parent.exists() {
                         return Err(RetrieveError::Io(io::Error::new(
                             io::ErrorKind::NotFound,
-                            format!("directory {} does not exist (--no-directories)", parent.display())
+                            format!(
+                                "directory {} does not exist (--no-directories)",
+                                parent.display()
+                            ),
                         )));
                     }
                 } else {
@@ -70,7 +76,10 @@ impl Retriever {
                     // 会跟随中间符号链接，多用户机器上预置
                     // `out/host/dir -> ~/.ssh` 可劫持整个下载树。
                     crate::utils::create_dir_all_nofollow(parent).map_err(|e| {
-                        RetrieveError::Io(io::Error::new(e.kind(), format!("cannot create {:?}: {}", parent, e)))
+                        RetrieveError::Io(io::Error::new(
+                            e.kind(),
+                            format!("cannot create {:?}: {}", parent, e),
+                        ))
                     })?;
                 }
             }
@@ -117,17 +126,34 @@ impl Retriever {
         let create_dirs = (self.config.recursive.enabled || self.config.force_directories)
             && !self.config.no_directories;
 
-        let file_name = if url.file.is_empty() { "index.html".to_string() } else { url.file.clone() };
+        let file_name = if url.file.is_empty() {
+            "index.html".to_string()
+        } else {
+            url.file.clone()
+        };
         let r = &self.config.filename_restrictions;
         // 审查 §3.4-A6/M4：restrict-file-names 单一真相源是
         // filename_restrictions 结构体（wgetrc 与 CLI 共用解析器），
         // 与默认值不同即激活。
-        let restrictions_active = (r.restrict_os, r.restrict_ctrl_chars, r.restrict_nonascii, r.case_restriction)
-            != (ut_core::types::RestrictOs::default(), true, false, ut_core::types::CaseRestriction::None);
+        let restrictions_active = (
+            r.restrict_os,
+            r.restrict_ctrl_chars,
+            r.restrict_nonascii,
+            r.case_restriction,
+        ) != (
+            ut_core::types::RestrictOs::default(),
+            true,
+            false,
+            ut_core::types::CaseRestriction::None,
+        );
         let sanitize = move |s: &str| -> String {
             let mut name = if restrictions_active {
                 ut_core::utils::safe_filename_with_restrictions(
-                    s, r.restrict_os, r.restrict_ctrl_chars, r.restrict_nonascii, r.case_restriction,
+                    s,
+                    r.restrict_os,
+                    r.restrict_ctrl_chars,
+                    r.restrict_nonascii,
+                    r.case_restriction,
                 )
             } else {
                 ut_core::utils::safe_filename(s)
@@ -140,7 +166,9 @@ impl Retriever {
         let safe_file = sanitize(&file_name);
 
         // Directory components from url.dir, sanitized and with --cut-dirs applied.
-        let dir_parts: Vec<String> = url.dir.split('/')
+        let dir_parts: Vec<String> = url
+            .dir
+            .split('/')
             .filter(|s| !s.is_empty())
             .map(&sanitize)
             // Final guard: never allow a ".." component into the path, even
@@ -209,7 +237,11 @@ impl Retriever {
     /// # Errors
     ///
     /// Returns `RetrieveError` if filesystem metadata reading fails.
-    pub(crate) fn check_existing(&mut self, path: &Path, _url: &ParsedUrl) -> Result<bool, RetrieveError> {
+    pub(crate) fn check_existing(
+        &mut self,
+        path: &Path,
+        _url: &ParsedUrl,
+    ) -> Result<bool, RetrieveError> {
         if !path.exists() {
             return Ok(false);
         }

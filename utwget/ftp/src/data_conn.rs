@@ -5,7 +5,9 @@
 //! active mode (PORT/EPRT) for IPv4 and IPv6.
 
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, TcpListener, TcpStream};
+use std::net::{
+    IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, TcpListener, TcpStream,
+};
 
 use crate::command::{FtpCommand, FtpCommandError, FtpResponse, IntoTcpStream, Transport};
 
@@ -50,7 +52,10 @@ impl DataConnection {
     }
 
     /// Active-mode connection with a configurable data timeout (M14).
-    pub fn new_active_with_timeout(listener: TcpListener, data_timeout: Option<std::time::Duration>) -> Self {
+    pub fn new_active_with_timeout(
+        listener: TcpListener,
+        data_timeout: Option<std::time::Duration>,
+    ) -> Self {
         DataConnection {
             stream: Box::new(LazyActiveTransport::new(listener, data_timeout)),
         }
@@ -84,25 +89,35 @@ impl LazyActiveTransport {
     /// Lazily accept the incoming data connection if not already done.
     fn ensure_accepted(&mut self) -> io::Result<&mut TcpStream> {
         if self.stream.is_none() {
-            let listener = self.listener
+            let listener = self
+                .listener
                 .take()
                 .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "listener already consumed"))?;
             let (stream, addr) = listener.accept()?;
             stream.set_nonblocking(false).ok();
-            let dt = self.data_timeout.unwrap_or(std::time::Duration::from_secs(60));
+            let dt = self
+                .data_timeout
+                .unwrap_or(std::time::Duration::from_secs(60));
             stream.set_read_timeout(Some(dt)).ok();
             stream.set_write_timeout(Some(dt)).ok();
-            log::debug!("FTP active mode data connection accepted from {} (timeout {:?})", addr, dt);
+            log::debug!(
+                "FTP active mode data connection accepted from {} (timeout {:?})",
+                addr,
+                dt
+            );
             self.stream = Some(stream);
         }
-        let stream = self.stream.as_mut()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "data connection not established"))?;
+        let stream = self.stream.as_mut().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotConnected,
+                "data connection not established",
+            )
+        })?;
         Ok(stream)
     }
 }
 
 impl Transport for LazyActiveTransport {
-
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, io::Error> {
         let stream = self.ensure_accepted()?;
         stream.read(buf)
@@ -124,7 +139,10 @@ impl Transport for LazyActiveTransport {
         if let Some(ref stream) = self.stream {
             return stream.peer_addr();
         }
-        Err(io::Error::new(io::ErrorKind::NotConnected, "connection not yet accepted"))
+        Err(io::Error::new(
+            io::ErrorKind::NotConnected,
+            "connection not yet accepted",
+        ))
     }
 }
 
@@ -136,7 +154,10 @@ impl IntoTcpStream for LazyActiveTransport {
                 let (stream, _) = listener.accept()?;
                 Ok(stream)
             }
-            (None, None) => Err(io::Error::new(io::ErrorKind::Other, "no listener or stream")),
+            (None, None) => Err(io::Error::new(
+                io::ErrorKind::Other,
+                "no listener or stream",
+            )),
         }
     }
 }
@@ -224,7 +245,10 @@ pub fn enter_pasv(
             }
             Err(e) => {
                 // If we can't determine the peer, proceed.
-                log::warn!("cannot determine control connection peer for PASV validation: {}", e);
+                log::warn!(
+                    "cannot determine control connection peer for PASV validation: {}",
+                    e
+                );
             }
         }
 
@@ -382,9 +406,7 @@ pub fn enter_active_mode(
 ///
 /// Returns `FtpCommandError` if the command fails or the local
 /// address is IPv6.
-pub fn enter_port(
-    ctrl: &mut dyn Transport,
-) -> Result<(), FtpCommandError> {
+pub fn enter_port(ctrl: &mut dyn Transport) -> Result<(), FtpCommandError> {
     let (_listener, ip, port) = bind_for_control(ctrl.local_addr().map(|a| a.ip()))?;
 
     match ip {
@@ -424,9 +446,7 @@ pub fn enter_port(
 /// # Errors
 ///
 /// Returns `FtpCommandError` if the command fails.
-pub fn enter_eprt(
-    ctrl: &mut dyn Transport,
-) -> Result<(), FtpCommandError> {
+pub fn enter_eprt(ctrl: &mut dyn Transport) -> Result<(), FtpCommandError> {
     let (_listener, ip, port) = bind_for_control(ctrl.local_addr().map(|a| a.ip()))?;
 
     match ip {
@@ -553,16 +573,19 @@ pub fn parse_pasv_response(text: &str) -> Result<SocketAddr, FtpCommandError> {
     };
     let parts: Vec<&str> = inner.split(',').collect();
     if parts.len() != 6 {
-        return Err(FtpCommandError::MalformedResponse(
-            format!("PASV: expected 6 comma-separated values, got {}", parts.len()),
-        ));
+        return Err(FtpCommandError::MalformedResponse(format!(
+            "PASV: expected 6 comma-separated values, got {}",
+            parts.len()
+        )));
     }
 
     let nums: Vec<u8> = parts
         .iter()
-        .map(|p| p.trim().parse::<u8>().map_err(|_| {
-            FtpCommandError::MalformedResponse(format!("PASV: invalid number: {}", p.trim()))
-        }))
+        .map(|p| {
+            p.trim().parse::<u8>().map_err(|_| {
+                FtpCommandError::MalformedResponse(format!("PASV: invalid number: {}", p.trim()))
+            })
+        })
         .collect::<Result<_, _>>()?;
 
     let ip = Ipv4Addr::new(nums[0], nums[1], nums[2], nums[3]);
@@ -628,12 +651,12 @@ enum EpsvAddr {
 /// same as the control connection).
 fn parse_epsv_response(text: &str) -> Result<EpsvAddr, FtpCommandError> {
     let text = text.trim();
-    let start = text.find('(').ok_or_else(|| {
-        FtpCommandError::MalformedResponse("EPSV: no opening parenthesis".into())
-    })?;
-    let end = text.find(')').ok_or_else(|| {
-        FtpCommandError::MalformedResponse("EPSV: no closing parenthesis".into())
-    })?;
+    let start = text
+        .find('(')
+        .ok_or_else(|| FtpCommandError::MalformedResponse("EPSV: no opening parenthesis".into()))?;
+    let end = text
+        .find(')')
+        .ok_or_else(|| FtpCommandError::MalformedResponse("EPSV: no closing parenthesis".into()))?;
     if start + 1 >= end {
         return Err(FtpCommandError::MalformedResponse(
             "EPSV: empty or inverted parenthesis range".into(),
@@ -642,9 +665,10 @@ fn parse_epsv_response(text: &str) -> Result<EpsvAddr, FtpCommandError> {
     let inner = &text[start + 1..end];
     let parts: Vec<&str> = inner.split('|').collect();
     if parts.len() < 4 {
-        return Err(FtpCommandError::MalformedResponse(
-            format!("EPSV: expected |proto|addr|port|, got {}", inner),
-        ));
+        return Err(FtpCommandError::MalformedResponse(format!(
+            "EPSV: expected |proto|addr|port|, got {}",
+            inner
+        )));
     }
 
     let proto = parts[1].trim();
@@ -664,17 +688,22 @@ fn parse_epsv_response(text: &str) -> Result<EpsvAddr, FtpCommandError> {
             let ip: Ipv4Addr = addr_str.parse().map_err(|_| {
                 FtpCommandError::MalformedResponse(format!("EPSV: invalid IPv4: {}", addr_str))
             })?;
-            Ok(EpsvAddr::Resolved(SocketAddr::V4(SocketAddrV4::new(ip, port))))
+            Ok(EpsvAddr::Resolved(SocketAddr::V4(SocketAddrV4::new(
+                ip, port,
+            ))))
         }
         "2" => {
             let ip: Ipv6Addr = addr_str.parse().map_err(|_| {
                 FtpCommandError::MalformedResponse(format!("EPSV: invalid IPv6: {}", addr_str))
             })?;
-            Ok(EpsvAddr::Resolved(SocketAddr::V6(SocketAddrV6::new(ip, port, 0, 0))))
+            Ok(EpsvAddr::Resolved(SocketAddr::V6(SocketAddrV6::new(
+                ip, port, 0, 0,
+            ))))
         }
-        other => Err(FtpCommandError::MalformedResponse(
-            format!("EPSV: unsupported protocol: {}", other),
-        )),
+        other => Err(FtpCommandError::MalformedResponse(format!(
+            "EPSV: unsupported protocol: {}",
+            other
+        ))),
     }
 }
 

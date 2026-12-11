@@ -31,7 +31,10 @@ fn multi_serve(total: usize, counter: Arc<AtomicUsize>) -> u16 {
             let req = String::from_utf8_lossy(&buf);
             let path = req.split(' ').nth(1).unwrap_or("/");
             let (ct, body): (&str, &[u8]) = match path {
-                "/index" => ("text/html", b"<html><a href=\"/b\">b</a><a href=\"/c\">c</a></html>"),
+                "/index" => (
+                    "text/html",
+                    b"<html><a href=\"/b\">b</a><a href=\"/c\">c</a></html>",
+                ),
                 "/b" => ("text/html", b"<html>b</html>"),
                 "/c" => ("text/html", b"<html>c</html>"),
                 _ => ("text/plain", b"x"),
@@ -55,8 +58,7 @@ fn serial_recursive_follows_links_via_unified_worker_loop() {
     let counter = Arc::new(AtomicUsize::new(0));
     let port = multi_serve(EXPECT, counter.clone());
 
-    let tmp_out =
-        std::env::temp_dir().join(format!("utwget-serial-unify-{}", std::process::id()));
+    let tmp_out = std::env::temp_dir().join(format!("utwget-serial-unify-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp_out);
     let config = Config {
         recursive: ut_core::config::RecursiveConfig {

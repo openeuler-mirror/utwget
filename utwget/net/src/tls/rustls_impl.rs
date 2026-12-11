@@ -15,19 +15,23 @@
 //! for testing purposes.
 
 use std::io::{self, Read, Write};
+use std::net::TcpStream;
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
-use std::net::TcpStream;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
+use rustls::{
+    ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, SignatureScheme,
+};
 use ut_core::types::KeyFileType;
-use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, SignatureScheme};
 
-use super::policies::{load_crls_from_file, parse_cipher_list, parse_pinnedpubkey, PinnedPubKeyVerifier};
-use super::{TlsConfig, TlsConnector, TlsError, CheckCertMode};
+use super::policies::{
+    load_crls_from_file, parse_cipher_list, parse_pinnedpubkey, PinnedPubKeyVerifier,
+};
+use super::{CheckCertMode, TlsConfig, TlsConnector, TlsError};
 use crate::transport::{Interest, Transport};
 use ut_core::SecureProtocol;
 
@@ -49,7 +53,8 @@ use ut_core::SecureProtocol;
 /// the config on every TLS connection when the same TLS settings are reused.
 ///
 /// The cache is bounded to prevent memory exhaustion from crafted configurations.
-static CONFIG_CACHE: OnceLock<Mutex<std::collections::HashMap<String, Arc<ClientConfig>>>> = OnceLock::new();
+static CONFIG_CACHE: OnceLock<Mutex<std::collections::HashMap<String, Arc<ClientConfig>>>> =
+    OnceLock::new();
 
 /// Maximum number of cached TLS configurations.
 const MAX_CONFIG_CACHE_SIZE: usize = 32;
@@ -126,10 +131,7 @@ impl RustlsConnector {
             // TTL 均匀），此前 map.clear() 全清驱逐会让热路径配置
             // 偶发冷启动重建（审查 §4.2）。
             while map.len() >= MAX_CONFIG_CACHE_SIZE {
-                let oldest = map
-                    .keys()
-                    .next()
-                    .cloned();
+                let oldest = map.keys().next().cloned();
                 match oldest {
                     Some(k) => {
                         map.remove(&k);
@@ -197,25 +199,26 @@ impl RustlsConnector {
         // 失败即失败）。
         let custom_cipher_suites: Option<Vec<rustls::SupportedCipherSuite>> =
             match config.ciphers.as_ref() {
-                Some(c) => Some(
-                    parse_cipher_list(c)
-                        .map_err(TlsError::CipherError)?,
-                ),
+                Some(c) => Some(parse_cipher_list(c).map_err(TlsError::CipherError)?),
                 None => None,
             };
 
         if let Some(ref suites) = custom_cipher_suites {
-            log::info!("--ciphers matched {} cipher suite(s): {:?}",
+            log::info!(
+                "--ciphers matched {} cipher suite(s): {:?}",
                 suites.len(),
-                suites.iter().map(|s| s.suite()).collect::<Vec<_>>());
+                suites.iter().map(|s| s.suite()).collect::<Vec<_>>()
+            );
         }
 
         // Build root certificate store
         let mut root_store = RootCertStore::empty();
         let should_verify = config.check_certificate != CheckCertMode::Off;
         if !should_verify {
-            log::warn!("TLS certificate verification is DISABLED (--no-check-certificate). \
-                        This makes the connection vulnerable to man-in-the-middle attacks.");
+            log::warn!(
+                "TLS certificate verification is DISABLED (--no-check-certificate). \
+                        This makes the connection vulnerable to man-in-the-middle attacks."
+            );
         }
 
         if should_verify {
@@ -223,7 +226,9 @@ impl RustlsConnector {
             if let Some(ref ca_cert_path) = config.ca_cert {
                 let certs = load_certs_from_file(ca_cert_path, KeyFileType::Pem)?;
                 for cert in certs {
-                    root_store.add(cert).map_err(|e| TlsError::CertError(e.to_string()))?;
+                    root_store
+                        .add(cert)
+                        .map_err(|e| TlsError::CertError(e.to_string()))?;
                 }
             }
 
@@ -244,7 +249,10 @@ impl RustlsConnector {
             if root_store.is_empty() {
                 let result = rustls_native_certs::load_native_certs();
                 if !result.errors.is_empty() {
-                    log::warn!("failed to load some native root certs: {} errors", result.errors.len());
+                    log::warn!(
+                        "failed to load some native root certs: {} errors",
+                        result.errors.len()
+                    );
                 }
                 for cert in &result.certs {
                     root_store.add(cert.clone()).ok();
@@ -272,25 +280,32 @@ impl RustlsConnector {
         // CRLs (Certificate Revocation Lists) allow the client to reject
         // certificates that have been revoked by the CA before their expiry.
         // Supports both PEM (-----BEGIN X509 CRL-----) and DER formats.
-        let crls: Vec<rustls::pki_types::CertificateRevocationListDer<'static>> = if let Some(ref crl_path) = config.crl_file {
-            match load_crls_from_file(crl_path) {
-                Ok(c) => {
-                    log::info!("loaded {} CRL(s) from {}", c.len(), crl_path.display());
-                    c
+        let crls: Vec<rustls::pki_types::CertificateRevocationListDer<'static>> =
+            if let Some(ref crl_path) = config.crl_file {
+                match load_crls_from_file(crl_path) {
+                    Ok(c) => {
+                        log::info!("loaded {} CRL(s) from {}", c.len(), crl_path.display());
+                        c
+                    }
+                    Err(e) => {
+                        return Err(TlsError::CertError(format!(
+                            "failed to load CRL file {}: {}",
+                            crl_path.display(),
+                            e
+                        )));
+                    }
                 }
-                Err(e) => {
-                    return Err(TlsError::CertError(format!(
-                        "failed to load CRL file {}: {}", crl_path.display(), e
-                    )));
-                }
-            }
-        } else {
-            Vec::new()
-        };
+            } else {
+                Vec::new()
+            };
 
         // Build client config based on secure protocol setting
         let suites_ref = custom_cipher_suites.as_deref();
-        let crls_ref = if crls.is_empty() { None } else { Some(&crls[..]) };
+        let crls_ref = if crls.is_empty() {
+            None
+        } else {
+            Some(&crls[..])
+        };
         // Parse --pinnedpubkey into SHA-256 hash digests.
         // 架构 SS-8：显式提供但无法解析出任何有效 pin → 硬错误，
         // 绝不静默回退为普通 CA 校验。
@@ -303,20 +318,49 @@ impl RustlsConnector {
                 "--pinnedpubkey provided but no valid pins could be parsed".into(),
             ));
         }
-        let pinned_ref = if pinned_pins.is_empty() { None } else { Some(&pinned_pins[..]) };
+        let pinned_ref = if pinned_pins.is_empty() {
+            None
+        } else {
+            Some(&pinned_pins[..])
+        };
         let client_config = match config.secure_protocol {
-            SecureProtocol::TlsV1_2 => {
-                Self::build_config_with_versions(&root_store, should_verify, client_auth, &[&rustls::version::TLS12], suites_ref, crls_ref, pinned_ref)?
-            }
-            SecureProtocol::TlsV1_3 => {
-                Self::build_config_with_versions(&root_store, should_verify, client_auth, &[&rustls::version::TLS13], suites_ref, crls_ref, pinned_ref)?
-            }
-            SecureProtocol::Auto => {
-                Self::build_config_with_versions(&root_store, should_verify, client_auth, rustls::ALL_VERSIONS, suites_ref, crls_ref, pinned_ref)?
-            }
+            SecureProtocol::TlsV1_2 => Self::build_config_with_versions(
+                &root_store,
+                should_verify,
+                client_auth,
+                &[&rustls::version::TLS12],
+                suites_ref,
+                crls_ref,
+                pinned_ref,
+            )?,
+            SecureProtocol::TlsV1_3 => Self::build_config_with_versions(
+                &root_store,
+                should_verify,
+                client_auth,
+                &[&rustls::version::TLS13],
+                suites_ref,
+                crls_ref,
+                pinned_ref,
+            )?,
+            SecureProtocol::Auto => Self::build_config_with_versions(
+                &root_store,
+                should_verify,
+                client_auth,
+                rustls::ALL_VERSIONS,
+                suites_ref,
+                crls_ref,
+                pinned_ref,
+            )?,
             SecureProtocol::Pfs => {
                 let mut config = Self::build_config_with_versions(
-                    &root_store, should_verify, client_auth, rustls::ALL_VERSIONS, suites_ref, crls_ref, pinned_ref)?;
+                    &root_store,
+                    should_verify,
+                    client_auth,
+                    rustls::ALL_VERSIONS,
+                    suites_ref,
+                    crls_ref,
+                    pinned_ref,
+                )?;
                 config.resumption = rustls::client::Resumption::disabled();
                 config
             }
@@ -369,14 +413,18 @@ impl RustlsConnector {
 
         enum Verifier {
             Skip,
-            WebPki { crls: Vec<rustls::pki_types::CertificateRevocationListDer<'static>> },
+            WebPki {
+                crls: Vec<rustls::pki_types::CertificateRevocationListDer<'static>>,
+            },
             WebPkiPlain,
             None,
         }
         let verifier = if !should_verify {
             Verifier::Skip
         } else if let Some(crl_list) = crls {
-            Verifier::WebPki { crls: crl_list.to_vec() }
+            Verifier::WebPki {
+                crls: crl_list.to_vec(),
+            }
         } else if pinned_pins.is_some() {
             Verifier::WebPkiPlain
         } else {
@@ -394,8 +442,9 @@ impl RustlsConnector {
                 .with_protocol_versions(versions)
                 .map_err(builder_err_hint)?;
             match verifier {
-                Verifier::Skip => Some(builder.dangerous()
-                    .with_custom_certificate_verifier(wrap_verifier(Arc::new(SkipServerVerification)))),
+                Verifier::Skip => Some(builder.dangerous().with_custom_certificate_verifier(
+                    wrap_verifier(Arc::new(SkipServerVerification)),
+                )),
                 Verifier::WebPki { ref crls } => {
                     let v = rustls::client::WebPkiServerVerifier::builder_with_provider(
                         Arc::new(root_store.clone()),
@@ -404,8 +453,13 @@ impl RustlsConnector {
                     .with_crls(crls.iter().cloned())
                     .build()
                     .map_err(|e| TlsError::CertError(format!("CRL verifier build error: {}", e)))?;
-                    Some(builder.dangerous()
-                        .with_custom_certificate_verifier(wrap_verifier(v as Arc<dyn ServerCertVerifier>)))
+                    Some(
+                        builder
+                            .dangerous()
+                            .with_custom_certificate_verifier(wrap_verifier(
+                                v as Arc<dyn ServerCertVerifier>,
+                            )),
+                    )
                 }
                 Verifier::WebPkiPlain => {
                     let v = rustls::client::WebPkiServerVerifier::builder_with_provider(
@@ -414,8 +468,13 @@ impl RustlsConnector {
                     )
                     .build()
                     .map_err(|e| TlsError::CertError(format!("verifier build error: {}", e)))?;
-                    Some(builder.dangerous()
-                        .with_custom_certificate_verifier(wrap_verifier(v as Arc<dyn ServerCertVerifier>)))
+                    Some(
+                        builder
+                            .dangerous()
+                            .with_custom_certificate_verifier(wrap_verifier(
+                                v as Arc<dyn ServerCertVerifier>,
+                            )),
+                    )
                 }
                 Verifier::None => None,
             }
@@ -431,22 +490,39 @@ impl RustlsConnector {
                 ))
             })?;
             match verifier {
-                Verifier::Skip => Some(builder.dangerous()
-                    .with_custom_certificate_verifier(wrap_verifier(Arc::new(SkipServerVerification)))),
+                Verifier::Skip => Some(builder.dangerous().with_custom_certificate_verifier(
+                    wrap_verifier(Arc::new(SkipServerVerification)),
+                )),
                 Verifier::WebPki { ref crls } => {
-                    let v = rustls::client::WebPkiServerVerifier::builder(Arc::new(root_store.clone()))
-                        .with_crls(crls.iter().cloned())
-                        .build()
-                        .map_err(|e| TlsError::CertError(format!("CRL verifier build error: {}", e)))?;
-                    Some(builder.dangerous()
-                        .with_custom_certificate_verifier(wrap_verifier(v as Arc<dyn ServerCertVerifier>)))
+                    let v =
+                        rustls::client::WebPkiServerVerifier::builder(Arc::new(root_store.clone()))
+                            .with_crls(crls.iter().cloned())
+                            .build()
+                            .map_err(|e| {
+                                TlsError::CertError(format!("CRL verifier build error: {}", e))
+                            })?;
+                    Some(
+                        builder
+                            .dangerous()
+                            .with_custom_certificate_verifier(wrap_verifier(
+                                v as Arc<dyn ServerCertVerifier>,
+                            )),
+                    )
                 }
                 Verifier::WebPkiPlain => {
-                    let v = rustls::client::WebPkiServerVerifier::builder(Arc::new(root_store.clone()))
-                        .build()
-                        .map_err(|e| TlsError::CertError(format!("verifier build error: {}", e)))?;
-                    Some(builder.dangerous()
-                        .with_custom_certificate_verifier(wrap_verifier(v as Arc<dyn ServerCertVerifier>)))
+                    let v =
+                        rustls::client::WebPkiServerVerifier::builder(Arc::new(root_store.clone()))
+                            .build()
+                            .map_err(|e| {
+                                TlsError::CertError(format!("verifier build error: {}", e))
+                            })?;
+                    Some(
+                        builder
+                            .dangerous()
+                            .with_custom_certificate_verifier(wrap_verifier(
+                                v as Arc<dyn ServerCertVerifier>,
+                            )),
+                    )
                 }
                 Verifier::None => None,
             }
@@ -483,7 +559,8 @@ impl RustlsConnector {
         };
 
         match client_auth {
-            Some((certs, key)) => cfg.with_client_auth_cert(certs, key)
+            Some((certs, key)) => cfg
+                .with_client_auth_cert(certs, key)
                 .map_err(|e| TlsError::CertError(e.to_string())),
             None => Ok(cfg.with_no_client_auth()),
         }
@@ -537,7 +614,9 @@ impl TlsConnector for RustlsConnector {
         // hosts and IPs pass through unchanged.
         let ascii_host = ut_core::url::to_punycode(host);
         let server_name = ServerName::try_from(ascii_host.as_str())
-            .map_err(|e| TlsError::HandshakeFailed(format!("invalid server name '{}': {}", host, e)))?
+            .map_err(|e| {
+                TlsError::HandshakeFailed(format!("invalid server name '{}': {}", host, e))
+            })?
             .to_owned();
 
         let conn = ClientConnection::new(client_config, server_name)
@@ -650,7 +729,6 @@ impl TlsTransport {
 }
 
 impl Transport for TlsTransport {
-
     /// Reads decrypted application data from the TLS connection.
     ///
     /// If there's data in the peek buffer, it's returned first. Otherwise the
@@ -927,7 +1005,10 @@ impl Drop for TlsTransport {
 /// # Returns
 ///
 /// A vector of certificates on success, or a `TlsError` on failure.
-fn load_certs_from_file(path: &std::path::Path, cert_type: KeyFileType) -> Result<Vec<CertificateDer<'static>>, TlsError> {
+fn load_certs_from_file(
+    path: &std::path::Path,
+    cert_type: KeyFileType,
+) -> Result<Vec<CertificateDer<'static>>, TlsError> {
     // Soft warning when client certificate file is world/group readable.
     // Certificates are public material; we still load it but warn the user.
     #[cfg(unix)]
@@ -976,7 +1057,10 @@ fn load_certs_from_file(path: &std::path::Path, cert_type: KeyFileType) -> Resul
 /// # Returns
 ///
 /// `Ok(())` on success, or a `TlsError` on failure.
-fn load_certs_from_dir(dir: &std::path::Path, root_store: &mut RootCertStore) -> Result<(), TlsError> {
+fn load_certs_from_dir(
+    dir: &std::path::Path,
+    root_store: &mut RootCertStore,
+) -> Result<(), TlsError> {
     if !dir.is_dir() {
         return Err(TlsError::InvalidCertFile(dir.to_path_buf()));
     }
@@ -1031,7 +1115,10 @@ fn load_certs_from_dir(dir: &std::path::Path, root_store: &mut RootCertStore) ->
 /// # Returns
 ///
 /// The private key on success, or a `TlsError` on failure.
-fn load_private_key_from_file(path: &std::path::Path, key_type: KeyFileType) -> Result<PrivateKeyDer<'static>, TlsError> {
+fn load_private_key_from_file(
+    path: &std::path::Path,
+    key_type: KeyFileType,
+) -> Result<PrivateKeyDer<'static>, TlsError> {
     // Loose-permission check: GNU wget accepts private keys regardless of
     // file mode (it never checks); the previous SSH-style hard reject made
     // utwget refuse keys wget accepts (M21). Keep a warning — mTLS with a

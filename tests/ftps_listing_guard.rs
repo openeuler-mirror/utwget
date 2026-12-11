@@ -38,7 +38,9 @@ fn read_ctrl_line(stream: &mut TcpStream) -> std::io::Result<String> {
             Ok(_) => {
                 line.push(one[0]);
                 if line.ends_with(b"\r\n") {
-                    return Ok(String::from_utf8_lossy(&line).trim_end_matches(['\r', '\n']).to_string());
+                    return Ok(String::from_utf8_lossy(&line)
+                        .trim_end_matches(['\r', '\n'])
+                        .to_string());
                 }
             }
             Err(e) => return Err(e),
@@ -74,7 +76,12 @@ fn spawn_ftp_fixture(root: PathBuf, listing: String, done: Arc<AtomicBool>) -> u
     port
 }
 
-fn handle_ftp_conn(mut stream: TcpStream, root: PathBuf, listing: String, done: Arc<AtomicBool>) -> std::io::Result<()> {
+fn handle_ftp_conn(
+    mut stream: TcpStream,
+    root: PathBuf,
+    listing: String,
+    done: Arc<AtomicBool>,
+) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(20))).ok();
     send_ctrl(&mut stream, "220 utwget-ftp-fixture ready\r\n")?;
     let mut data_listener: Option<TcpListener> = None;
@@ -114,7 +121,14 @@ fn handle_ftp_conn(mut stream: TcpStream, root: PathBuf, listing: String, done: 
                 let l = TcpListener::bind("127.0.0.1:0")?;
                 let p = l.local_addr()?.port();
                 data_listener = Some(l);
-                send_ctrl(&mut stream, format!("227 Entering Passive Mode (127,0,0,1,{},{})\r\n", p / 256, p % 256))?;
+                send_ctrl(
+                    &mut stream,
+                    format!(
+                        "227 Entering Passive Mode (127,0,0,1,{},{})\r\n",
+                        p / 256,
+                        p % 256
+                    ),
+                )?;
             }
             "LIST" => {
                 let listener = match data_listener.take() {
@@ -224,7 +238,12 @@ fn start_fixture(tag: &str) -> Fixture {
     let out = tmp_dir(format!("{}-out", tag));
     let done = Arc::new(AtomicBool::new(false));
     let port = spawn_ftp_fixture(root.clone(), LISTING.to_string(), done.clone());
-    Fixture { port, done, root, out }
+    Fixture {
+        port,
+        done,
+        root,
+        out,
+    }
 }
 
 fn stop_fixture(f: Fixture) {
@@ -239,8 +258,8 @@ fn ftp_listing_flow_downloads_directory_content() {
     let f = start_fixture("base");
     run_download(f.port, &f.out).expect("baseline directory download must succeed");
 
-    let listing_path = find_file_under(&f.out, ".listing")
-        .expect(".listing must be written under the output dir");
+    let listing_path =
+        find_file_under(&f.out, ".listing").expect(".listing must be written under the output dir");
     let downloaded = listing_path.parent().unwrap().join("data.txt");
     assert_eq!(
         std::fs::read(&downloaded).unwrap_or_default(),
@@ -259,14 +278,18 @@ fn ftp_listing_write_refuses_pre_planted_symlink() {
     let listing_path = find_file_under(&f.out, ".listing").expect(".listing present");
     let _ = std::fs::remove_file(&listing_path);
 
-    let outside = std::env::temp_dir().join(format!("utwget-guard-target-{}.txt", std::process::id()));
+    let outside =
+        std::env::temp_dir().join(format!("utwget-guard-target-{}.txt", std::process::id()));
     std::fs::write(&outside, b"ORIGINAL").unwrap();
     std::os::unix::fs::symlink(&outside, &listing_path).unwrap();
 
     let result = run_download(f.port, &f.out);
 
     let target_now = std::fs::read(&outside).unwrap_or_default();
-    assert!(result.is_err(), "planted .listing symlink must fail the download");
+    assert!(
+        result.is_err(),
+        "planted .listing symlink must fail the download"
+    );
     assert_eq!(
         target_now, b"ORIGINAL",
         "symlink target must NOT be written through"
@@ -294,7 +317,10 @@ fn ftp_output_dir_creation_refuses_pre_planted_symlink() {
 
     let result = run_download(f.port, &f.out);
 
-    assert!(result.is_err(), "planted host-dir symlink must fail the download");
+    assert!(
+        result.is_err(),
+        "planted host-dir symlink must fail the download"
+    );
     assert!(
         std::fs::read_dir(&outside_dir).unwrap().count() == 0,
         "symlink target dir must stay empty"

@@ -4,8 +4,8 @@
 //! using Base64 as specified in RFC 7617.
 
 use super::{AuthChallenge, AuthError, AuthScheme, Authenticator};
-use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 
 /// Authenticator for HTTP Basic Access Authentication (RFC 7617).
 ///
@@ -85,4 +85,3 @@ impl Authenticator for BasicAuthenticator {
         AuthScheme::Basic
     }
 }
-

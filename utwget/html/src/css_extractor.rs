@@ -48,10 +48,7 @@ pub struct CssExtractor;
 ///
 /// `true` if the URL should be skipped, `false` otherwise.
 fn is_skippable_url(url: &str) -> bool {
-    url.is_empty()
-        || url.starts_with("data:")
-        || url.starts_with('#')
-        || url.starts_with("blob:")
+    url.is_empty() || url.starts_with("data:") || url.starts_with('#') || url.starts_with("blob:")
 }
 
 /// Attempts to parse a URL from a CSS `url()` function.
@@ -87,17 +84,23 @@ fn try_parse_url_token(parser: &mut Parser) -> Option<String> {
 ///
 /// # Arguments
 ///
+/// 审查 §5.1-高1：检测 CSS 的 `@charset "X";` 声明（前 256 字节）。
+///
+/// # Arguments
+///
 /// * `parser` - The CSS parser to read tokens from.
 /// * `results` - Vector to append extracted URL positions to.
 /// * `at_import_found` - Flag indicating if the previous token was `@import`.
-/// 审查 §5.1-高1：检测 CSS 的 `@charset "X";` 声明（前 256 字节）。
 fn detect_css_charset(raw: &[u8]) -> Option<String> {
     let head = &raw[..raw.len().min(256)];
     let text = String::from_utf8_lossy(head).to_ascii_lowercase();
     if let Some(rest) = text.strip_prefix("@charset") {
         let rest = rest.trim_start();
         if let Some(stripped) = rest.strip_prefix('"').or_else(|| rest.strip_prefix('\'')) {
-            let value: String = stripped.chars().take_while(|&c| c != '"' && c != '\'').collect();
+            let value: String = stripped
+                .chars()
+                .take_while(|&c| c != '"' && c != '\'')
+                .collect();
             if !value.is_empty() {
                 return Some(value);
             }
@@ -129,7 +132,7 @@ fn extract_urls_recursive(
                         expect_html: false,
                         expect_css: true,
                         meta_disallow_follow: false,
-                    convert_only: false,
+                        convert_only: false,
                     });
                 }
                 *at_import_found = false;
@@ -151,7 +154,7 @@ fn extract_urls_recursive(
                             expect_html: false,
                             expect_css: true,
                             meta_disallow_follow: false,
-                        convert_only: false,
+                            convert_only: false,
                         });
                     }
                 }
@@ -176,7 +179,7 @@ fn extract_urls_recursive(
                         expect_html: false,
                         expect_css: true,
                         meta_disallow_follow: false,
-                    convert_only: false,
+                        convert_only: false,
                     });
                 }
                 *at_import_found = false;
@@ -289,4 +292,3 @@ impl ContentExtractor for CssExtractor {
         true
     }
 }
-

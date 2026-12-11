@@ -1,7 +1,7 @@
 #![allow(dead_code)] // 对比测试辅助工具：供 --ignored 运行的兼容性测试使用，部分当前无调用方
-// 兼容性测试框架 - 与原 GNU wget 1.21.4 行为对比
-//
-// 本模块提供测试框架，用于验证 utwget 与原 wget 的行为一致性。
+                     // 兼容性测试框架 - 与原 GNU wget 1.21.4 行为对比
+                     //
+                     // 本模块提供测试框架，用于验证 utwget 与原 wget 的行为一致性。
 
 use std::fs;
 use std::io;
@@ -24,10 +24,14 @@ fn get_utwget_binary() -> PathBuf {
             .ok()
             .map(|p| p.join("target/debug/utwget")),
         // 3. 相对于测试文件的路径
-        Some(PathBuf::from(file!())
-            .parent().and_then(|p| p.parent()).and_then(|p| p.parent())
-            .map(|p| p.join("target/debug/utwget"))
-            .unwrap_or_else(|| PathBuf::from("target/debug/utwget"))),
+        Some(
+            PathBuf::from(file!())
+                .parent()
+                .and_then(|p| p.parent())
+                .and_then(|p| p.parent())
+                .map(|p| p.join("target/debug/utwget"))
+                .unwrap_or_else(|| PathBuf::from("target/debug/utwget")),
+        ),
     ];
 
     for candidate in candidates.iter().flatten() {
@@ -55,7 +59,8 @@ pub struct TestContext {
 impl TestContext {
     /// 创建新的测试上下文
     pub fn new(name: &str) -> io::Result<Self> {
-        let temp_dir = std::env::temp_dir().join(format!("utwget_test_{}_{}", name, std::process::id()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("utwget_test_{}_{}", name, std::process::id()));
         fs::create_dir_all(&temp_dir)?;
 
         let wget_dir = temp_dir.join("wget");
@@ -65,7 +70,12 @@ impl TestContext {
 
         let utwget_binary = get_utwget_binary();
 
-        Ok(Self { temp_dir, wget_dir, utwget_dir, utwget_binary })
+        Ok(Self {
+            temp_dir,
+            wget_dir,
+            utwget_dir,
+            utwget_binary,
+        })
     }
 
     /// 运行原 wget
@@ -103,7 +113,10 @@ impl TestContext {
         };
 
         let (wget_size, utwget_size) = if wget_exists && utwget_exists {
-            (Some(fs::metadata(&wget_file)?.len()), Some(fs::metadata(&utwget_file)?.len()))
+            (
+                Some(fs::metadata(&wget_file)?.len()),
+                Some(fs::metadata(&utwget_file)?.len()),
+            )
         } else {
             (None, None)
         };
@@ -204,12 +217,17 @@ impl FileComparison {
         }
 
         // 简单的差异统计
-        let diff_count = wget.iter().zip(utwget.iter())
+        let diff_count = wget
+            .iter()
+            .zip(utwget.iter())
             .filter(|(a, b)| a != b)
             .count();
         let len_diff = (wget.len() as i64 - utwget.len() as i64).abs();
 
-        Some(format!("{} bytes differ, length diff: {}", diff_count, len_diff))
+        Some(format!(
+            "{} bytes differ, length diff: {}",
+            diff_count, len_diff
+        ))
     }
 }
 
@@ -241,13 +259,23 @@ impl CommandComparison {
     pub fn report(&self) -> String {
         let mut report = String::new();
 
-        report.push_str(&format!("Exit code: wget={}, utwget={} {}\n",
-            self.wget.exit_code, self.utwget.exit_code,
-            if self.same_exit_code() { "✓" } else { "✗" }));
+        report.push_str(&format!(
+            "Exit code: wget={}, utwget={} {}\n",
+            self.wget.exit_code,
+            self.utwget.exit_code,
+            if self.same_exit_code() { "✓" } else { "✗" }
+        ));
 
-        report.push_str(&format!("Success: wget={}, utwget={} {}\n",
-            self.wget.success, self.utwget.success,
-            if self.wget.success == self.utwget.success { "✓" } else { "✗" }));
+        report.push_str(&format!(
+            "Success: wget={}, utwget={} {}\n",
+            self.wget.success,
+            self.utwget.success,
+            if self.wget.success == self.utwget.success {
+                "✓"
+            } else {
+                "✗"
+            }
+        ));
 
         report
     }
@@ -280,7 +308,7 @@ mod tests {
     use super::*;
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_context_creation() {
         let ctx = TestContext::new("test_context").expect("Failed to create context");
         assert!(ctx.wget_dir.exists());
@@ -288,7 +316,7 @@ mod tests {
     }
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_wget_version() {
         let ctx = TestContext::new("version").expect("Failed to create context");
         let result = ctx.run_wget(&["--version"]).expect("Failed to run wget");
@@ -297,15 +325,23 @@ mod tests {
     }
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_utwget_version() {
         let ctx = TestContext::new("version").expect("Failed to create context");
-        let result = ctx.run_utwget(&["--version"]).expect("Failed to run utwget");
+        let result = ctx
+            .run_utwget(&["--version"])
+            .expect("Failed to run utwget");
         assert!(result.success);
         // utwget 版本输出包含 "utwget" 和版本号
-        assert!(result.stdout.contains("utwget"),
-            "Version output should contain 'utwget', got: {}", result.stdout);
-        assert!(result.stdout.contains("0.1.0"),
-            "Version output should contain '0.1.0', got: {}", result.stdout);
+        assert!(
+            result.stdout.contains("utwget"),
+            "Version output should contain 'utwget', got: {}",
+            result.stdout
+        );
+        assert!(
+            result.stdout.contains("0.1.0"),
+            "Version output should contain '0.1.0', got: {}",
+            result.stdout
+        );
     }
 }

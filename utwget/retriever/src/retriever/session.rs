@@ -5,11 +5,10 @@
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
-use ut_core::{CookieJar, NetrcDb};
+use super::Retriever;
 #[cfg(feature = "hsts")]
 use ut_core::HstsStore;
-use super::Retriever;
-
+use ut_core::{CookieJar, NetrcDb};
 
 /// Shared per-session state: cookie jar, .netrc credentials and the HSTS
 /// store. Retriever owns these behind `Arc<Mutex<>>`; `session_context()`

@@ -75,11 +75,11 @@ pub use h2::client;
 use h2::client::SendRequest;
 use h2::{RecvStream, SendStream};
 use http::{Request, Response};
+use rustls::ClientConfig;
+use std::sync::OnceLock;
 use tokio::net::TcpStream;
 use tokio::runtime::Runtime;
-use std::sync::OnceLock;
 use tokio_rustls::TlsConnector;
-use rustls::ClientConfig;
 
 /// 审查 §4.3：h2 API 的错误此前全是 `Box<dyn Error>`——调用方
 ///（h2_integration）只能 `downcast_ref::<io::Error>()` 靠运行时类型
@@ -118,11 +118,15 @@ impl std::error::Error for H2Error {
 }
 
 impl From<std::io::Error> for H2Error {
-    fn from(e: std::io::Error) -> Self { H2Error::Io(e) }
+    fn from(e: std::io::Error) -> Self {
+        H2Error::Io(e)
+    }
 }
 
 impl From<h2::Error> for H2Error {
-    fn from(e: h2::Error) -> Self { H2Error::Protocol(e.to_string()) }
+    fn from(e: h2::Error) -> Self {
+        H2Error::Protocol(e.to_string())
+    }
 }
 
 impl From<rustls::pki_types::InvalidDnsNameError> for H2Error {
@@ -132,11 +136,15 @@ impl From<rustls::pki_types::InvalidDnsNameError> for H2Error {
 }
 
 impl From<&str> for H2Error {
-    fn from(s: &str) -> Self { H2Error::Protocol(s.to_string()) }
+    fn from(s: &str) -> Self {
+        H2Error::Protocol(s.to_string())
+    }
 }
 
 impl From<String> for H2Error {
-    fn from(s: String) -> Self { H2Error::Protocol(s) }
+    fn from(s: String) -> Self {
+        H2Error::Protocol(s)
+    }
 }
 
 /// h2 API 的统一错误别名。
@@ -259,7 +267,15 @@ impl H2Client {
         connect_timeout: Option<std::time::Duration>,
         read_timeout: Option<std::time::Duration>,
     ) -> H2Result<Self> {
-        Self::connect_resolved(host, port, None, None, tls_config, connect_timeout, read_timeout)
+        Self::connect_resolved(
+            host,
+            port,
+            None,
+            None,
+            tls_config,
+            connect_timeout,
+            read_timeout,
+        )
     }
 
     /// like [`Self::connect`]，但接受调用方**预解析**的 `SocketAddr`。
@@ -356,21 +372,24 @@ impl H2Client {
         };
 
         // Parse server name for TLS (punycode for IDN hosts)
-        let server_name = rustls::pki_types::ServerName::try_from(
-            ut_core::url::to_punycode(host).to_string(),
-        )?;
+        let server_name =
+            rustls::pki_types::ServerName::try_from(ut_core::url::to_punycode(host).to_string())?;
 
         // Perform TLS handshake. 协议审查 K1：握手此前无界——connect
         // 超时只覆盖 TCP，静默服务器可把 TLS 握手挂死。同样受
         // connect-timeout 约束。
         let tls_stream = match connect_timeout {
             Some(t) => {
-                let attempt = runtime
-                    .block_on(async { tokio::time::timeout(t, tls_connector.connect(server_name, tcp)).await });
+                let attempt = runtime.block_on(async {
+                    tokio::time::timeout(t, tls_connector.connect(server_name, tcp)).await
+                });
                 match attempt {
                     Ok(r) => r?,
                     Err(_) => {
-                        return Err(H2Error::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "TLS handshake timed out")));
+                        return Err(H2Error::Io(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "TLS handshake timed out",
+                        )));
                     }
                 }
             }
@@ -389,12 +408,16 @@ impl H2Client {
         // 同样受 connect-timeout 约束，防止握手半途挂死。
         let (sender, conn) = match connect_timeout {
             Some(t) => {
-                let attempt =
-                    runtime.block_on(async { tokio::time::timeout(t, client::handshake(tls_stream)).await });
+                let attempt = runtime.block_on(async {
+                    tokio::time::timeout(t, client::handshake(tls_stream)).await
+                });
                 match attempt {
                     Ok(r) => r?,
                     Err(_) => {
-                        return Err(H2Error::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "HTTP/2 handshake timed out")));
+                        return Err(H2Error::Io(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "HTTP/2 handshake timed out",
+                        )));
                     }
                 }
             }
@@ -454,7 +477,8 @@ impl H2Client {
         }
         let read_timeout = self.read_timeout;
         let fut = async {
-            let (response_future, send_stream) = self.sender.send_request(request, end_of_stream)?;
+            let (response_future, send_stream) =
+                self.sender.send_request(request, end_of_stream)?;
             let response = response_future.await?;
             Ok::<_, H2Error>((response, send_stream))
         };
@@ -478,12 +502,19 @@ impl H2Client {
 
     /// Wrap a response body stream as a blocking [`H2BodyStream`].
     pub fn body_stream(&self, recv: RecvStream) -> H2BodyStream {
-        H2BodyStream::new_with_timeout(recv, self.runtime, self.read_timeout, self.inflight_bodies.clone())
+        H2BodyStream::new_with_timeout(
+            recv,
+            self.runtime,
+            self.read_timeout,
+            self.inflight_bodies.clone(),
+        )
     }
 
     /// 协议审查 K2：连接上是否仍有在途 body 流（供连接池驱逐判定）。
     pub fn has_inflight_bodies(&self) -> bool {
-        self.inflight_bodies.load(std::sync::atomic::Ordering::SeqCst) > 0
+        self.inflight_bodies
+            .load(std::sync::atomic::Ordering::SeqCst)
+            > 0
     }
 
     /// Check whether the connection is still usable, without sending data.
@@ -524,11 +555,7 @@ impl H2Client {
     /// # Returns
     ///
     /// Ok(()) on success.
-    pub fn send_body(
-        &mut self,
-        send_stream: &mut SendStream<Bytes>,
-        body: Bytes,
-    ) -> H2Result<()> {
+    pub fn send_body(&mut self, send_stream: &mut SendStream<Bytes>, body: Bytes) -> H2Result<()> {
         if is_inside_async_runtime() {
             return Err(H2Error::Connect(
                 "H2Client::send_body must not be called from within an \
@@ -541,7 +568,6 @@ impl H2Client {
             Ok(())
         })
     }
-
 }
 
 // 架构 H-14：无上限的 `read_body()`（整体读入内存，doc 引用的
@@ -709,10 +735,7 @@ mod body_stream_tests {
             let mut conn = h2::server::handshake(server_io).await.unwrap();
             let (request, mut respond) = conn.accept().await.unwrap().unwrap();
             let _ = request.into_parts().0;
-            let response = http::Response::builder()
-                .status(200)
-                .body(())
-                .unwrap();
+            let response = http::Response::builder().status(200).body(()).unwrap();
             let mut send = respond.send_response(response, false).unwrap();
             eprintln!("[h2-test-server] headers queued");
 
@@ -724,8 +747,8 @@ mod body_stream_tests {
                 // before the client even sees the headers.
                 let half = body.len() / 2;
                 let _ = send.send_data(Bytes::from(body[..half].to_vec()), false);
-                let flush_deadline = std::time::Instant::now()
-                    + std::time::Duration::from_millis(200);
+                let flush_deadline =
+                    std::time::Instant::now() + std::time::Duration::from_millis(200);
                 while std::time::Instant::now() < flush_deadline {
                     // poll_accept stays Pending forever without new requests;
                     // bound each poll so the deadline check actually runs.
@@ -805,8 +828,7 @@ mod body_stream_tests {
         // SendRequest) alive while the body streams. Dropping the last
         // SendRequest here would end the connection mid-body.
         rt().block_on(async move {
-            let (mut send_req, connection) =
-                h2::client::handshake(client_io).await.unwrap();
+            let (mut send_req, connection) = h2::client::handshake(client_io).await.unwrap();
             rt().spawn(async move {
                 let _ = connection.await;
             });

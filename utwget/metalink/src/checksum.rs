@@ -6,8 +6,6 @@
 use std::io::Read;
 use std::path::Path;
 
-
-
 use crate::MetalinkError;
 
 /// Supported checksum hash algorithm types.
@@ -169,4 +167,3 @@ impl FileChecksum {
         }
     }
 }
-

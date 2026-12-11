@@ -1,6 +1,6 @@
 // HTTPS 协议行为兼容性测试
 
-use super::common::{TestContext, CommandComparison};
+use super::common::{CommandComparison, TestContext};
 use crate::require_network;
 
 /// 对比 HTTPS 下载行为
@@ -27,7 +27,7 @@ mod tests {
     // ========== 基本 HTTPS 下载 ==========
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_download() {
         require_network!();
 
@@ -36,12 +36,14 @@ mod tests {
 
         let comparison = compare_https_download(&ctx, url, &[]);
 
-        assert!(comparison.both_success(),
-            "Both should succeed with HTTPS download");
+        assert!(
+            comparison.both_success(),
+            "Both should succeed with HTTPS download"
+        );
     }
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_small_file() {
         require_network!();
 
@@ -50,14 +52,16 @@ mod tests {
 
         let comparison = compare_https_download(&ctx, url, &[]);
 
-        assert!(comparison.both_success(),
-            "Both should succeed with HTTPS small file");
+        assert!(
+            comparison.both_success(),
+            "Both should succeed with HTTPS small file"
+        );
     }
 
     // ========== 证书验证测试 ==========
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_no_check_certificate() {
         require_network!();
 
@@ -66,14 +70,16 @@ mod tests {
 
         let comparison = compare_https_download(&ctx, url, &["--no-check-certificate"]);
 
-        assert!(comparison.both_success(),
-            "Both should succeed without certificate check");
+        assert!(
+            comparison.both_success(),
+            "Both should succeed without certificate check"
+        );
     }
 
     // ========== TLS 版本测试 ==========
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_tls12() {
         require_network!();
 
@@ -87,14 +93,18 @@ mod tests {
         // utwget ACCEPTS the value and pins TLS 1.2 (a documented
         // extension). The correct assertion is therefore: original wget
         // fails with a parse error, utwget succeeds.
-        assert_eq!(comparison.wget.exit_code, 2,
-            "original wget should reject --secure-protocol=TLSv1.2");
-        assert!(comparison.utwget.success,
-            "utwget should download with --secure-protocol=TLSv1.2");
+        assert_eq!(
+            comparison.wget.exit_code, 2,
+            "original wget should reject --secure-protocol=TLSv1.2"
+        );
+        assert!(
+            comparison.utwget.success,
+            "utwget should download with --secure-protocol=TLSv1.2"
+        );
     }
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_tls13() {
         require_network!();
 
@@ -104,14 +114,16 @@ mod tests {
         let comparison = compare_https_download(&ctx, url, &["--secure-protocol", "TLSv1.3"]);
 
         // TLS 1.3 可能不被所有服务器支持
-        println!("wget exit: {}, utwget exit: {}",
-            comparison.wget.exit_code, comparison.utwget.exit_code);
+        println!(
+            "wget exit: {}, utwget exit: {}",
+            comparison.wget.exit_code, comparison.utwget.exit_code
+        );
     }
 
     // ========== HSTS 测试 ==========
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_hsts() {
         require_network!();
 
@@ -120,31 +132,35 @@ mod tests {
 
         let comparison = compare_https_download(&ctx, url, &["--hsts-file", "hsts.txt"]);
 
-        assert!(comparison.both_success(),
-            "Both should succeed with HSTS");
+        assert!(comparison.both_success(), "Both should succeed with HSTS");
     }
 
     // ========== HTTPS 认证测试 ==========
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_basic_auth() {
         require_network!();
 
         let ctx = TestContext::new("https_auth").expect("Failed to create context");
         let url = "https://httpbin.org/basic-auth/user/pass";
 
-        let comparison = compare_https_download(&ctx, url,
-            &["--http-user", "user", "--http-password", "pass"]);
+        let comparison = compare_https_download(
+            &ctx,
+            url,
+            &["--http-user", "user", "--http-password", "pass"],
+        );
 
-        assert!(comparison.both_success(),
-            "Both should succeed with HTTPS auth");
+        assert!(
+            comparison.both_success(),
+            "Both should succeed with HTTPS auth"
+        );
     }
 
     // ========== HTTPS 重定向测试 ==========
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_redirect() {
         require_network!();
 
@@ -153,14 +169,16 @@ mod tests {
 
         let comparison = compare_https_download(&ctx, url, &[]);
 
-        assert!(comparison.both_success(),
-            "Both should follow HTTPS redirects");
+        assert!(
+            comparison.both_success(),
+            "Both should follow HTTPS redirects"
+        );
     }
 
     // ========== HTTPS POST 测试 ==========
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_post() {
         require_network!();
 
@@ -169,14 +187,16 @@ mod tests {
 
         let comparison = compare_https_download(&ctx, url, &["--post-data", "key=value"]);
 
-        assert!(comparison.both_success(),
-            "Both should succeed with HTTPS POST");
+        assert!(
+            comparison.both_success(),
+            "Both should succeed with HTTPS POST"
+        );
     }
 
     // ========== 大文件下载测试 ==========
 
     #[test]
-#[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
+    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_https_large_file() {
         require_network!();
 
@@ -185,7 +205,9 @@ mod tests {
 
         let comparison = compare_https_download(&ctx, url, &[]);
 
-        assert!(comparison.both_success(),
-            "Both should succeed with large HTTPS download");
+        assert!(
+            comparison.both_success(),
+            "Both should succeed with large HTTPS download"
+        );
     }
 }

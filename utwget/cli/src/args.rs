@@ -1014,7 +1014,6 @@ fn parse_level_opt(input: &str) -> Result<u32, String> {
         .map_err(|_| format!("invalid level '{}' (expected a number or 'inf')", input))
 }
 
-
 // ============================================================================
 // Option metadata introspection (arch 6.3-11)
 // ============================================================================

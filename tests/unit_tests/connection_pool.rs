@@ -97,10 +97,10 @@ mod tests {
         let pool = TestConnectionPool::new(5);
         let conn1 = MockConnection::new(1);
         let conn2 = MockConnection::new(2);
-        
+
         pool.put("host1.com", 80, conn1);
         pool.put("host2.com", 80, conn2);
-        
+
         assert_eq!(pool.pool_size("host1.com", 80), 1);
         assert_eq!(pool.pool_size("host2.com", 80), 1);
     }
@@ -116,15 +116,15 @@ mod tests {
     fn test_pool_reuse_flow() {
         let pool = TestConnectionPool::new(5);
         let conn = MockConnection::new(1);
-        
+
         // Put connection
         pool.put("example.com", 80, conn);
         assert_eq!(pool.pool_size("example.com", 80), 1);
-        
+
         // Get and reuse
         let conn = pool.get("example.com", 80).unwrap();
         assert!(conn.is_alive());
-        
+
         // Put back
         pool.put("example.com", 80, conn);
         assert_eq!(pool.pool_size("example.com", 80), 1);
@@ -133,16 +133,16 @@ mod tests {
     #[test]
     fn test_pool_dead_connection_skipped() {
         let pool = TestConnectionPool::new(5);
-        
+
         // Put a dead connection
         let mut dead_conn = MockConnection::new(1);
         dead_conn.alive = false;
         pool.put("example.com", 80, dead_conn);
-        
+
         // Put a live connection
         let live_conn = MockConnection::new(2);
         pool.put("example.com", 80, live_conn);
-        
+
         // Should get the live connection (dead one is skipped)
         let conn = pool.get("example.com", 80).unwrap();
         assert_eq!(conn.id, 2);
@@ -153,10 +153,10 @@ mod tests {
         let pool = TestConnectionPool::new(5);
         let conn1 = MockConnection::new(1);
         let conn2 = MockConnection::new(2);
-        
+
         pool.put("example.com", 80, conn1);
         pool.put("example.com", 443, conn2);
-        
+
         assert_eq!(pool.pool_size("example.com", 80), 1);
         assert_eq!(pool.pool_size("example.com", 443), 1);
     }

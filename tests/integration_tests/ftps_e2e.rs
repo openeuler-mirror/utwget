@@ -83,7 +83,10 @@ fn read_plain_line(stream: &mut TcpStream) -> std::io::Result<String> {
     loop {
         let n = stream.read(&mut byte)?;
         if n == 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "eof"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "eof",
+            ));
         }
         buf.push(byte[0]);
         if byte[0] == b'\n' {
@@ -122,7 +125,10 @@ fn tls_accept(stream: &mut TcpStream, cfg: Arc<ServerConfig>) -> std::io::Result
     while conn.is_handshaking() {
         steps += 1;
         if steps > 100 {
-            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "handshake stuck"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "handshake stuck",
+            ));
         }
         if conn.wants_write() {
             conn.write_tls(stream)?;
@@ -130,7 +136,10 @@ fn tls_accept(stream: &mut TcpStream, cfg: Arc<ServerConfig>) -> std::io::Result
         }
         if conn.wants_read() {
             if conn.read_tls(stream)? == 0 {
-                return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "eof"));
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "eof",
+                ));
             }
             conn.process_new_packets()
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
@@ -189,7 +198,10 @@ impl<'a> TlsLines<'a> {
             }
             // Pull more ciphertext (blocks until data or EOF).
             if self.conn.read_tls(self.stream)? == 0 {
-                return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "eof"));
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "eof",
+                ));
             }
         }
     }
@@ -269,8 +281,8 @@ fn ftps_explicit_domain_name_download() {
                     dstream
                         .set_read_timeout(Some(std::time::Duration::from_secs(15)))
                         .ok();
-                    let mut dconn = tls_accept(&mut dstream, server_tls_config())
-                        .expect("data TLS handshake");
+                    let mut dconn =
+                        tls_accept(&mut dstream, server_tls_config()).expect("data TLS handshake");
                     dconn.writer().write_all(FILE_CONTENT).unwrap();
                     while dconn.wants_write() {
                         dconn.write_tls(&mut dstream).unwrap();

@@ -15,7 +15,13 @@ fn utwget_bin() -> std::path::PathBuf {
 
 fn run_secure_protocol(value: &str) -> (i32, String) {
     let out = Command::new(utwget_bin())
-        .args(["--secure-protocol", value, "--tries=1", "--timeout=2", "http://127.0.0.1:1/nope"])
+        .args([
+            "--secure-protocol",
+            value,
+            "--tries=1",
+            "--timeout=2",
+            "http://127.0.0.1:1/nope",
+        ])
         .output()
         .expect("failed to run utwget");
     let stderr = format!(
@@ -55,7 +61,11 @@ fn valid_values_are_not_rejected() {
     // 但绝不出现配置拒绝（exit 2 / "not supported"）。
     for value in ["auto", "pfs", "tlsv1_2", "tlsv1.2", "tlsv1_3"] {
         let (code, stderr) = run_secure_protocol(value);
-        assert_ne!(code, 2, "--secure-protocol={} must not be a config error", value);
+        assert_ne!(
+            code, 2,
+            "--secure-protocol={} must not be a config error",
+            value
+        );
         assert!(
             !stderr.contains("SSL/TLS method is not supported"),
             "--secure-protocol={} must be accepted, got: {}",
@@ -72,12 +82,23 @@ fn valid_values_are_not_rejected() {
 #[test]
 fn header_without_colon_is_rejected_with_exit_2() {
     let out = Command::new(utwget_bin())
-        .args(["--header=InvalidNoColon", "--tries=1", "http://127.0.0.1:1/"])
+        .args([
+            "--header=InvalidNoColon",
+            "--tries=1",
+            "http://127.0.0.1:1/",
+        ])
         .output()
         .expect("failed to run utwget");
-    assert_eq!(out.status.code(), Some(2), "wget exits 2 for invalid header");
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "wget exits 2 for invalid header"
+    );
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("InvalidNoColon"), "error must name the header: {stderr}");
+    assert!(
+        stderr.contains("InvalidNoColon"),
+        "error must name the header: {stderr}"
+    );
 }
 
 #[test]
@@ -92,7 +113,11 @@ fn header_with_space_before_colon_is_rejected() {
 #[test]
 fn header_with_newline_is_rejected() {
     let out = Command::new(utwget_bin())
-        .args(["--header=X-Test: v\nX-Inject: 1", "--tries=1", "http://127.0.0.1:1/"])
+        .args([
+            "--header=X-Test: v\nX-Inject: 1",
+            "--tries=1",
+            "http://127.0.0.1:1/",
+        ])
         .output()
         .expect("failed to run utwget");
     assert_eq!(out.status.code(), Some(2));
@@ -104,5 +129,9 @@ fn well_formed_header_is_accepted() {
         .args(["--header=X-Test: ok", "--tries=1", "http://127.0.0.1:1/"])
         .output()
         .expect("failed to run utwget");
-    assert_ne!(out.status.code(), Some(2), "valid header must not be a config error");
+    assert_ne!(
+        out.status.code(),
+        Some(2),
+        "valid header must not be a config error"
+    );
 }

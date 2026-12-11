@@ -1,8 +1,8 @@
 //! Unit tests for utility functions.
 
-use ut_core::utils::{safe_filename, parse_size_string, format_timestamp};
-use ut_core::types::{RestrictOs, CaseRestriction};
+use ut_core::types::{CaseRestriction, RestrictOs};
 use ut_core::utils::safe_filename_with_restrictions;
+use ut_core::utils::{format_timestamp, parse_size_string, safe_filename};
 
 // ============================================================================
 // safe_filename Tests
@@ -52,7 +52,6 @@ fn test_safe_filename_windows_reserved_gets_prefix() {
     assert_eq!(safe_filename("CON"), "_CON");
     assert_eq!(safe_filename("nul.txt"), "_nul.txt");
 }
-
 
 #[test]
 fn test_safe_filename_dots() {
@@ -167,13 +166,8 @@ fn test_safe_filename_restrictions_nonascii() {
 
 #[test]
 fn test_safe_filename_restrictions_empty() {
-    let result = safe_filename_with_restrictions(
-        "",
-        RestrictOs::Unix,
-        false,
-        false,
-        CaseRestriction::None,
-    );
+    let result =
+        safe_filename_with_restrictions("", RestrictOs::Unix, false, false, CaseRestriction::None);
     assert_eq!(result, "_");
 }
 
@@ -221,7 +215,10 @@ fn test_parse_size_string_terabytes() {
 fn test_parse_size_string_decimal() {
     assert_eq!(parse_size_string("1.5K"), Some(1536));
     assert_eq!(parse_size_string("0.5M"), Some(512 * 1024));
-    assert_eq!(parse_size_string("2.5G"), Some((2.5 * 1024.0 * 1024.0 * 1024.0) as u64));
+    assert_eq!(
+        parse_size_string("2.5G"),
+        Some((2.5 * 1024.0 * 1024.0 * 1024.0) as u64)
+    );
 }
 
 #[test]

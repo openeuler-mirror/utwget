@@ -1,9 +1,9 @@
 use chrono::{DateTime, Utc};
 
 pub mod cdx;
-pub mod log_capture;
 pub mod digest;
 pub mod format;
+pub mod log_capture;
 pub mod writer;
 
 pub use digest::WarcDigest;

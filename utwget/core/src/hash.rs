@@ -178,8 +178,10 @@ pub fn hash_reader<D: md5::Digest>(mut reader: impl Read) -> std::io::Result<Str
 /// A string of two hex digits per byte.
 pub fn hex_encode(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
-        let _ = write!(out, "{:02x}", b);
-        out
-    })
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
+            let _ = write!(out, "{:02x}", b);
+            out
+        })
 }

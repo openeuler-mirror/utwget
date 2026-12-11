@@ -1,7 +1,9 @@
 // FTP 目录列表解析单元测试
 
-use ut_ftp::listing::{parse_listing, parse_unix_listing, parse_windows_listing, parse_vms_listing};
 use chrono::{Datelike, Timelike};
+use ut_ftp::listing::{
+    parse_listing, parse_unix_listing, parse_vms_listing, parse_windows_listing,
+};
 
 // ========== UNIX 格式列表解析测试 ==========
 
@@ -352,9 +354,18 @@ fn test_unix_date_december() {
 #[test]
 fn test_unix_date_all_months() {
     let months = [
-        ("Jan", 1), ("Feb", 2), ("Mar", 3), ("Apr", 4),
-        ("May", 5), ("Jun", 6), ("Jul", 7), ("Aug", 8),
-        ("Sep", 9), ("Oct", 10), ("Nov", 11), ("Dec", 12),
+        ("Jan", 1),
+        ("Feb", 2),
+        ("Mar", 3),
+        ("Apr", 4),
+        ("May", 5),
+        ("Jun", 6),
+        ("Jul", 7),
+        ("Aug", 8),
+        ("Sep", 9),
+        ("Oct", 10),
+        ("Nov", 11),
+        ("Dec", 12),
     ];
 
     for (abbr, expected_month) in months {
@@ -403,7 +414,11 @@ fn test_unix_permissions() {
         let raw = format!("{}  1 owner group 100 Jan 01 00:00 file.txt\n", perms);
         let entries = parse_unix_listing(&raw);
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].is_dir, expected_is_dir, "Failed for perms {}", perms);
+        assert_eq!(
+            entries[0].is_dir, expected_is_dir,
+            "Failed for perms {}",
+            perms
+        );
         assert_eq!(entries[0].perms.as_deref(), Some(perms));
     }
 }
@@ -529,8 +544,8 @@ fn ftp_symlink_entry_traversal_names_are_neutralized() {
     let names = sanitized_names(hostile_unix_listing());
     // 每个分隔符变 "_"；单组件内的 "..." 点串无路径语义，仅是文件名
     assert_eq!(names[0], ".._.._escaped"); // "../../escaped"
-    assert_eq!(names[1], "_");             // ".." → "_"
-    assert_eq!(names[2], "abs_target");    // "abs/target"
+    assert_eq!(names[1], "_"); // ".." → "_"
+    assert_eq!(names[2], "abs_target"); // "abs/target"
     assert_eq!(names[3], "sub_.._.._injected.txt"); // "sub/../../injected.txt"
 }
 
@@ -629,9 +644,7 @@ fn windows_listing_two_digit_year_pivot() {
 fn vms_parser_rejects_non_entry_lines() {
     use ut_ftp::listing::parse_listing;
     // 服务器 banner / 空提示此前被 else 兜底当条目返回。
-    let entries = parse_listing(
-        "Welcome to VMS FTP server\r\nTotal of 3 files.\r\n",
-    );
+    let entries = parse_listing("Welcome to VMS FTP server\r\nTotal of 3 files.\r\n");
     assert!(entries.is_empty(), "banner lines must not become entries");
 }
 
@@ -647,9 +660,16 @@ fn permission_string_preserves_special_bits() {
     // 位本身仍置位。
     let mode = parse_permission_string("-rwsr-Sr-t").expect("parse");
     assert!(mode & 0o4000 != 0, "setuid bit lost");
-    assert!(mode & 0o2000 != 0, "capital S still means the setgid bit is set");
+    assert!(
+        mode & 0o2000 != 0,
+        "capital S still means the setgid bit is set"
+    );
     assert!(mode & 0o1000 != 0, "sticky bit lost");
-    assert_eq!(mode & 0o111 & 0o040 >> 3, 0, "group exec must be ABSENT for capital S");
+    assert_eq!(
+        mode & 0o111 & 0o040 >> 3,
+        0,
+        "group exec must be ABSENT for capital S"
+    );
     // -rwsrwsrwt：全开
     let all = parse_permission_string("-rwsrwsrwt").expect("parse");
     assert_eq!(all & 0o7777, 0o7777 & 0o777 | 0o4000 | 0o2000 | 0o1000);

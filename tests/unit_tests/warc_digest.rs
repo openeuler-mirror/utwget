@@ -33,10 +33,18 @@ fn test_compute_sha1_hello_world() {
 fn test_compute_sha1_format() {
     // 验证输出格式: sha1:前缀 + base32 字符
     let hash = digest::compute_sha1(b"test data");
-    assert!(hash.starts_with("sha1:"), "hash should start with 'sha1:' prefix");
+    assert!(
+        hash.starts_with("sha1:"),
+        "hash should start with 'sha1:' prefix"
+    );
     let b32_part = &hash[5..];
     assert!(!b32_part.is_empty(), "base32 part should not be empty");
-    assert!(b32_part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()), "base32 part should only contain lowercase alphanumeric");
+    assert!(
+        b32_part
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()),
+        "base32 part should only contain lowercase alphanumeric"
+    );
 }
 
 #[test]

@@ -57,7 +57,6 @@ impl Scheme {
             Scheme::Ftps => "ftps",
         }
     }
-
 }
 
 impl std::str::FromStr for Scheme {
@@ -159,20 +158,22 @@ pub enum AddressFamily {
 }
 
 /// Progress display style.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ProgressStyle {
     /// Bar-style progress indicator.
     #[default]
     Bar,
     /// Dot-style progress indicator.
-    Dot { bytes_per_dot: usize, dots_per_line: usize, spacing: usize },
+    Dot {
+        bytes_per_dot: usize,
+        dots_per_line: usize,
+        spacing: usize,
+    },
     /// No progress output.
     Silent,
     /// Verbose output without progress.
     Verbose,
 }
-
 
 /// TLS protocol version selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -213,8 +214,7 @@ pub enum KeyFileType {
 }
 
 /// Operating system for filename restrictions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum RestrictOs {
     /// Unix-style restrictions.
     #[default]
@@ -223,10 +223,8 @@ pub enum RestrictOs {
     Windows,
 }
 
-
 /// Case restriction for filenames.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum CaseRestriction {
     /// No case restriction.
     #[default]
@@ -237,10 +235,8 @@ pub enum CaseRestriction {
     Uppercase,
 }
 
-
 /// Compression mode for downloads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum CompressionMode {
     /// Automatically handle compression based on Content-Encoding.
     #[default]
@@ -250,7 +246,6 @@ pub enum CompressionMode {
     /// Disable compression.
     None,
 }
-
 
 /// Username and password credentials.
 ///

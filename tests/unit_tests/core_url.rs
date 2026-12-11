@@ -1,7 +1,7 @@
 //! Unit tests for URL parsing and manipulation.
 
-use ut_core::url::{ParsedUrl, encode_iri, decode_iri};
 use ut_core::types::Scheme;
+use ut_core::url::{decode_iri, encode_iri, ParsedUrl};
 
 // ============================================================================
 // URL Parsing Tests
@@ -320,7 +320,10 @@ fn test_url_display_with_user_info() {
     let url = ParsedUrl::parse("http://user:pass@example.com/path").unwrap();
     assert_eq!(url.to_string(), "http://***:***@example.com/path");
     // display_with_credentials returns the full URL with credentials.
-    assert_eq!(url.display_with_credentials(), "http://user:pass@example.com/path");
+    assert_eq!(
+        url.display_with_credentials(),
+        "http://user:pass@example.com/path"
+    );
 }
 
 // ============================================================================
@@ -637,7 +640,11 @@ fn parse_idn_path_percent_encoded_but_host_punycoded() {
     let url = ParsedUrl::parse("http://中国.icom.museum/文档.html").unwrap();
     assert_eq!(url.host, "xn--fiqs8s.icom.museum");
     assert!(url.path.starts_with('/'));
-    assert!(url.path.contains("%E6%96%87"), "path must be percent-encoded, got {}", url.path);
+    assert!(
+        url.path.contains("%E6%96%87"),
+        "path must be percent-encoded, got {}",
+        url.path
+    );
 }
 
 #[test]
@@ -692,11 +699,17 @@ fn parse_ipv6_with_query_keeps_literal_intact() {
 fn pattern_filter_case_sensitive_by_default() {
     use ut_core::regex_filter::{PatternAcceptFilter, UrlFilter};
     let f = PatternAcceptFilter::new(vec!["*.HTML".into()], false);
-    assert!(!f.is_accepted("http://x/", "page.html"), "wget 默认大小写敏感");
+    assert!(
+        !f.is_accepted("http://x/", "page.html"),
+        "wget 默认大小写敏感"
+    );
     assert!(f.is_accepted("http://x/", "page.HTML"));
 
     let r = ut_core::regex_filter::PatternRejectFilter::new(vec!["*.JPG".into()], false);
-    assert!(r.is_accepted("http://x/", "photo.jpg"), "小写 jpg 不被 *.JPG 拒绝");
+    assert!(
+        r.is_accepted("http://x/", "photo.jpg"),
+        "小写 jpg 不被 *.JPG 拒绝"
+    );
     assert!(!r.is_accepted("http://x/", "photo.JPG"));
 }
 
@@ -704,9 +717,15 @@ fn pattern_filter_case_sensitive_by_default() {
 fn pattern_filter_ignore_case_opt_in() {
     use ut_core::regex_filter::{PatternAcceptFilter, PatternRejectFilter, UrlFilter};
     let f = PatternAcceptFilter::new(vec!["*.HTML".into()], true);
-    assert!(f.is_accepted("http://x/", "page.html"), "--ignore-case 命中");
+    assert!(
+        f.is_accepted("http://x/", "page.html"),
+        "--ignore-case 命中"
+    );
     let r = PatternRejectFilter::new(vec!["*.JPG".into()], true);
-    assert!(!r.is_accepted("http://x/", "photo.jpg"), "--ignore-case 拒绝");
+    assert!(
+        !r.is_accepted("http://x/", "photo.jpg"),
+        "--ignore-case 拒绝"
+    );
 }
 
 // ============================================================================

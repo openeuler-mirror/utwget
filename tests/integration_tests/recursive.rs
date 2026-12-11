@@ -4,8 +4,8 @@
 
 #[test]
 fn test_url_queue_push_and_pop_bfs() {
-    use ut_retriever::UrlQueue;
     use ut_retriever::QueueEntry;
+    use ut_retriever::UrlQueue;
     let mut queue = UrlQueue::new(Some(5));
     queue.push(QueueEntry {
         redirect_count: 0,
@@ -16,7 +16,7 @@ fn test_url_queue_push_and_pop_bfs() {
         expect_css: false,
         inline_requisite: false,
         redirect_follow: false,
-});
+    });
     queue.push(QueueEntry {
         redirect_count: 0,
         url: "http://example.com/b".into(),
@@ -26,7 +26,7 @@ fn test_url_queue_push_and_pop_bfs() {
         expect_css: false,
         inline_requisite: false,
         redirect_follow: false,
-});
+    });
     assert_eq!(queue.len(), 2);
     let first = queue.pop().unwrap();
     assert_eq!(first.url, "http://example.com/a");
@@ -37,8 +37,8 @@ fn test_url_queue_push_and_pop_bfs() {
 
 #[test]
 fn test_url_queue_dedup() {
-    use ut_retriever::UrlQueue;
     use ut_retriever::QueueEntry;
+    use ut_retriever::UrlQueue;
     let mut queue = UrlQueue::new(Some(5));
     queue.push(QueueEntry {
         redirect_count: 0,
@@ -49,7 +49,7 @@ fn test_url_queue_dedup() {
         expect_css: false,
         inline_requisite: false,
         redirect_follow: false,
-});
+    });
     queue.push(QueueEntry {
         redirect_count: 0,
         url: "http://example.com/page".into(),
@@ -59,14 +59,14 @@ fn test_url_queue_dedup() {
         expect_css: false,
         inline_requisite: false,
         redirect_follow: false,
-});
+    });
     assert_eq!(queue.len(), 1);
 }
 
 #[test]
 fn test_url_queue_dedup_ignores_fragment() {
-    use ut_retriever::UrlQueue;
     use ut_retriever::QueueEntry;
+    use ut_retriever::UrlQueue;
     let mut queue = UrlQueue::new(Some(5));
     queue.push(QueueEntry {
         redirect_count: 0,
@@ -77,7 +77,7 @@ fn test_url_queue_dedup_ignores_fragment() {
         expect_css: false,
         inline_requisite: false,
         redirect_follow: false,
-});
+    });
     queue.push(QueueEntry {
         redirect_count: 0,
         url: "http://example.com/page#section2".into(),
@@ -87,14 +87,14 @@ fn test_url_queue_dedup_ignores_fragment() {
         expect_css: false,
         inline_requisite: false,
         redirect_follow: false,
-});
+    });
     assert_eq!(queue.len(), 1);
 }
 
 #[test]
 fn test_url_queue_max_depth_filter() {
-    use ut_retriever::UrlQueue;
     use ut_retriever::QueueEntry;
+    use ut_retriever::UrlQueue;
     let mut queue = UrlQueue::new(Some(1));
     queue.push(QueueEntry {
         redirect_count: 0,
@@ -105,7 +105,7 @@ fn test_url_queue_max_depth_filter() {
         expect_css: false,
         inline_requisite: false,
         redirect_follow: false,
-});
+    });
     queue.push(QueueEntry {
         redirect_count: 0,
         url: "http://example.com/b".into(),
@@ -115,7 +115,7 @@ fn test_url_queue_max_depth_filter() {
         expect_css: false,
         inline_requisite: false,
         redirect_follow: false,
-});
+    });
     queue.push(QueueEntry {
         redirect_count: 0,
         url: "http://example.com/c".into(),
@@ -125,14 +125,14 @@ fn test_url_queue_max_depth_filter() {
         expect_css: false,
         inline_requisite: false,
         redirect_follow: false,
-});
+    });
     assert_eq!(queue.len(), 2);
 }
 
 #[test]
 fn test_url_queue_visited_tracking() {
-    use ut_retriever::UrlQueue;
     use ut_retriever::QueueEntry;
+    use ut_retriever::UrlQueue;
     let mut queue = UrlQueue::new(None);
     queue.push(QueueEntry {
         redirect_count: 0,
@@ -143,7 +143,7 @@ fn test_url_queue_visited_tracking() {
         expect_css: false,
         inline_requisite: false,
         redirect_follow: false,
-});
+    });
     let _ = queue.pop();
     assert!(queue.is_visited("http://example.com/a"));
     assert!(!queue.is_visited("http://example.com/b"));
@@ -160,8 +160,8 @@ fn test_url_queue_mark_visited() {
 
 #[test]
 fn test_url_queue_clear() {
-    use ut_retriever::UrlQueue;
     use ut_retriever::QueueEntry;
+    use ut_retriever::UrlQueue;
     let mut queue = UrlQueue::new(None);
     queue.push(QueueEntry {
         redirect_count: 0,
@@ -172,7 +172,7 @@ fn test_url_queue_clear() {
         expect_css: false,
         inline_requisite: false,
         redirect_follow: false,
-});
+    });
     assert_eq!(queue.len(), 1);
     queue.clear();
     assert!(queue.is_empty());
@@ -183,19 +183,22 @@ fn test_url_queue_clear() {
 
 #[test]
 fn test_download_registry_register_and_query() {
-    use ut_retriever::DownloadRegistry;
     use std::path::PathBuf;
+    use ut_retriever::DownloadRegistry;
     let mut registry = DownloadRegistry::new();
     let local = PathBuf::from("/tmp/page.html");
     registry.register_download("http://example.com/page.html", &local);
     assert!(registry.is_downloaded("http://example.com/page.html"));
-    assert_eq!(registry.get_local("http://example.com/page.html"), Some(&local));
+    assert_eq!(
+        registry.get_local("http://example.com/page.html"),
+        Some(&local)
+    );
 }
 
 #[test]
 fn test_download_registry_redirect() {
-    use ut_retriever::DownloadRegistry;
     use std::path::Path;
+    use ut_retriever::DownloadRegistry;
     let mut registry = DownloadRegistry::new();
     registry.register_download("http://example.com/final", Path::new("/tmp/final.html"));
     registry.register_redirection("http://example.com/old", "http://example.com/final");
@@ -206,8 +209,8 @@ fn test_download_registry_redirect() {
 
 #[test]
 fn test_download_registry_resolve_redirect_chain() {
-    use ut_retriever::DownloadRegistry;
     use std::path::Path;
+    use ut_retriever::DownloadRegistry;
     let mut registry = DownloadRegistry::new();
     registry.register_download("http://example.com/dest", Path::new("/tmp/dest.html"));
     registry.register_redirection("http://example.com/a", "http://example.com/b");
@@ -226,8 +229,8 @@ fn test_download_registry_not_downloaded() {
 
 #[test]
 fn test_download_registry_url_to_local_map() {
-    use ut_retriever::DownloadRegistry;
     use std::path::Path;
+    use ut_retriever::DownloadRegistry;
     let mut registry = DownloadRegistry::new();
     registry.register_download("http://example.com/a", Path::new("/tmp/a.html"));
     registry.register_download("http://example.com/b", Path::new("/tmp/b.html"));
@@ -257,8 +260,8 @@ fn test_recursive_config_defaults() {
 #[test]
 fn test_recursive_mirror_sets_flags() {
     use clap::Parser;
-    use utwget_cli::args::Args;
     use utwget_cli::app::build_config;
+    use utwget_cli::args::Args;
     let args = Args::try_parse_from(["utwget", "-m", "http://example.com/"]).unwrap();
     let config = build_config(&args);
     // GNU wget's cmd_spec_mirror sets: -N -r -l inf --no-remove-listing
@@ -273,18 +276,28 @@ fn test_recursive_mirror_sets_flags() {
 
 #[test]
 fn test_content_extractor_trait_objects() {
-    use ut_html::{HtmlExtractor, CssExtractor, ContentExtractor};
-    use ut_html::ExtractOptions;
     use std::io::Cursor;
+    use ut_html::ExtractOptions;
+    use ut_html::{ContentExtractor, CssExtractor, HtmlExtractor};
     let opts = ExtractOptions::default();
 
     let html_extractor: Box<dyn ContentExtractor> = Box::new(HtmlExtractor);
     let mut html_cursor = Cursor::new(b"<a href='/'>link</a>".as_slice());
-    let _ = html_extractor.extract_urls(&mut html_cursor, "", &opts).unwrap();
-    assert!(matches!(html_extractor.content_kind(), ut_html::ContentKind::Html));
+    let _ = html_extractor
+        .extract_urls(&mut html_cursor, "", &opts)
+        .unwrap();
+    assert!(matches!(
+        html_extractor.content_kind(),
+        ut_html::ContentKind::Html
+    ));
 
     let css_extractor: Box<dyn ContentExtractor> = Box::new(CssExtractor);
     let mut css_cursor = Cursor::new(b"a { url(/bg.png); }".as_slice());
-    let _ = css_extractor.extract_urls(&mut css_cursor, "", &opts).unwrap();
-    assert!(matches!(css_extractor.content_kind(), ut_html::ContentKind::Css));
+    let _ = css_extractor
+        .extract_urls(&mut css_cursor, "", &opts)
+        .unwrap();
+    assert!(matches!(
+        css_extractor.content_kind(),
+        ut_html::ContentKind::Css
+    ));
 }

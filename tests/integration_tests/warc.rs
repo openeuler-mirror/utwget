@@ -50,9 +50,9 @@ fn test_warc_header_serialize_all_types() {
 fn test_warc_header_with_target_uri() {
     use ut_warc::format::{WarcHeader, WarcRecordType};
     let header = WarcHeader {
-            ip_address: None,
-            warcinfo_id: None,
-            warc_filename: None,
+        ip_address: None,
+        warcinfo_id: None,
+        warc_filename: None,
         record_type: WarcRecordType::Resource,
         record_id: "<urn:uuid:abc>".into(),
         date: "2025-01-01T00:00:00Z".into(),
@@ -65,8 +65,8 @@ fn test_warc_header_with_target_uri() {
         profile: None,
         truncated: None,
         wagon: None,
-            payload_digest: None,
-            block_digest: None,
+        payload_digest: None,
+        block_digest: None,
     };
     let bytes = header.serialize();
     let text = String::from_utf8(bytes).unwrap();
@@ -81,9 +81,9 @@ fn test_warc_header_with_target_uri() {
 fn test_warc_header_with_concurrent_to() {
     use ut_warc::format::{WarcHeader, WarcRecordType};
     let header = WarcHeader {
-            ip_address: None,
-            warcinfo_id: None,
-            warc_filename: None,
+        ip_address: None,
+        warcinfo_id: None,
+        warc_filename: None,
         record_type: WarcRecordType::Metadata,
         record_id: "<urn:uuid:meta>".into(),
         date: "2025-06-09T12:00:00Z".into(),
@@ -96,8 +96,8 @@ fn test_warc_header_with_concurrent_to() {
         profile: None,
         truncated: Some("time".into()),
         wagon: None,
-            payload_digest: None,
-            block_digest: None,
+        payload_digest: None,
+        block_digest: None,
     };
     let bytes = header.serialize();
     let text = String::from_utf8(bytes).unwrap();
@@ -110,9 +110,9 @@ fn test_warc_header_with_concurrent_to() {
 fn test_warc_header_gzip_compressed() {
     use ut_warc::format::{WarcHeader, WarcRecordType};
     let header = WarcHeader {
-            ip_address: None,
-            warcinfo_id: None,
-            warc_filename: None,
+        ip_address: None,
+        warcinfo_id: None,
+        warc_filename: None,
         record_type: WarcRecordType::Response,
         record_id: "<urn:uuid:g>".into(),
         date: "2025-01-01T00:00:00Z".into(),
@@ -125,8 +125,8 @@ fn test_warc_header_gzip_compressed() {
         profile: None,
         truncated: None,
         wagon: None,
-            payload_digest: Some("sha1:abc123".into()),
-            block_digest: None,
+        payload_digest: Some("sha1:abc123".into()),
+        block_digest: None,
     };
     let bytes = header.serialize();
     let text = String::from_utf8(bytes).unwrap();
@@ -137,9 +137,9 @@ fn test_warc_header_gzip_compressed() {
 fn test_warc_header_terminates_with_double_crlf() {
     use ut_warc::format::{WarcHeader, WarcRecordType};
     let header = WarcHeader {
-            ip_address: None,
-            warcinfo_id: None,
-            warc_filename: None,
+        ip_address: None,
+        warcinfo_id: None,
+        warc_filename: None,
         record_type: WarcRecordType::Resource,
         record_id: "<urn:uuid:x>".into(),
         date: "2025-01-01T00:00:00Z".into(),
@@ -152,8 +152,8 @@ fn test_warc_header_terminates_with_double_crlf() {
         profile: None,
         truncated: None,
         wagon: None,
-            payload_digest: None,
-            block_digest: None,
+        payload_digest: None,
+        block_digest: None,
     };
     let bytes = header.serialize();
     assert!(bytes.ends_with(b"\r\n\r\n"));
@@ -233,8 +233,8 @@ fn test_warc_compute_file_sha1() {
 
 #[test]
 fn test_warc_format_date() {
-    use ut_warc::format_date;
     use chrono::{TimeZone, Utc};
+    use ut_warc::format_date;
     let dt = Utc.with_ymd_and_hms(2025, 6, 9, 12, 0, 0).single().unwrap();
     assert_eq!(format_date(dt), "2025-06-09T12:00:00Z");
 }
@@ -253,7 +253,7 @@ fn test_warc_format_record_id() {
 #[test]
 fn test_warc_cdx_line_field_count() {
     use ut_warc::WarcWriterImpl;
-    
+
     let dir = std::env::temp_dir().join("wget_test_cdx_fields");
     std::fs::create_dir_all(&dir).ok();
     let path = dir.join("test_fields.warc");
@@ -261,8 +261,30 @@ fn test_warc_cdx_line_field_count() {
         let mut writer = WarcWriterImpl::new(path.clone(), false, false, None, true).unwrap();
         let now = chrono::Utc::now();
         // GNU wget only indexes response records in the CDX (warc.c:1563).
-        writer.write_response("http://a.com/index.html", "HTTP/1.1", 200, b"", b"<html></html>", "text/html", now, None).unwrap();
-        writer.write_response("http://b.com/style.css", "HTTP/1.1", 200, b"", b"body {}", "text/css", now, None).unwrap();
+        writer
+            .write_response(
+                "http://a.com/index.html",
+                "HTTP/1.1",
+                200,
+                b"",
+                b"<html></html>",
+                "text/html",
+                now,
+                None,
+            )
+            .unwrap();
+        writer
+            .write_response(
+                "http://b.com/style.css",
+                "HTTP/1.1",
+                200,
+                b"",
+                b"body {}",
+                "text/css",
+                now,
+                None,
+            )
+            .unwrap();
     }
     let cdx_path = dir.join("test_fields.warc.cdx");
     let cdx_content = std::fs::read_to_string(&cdx_path).unwrap();
@@ -282,18 +304,32 @@ fn test_warc_cdx_line_field_count() {
 #[test]
 fn test_warc_cdx_url_field() {
     use ut_warc::WarcWriterImpl;
-    
+
     let dir = std::env::temp_dir().join("wget_test_cdx_url");
     std::fs::create_dir_all(&dir).ok();
     let path = dir.join("url.warc");
     {
         let mut writer = WarcWriterImpl::new(path.clone(), false, false, None, true).unwrap();
         let now = chrono::Utc::now();
-        writer.write_response("http://example.com/page.html", "HTTP/1.1", 200, b"", b"data", "text/html", now, None).unwrap();
+        writer
+            .write_response(
+                "http://example.com/page.html",
+                "HTTP/1.1",
+                200,
+                b"",
+                b"data",
+                "text/html",
+                now,
+                None,
+            )
+            .unwrap();
     }
     let cdx_path = dir.join("url.warc.cdx");
     let cdx_content = std::fs::read_to_string(&cdx_path).unwrap();
-    let data_lines: Vec<&str> = cdx_content.lines().filter(|l| !l.is_empty() && l.contains("example.com")).collect();
+    let data_lines: Vec<&str> = cdx_content
+        .lines()
+        .filter(|l| !l.is_empty() && l.contains("example.com"))
+        .collect();
     assert_eq!(data_lines.len(), 1);
     assert!(data_lines[0].starts_with("http://example.com/page.html"));
     let _ = std::fs::remove_dir_all(&dir);

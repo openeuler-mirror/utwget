@@ -57,10 +57,18 @@ mod tests {
     #[test]
     fn test_http_request_headers() {
         let mut req = HttpRequest::new(HttpMethod::Get, "/".to_string());
-        req.headers.push(("Accept".to_string(), "application/json".to_string()));
-        req.headers.push(("User-Agent".to_string(), "utwget/0.1.0".to_string()));
-        
-        assert!(req.headers.iter().any(|(k, v)| k == "Accept" && v == "application/json"));
-        assert!(req.headers.iter().any(|(k, v)| k == "User-Agent" && v == "utwget/0.1.0"));
+        req.headers
+            .push(("Accept".to_string(), "application/json".to_string()));
+        req.headers
+            .push(("User-Agent".to_string(), "utwget/0.1.0".to_string()));
+
+        assert!(req
+            .headers
+            .iter()
+            .any(|(k, v)| k == "Accept" && v == "application/json"));
+        assert!(req
+            .headers
+            .iter()
+            .any(|(k, v)| k == "User-Agent" && v == "utwget/0.1.0"));
     }
 }

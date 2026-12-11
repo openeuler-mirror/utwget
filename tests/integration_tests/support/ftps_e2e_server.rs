@@ -86,7 +86,10 @@ pub fn tls_accept(
     while conn.is_handshaking() {
         steps += 1;
         if steps > 100 {
-            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "handshake stuck"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "handshake stuck",
+            ));
         }
         if conn.wants_write() {
             conn.write_tls(stream)?;
@@ -94,7 +97,10 @@ pub fn tls_accept(
         }
         if conn.wants_read() {
             if conn.read_tls(stream)? == 0 {
-                return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "eof"));
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "eof",
+                ));
             }
             conn.process_new_packets()
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
@@ -111,7 +117,11 @@ pub struct TlsLines<'a> {
 
 impl<'a> TlsLines<'a> {
     pub fn new(conn: ServerConnection, stream: &'a mut TcpStream) -> Self {
-        TlsLines { conn, stream, buf: Vec::new() }
+        TlsLines {
+            conn,
+            stream,
+            buf: Vec::new(),
+        }
     }
 
     pub fn read_line(&mut self) -> std::io::Result<String> {
@@ -198,12 +208,17 @@ fn handle_ftps_conn(
             Ok(0) => return Ok(()),
             Ok(_) => {
                 line.push(one[0]);
-                if line.ends_with(b"\r\n") { break; }
+                if line.ends_with(b"\r\n") {
+                    break;
+                }
             }
             Err(e) => return Err(e),
         }
     }
-    if !String::from_utf8_lossy(&line).to_ascii_uppercase().starts_with("AUTH TLS") {
+    if !String::from_utf8_lossy(&line)
+        .to_ascii_uppercase()
+        .starts_with("AUTH TLS")
+    {
         let _ = stream.write_all(b"502 expected AUTH TLS\r\n");
         return Ok(());
     }
@@ -230,13 +245,21 @@ fn handle_ftps_conn(
             "TYPE" => tls.send("200 type set\r\n")?,
             "CWD" => {
                 let target = root.join(arg.trim_start_matches('/'));
-                if target.is_dir() { cwd = target; tls.send("250 ok\r\n")?; }
-                else { tls.send("550 no such directory\r\n")?; }
+                if target.is_dir() {
+                    cwd = target;
+                    tls.send("250 ok\r\n")?;
+                } else {
+                    tls.send("550 no such directory\r\n")?;
+                }
             }
             "PASV" => {
                 let l = TcpListener::bind("127.0.0.1:0")?;
                 let p = l.local_addr()?.port();
-                tls.send(&format!("227 Entering Passive Mode (127,0,0,1,{},{})", p / 256, p % 256))?;
+                tls.send(&format!(
+                    "227 Entering Passive Mode (127,0,0,1,{},{})",
+                    p / 256,
+                    p % 256
+                ))?;
                 data_listener = Some(l);
             }
             "RETR" => {
@@ -251,7 +274,10 @@ fn handle_ftps_conn(
                 }
                 tls.send("226 transfer complete\r\n")?;
             }
-            "QUIT" => { tls.send("221 bye\r\n")?; break; }
+            "QUIT" => {
+                tls.send("221 bye\r\n")?;
+                break;
+            }
             _ => tls.send("502 not implemented\r\n")?,
         }
     }

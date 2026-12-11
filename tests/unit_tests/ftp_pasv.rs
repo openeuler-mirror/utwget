@@ -4,12 +4,15 @@
 //! (common on old/embedded servers) are accepted, matching GNU wget's
 //! digit-scan behavior (ftp-basic.c:652-654).
 
-use std::net::{SocketAddr, SocketAddrV4, Ipv4Addr};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 
 use ut_ftp::data_conn::parse_pasv_response;
 
 fn addr(o: [u8; 4], port: u16) -> SocketAddr {
-    SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(o[0], o[1], o[2], o[3]), port))
+    SocketAddr::V4(SocketAddrV4::new(
+        Ipv4Addr::new(o[0], o[1], o[2], o[3]),
+        port,
+    ))
 }
 
 #[test]
@@ -74,14 +77,14 @@ fn epsv_port_standard_form() {
 
 #[test]
 fn epsv_port_extended_form_with_addr() {
-    assert_eq!(
-        parse_epsv_port("(2|1|132.235.1.2|6446|)").unwrap(),
-        6446
-    );
+    assert_eq!(parse_epsv_port("(2|1|132.235.1.2|6446|)").unwrap(), 6446);
 }
 
 #[test]
 fn epsv_port_rejects_garbage() {
     assert!(parse_epsv_port("no parens").is_err());
-    assert!(parse_epsv_port("(|||0|)").is_err(), "port 0 must be rejected");
+    assert!(
+        parse_epsv_port("(|||0|)").is_err(),
+        "port 0 must be rejected"
+    );
 }

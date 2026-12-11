@@ -5,7 +5,6 @@
 
 use crate::types::{CaseRestriction, RestrictOs};
 
-
 /// Creates a safe filename by replacing unsafe characters.
 ///
 /// Replaces path separators with underscores and handles control
@@ -71,11 +70,28 @@ pub fn is_windows_reserved_stem(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or(name);
     matches!(
         stem.to_ascii_uppercase().as_str(),
-        "CON" | "PRN" | "AUX" | "NUL"
-            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5"
-            | "COM6" | "COM7" | "COM8" | "COM9"
-            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5"
-            | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
     )
 }
 
@@ -95,7 +111,13 @@ pub fn is_windows_reserved_stem(name: &str) -> bool {
 /// # Returns
 ///
 /// A sanitized filename with all restrictions applied.
-pub fn safe_filename_with_restrictions(name: &str, os: RestrictOs, ctrl: bool, nonascii: bool, case: CaseRestriction) -> String {
+pub fn safe_filename_with_restrictions(
+    name: &str,
+    os: RestrictOs,
+    ctrl: bool,
+    nonascii: bool,
+    case: CaseRestriction,
+) -> String {
     let mut result = String::with_capacity(name.len());
 
     for ch in name.chars() {
@@ -153,8 +175,7 @@ fn is_control_char(ch: char) -> bool {
 
 /// Checks if a character is forbidden in Windows filenames.
 fn is_windows_forbidden(ch: char) -> bool {
-    matches!(ch, '<' | '>' | ':' | '"' | '|' | '?' | '*')
-        || (ch as u8) < 32
+    matches!(ch, '<' | '>' | ':' | '"' | '|' | '?' | '*') || (ch as u8) < 32
 }
 
 /// Formats a Unix timestamp as a human-readable string.
@@ -228,5 +249,9 @@ pub fn parse_size_string(s: &str) -> Option<u64> {
         (s, 1u64)
     };
 
-    num_str.trim().parse::<f64>().ok().map(|n| (n * multiplier as f64) as u64)
+    num_str
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .map(|n| (n * multiplier as f64) as u64)
 }

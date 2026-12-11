@@ -157,8 +157,7 @@ pub struct BodyResult {
 ///
 /// Maintains counters and flags that persist across retries, redirects,
 /// and authentication challenges during a single URL retrieval.
-#[derive(Debug, Clone)]
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ProtocolState {
     /// Number of retry attempts made so far.
     pub retry_count: u32,
@@ -175,7 +174,6 @@ pub struct ProtocolState {
     /// Whether authentication has completed successfully.
     pub auth_finished: bool,
 }
-
 
 /// Outcome of a URL retrieval operation.
 ///
@@ -245,7 +243,6 @@ impl From<RetrieveError> for WgetError {
 /// work with the retriever. This abstraction allows the retriever
 /// to work with different protocols uniformly.
 
-
 /// Parse an HTTP date header value.
 ///
 /// Supports multiple date formats:
@@ -283,10 +280,7 @@ pub fn parse_http_date(s: &str) -> Option<DateTime<Utc>> {
 
     // Try ISO 8601 format with Z suffix
     if let Some(without_z) = s.strip_suffix('Z') {
-        let formats = [
-            "%Y-%m-%dT%H:%M:%S",
-            "%Y-%m-%dT%H:%M:%S%.f",
-        ];
+        let formats = ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%S%.f"];
         for fmt in &formats {
             if let Ok(dt) = NaiveDateTime::parse_from_str(without_z, fmt) {
                 return Some(DateTime::from_naive_utc_and_offset(dt, Utc));
@@ -323,8 +317,6 @@ pub fn parse_http_date(s: &str) -> Option<DateTime<Utc>> {
 ///
 /// `Some(String)` containing the filename if found, `None` otherwise.
 
-
-
 /// Decode percent-encoded string.
 ///
 /// Replaces `%XX` sequences with their corresponding bytes.
@@ -337,8 +329,6 @@ pub fn parse_http_date(s: &str) -> Option<DateTime<Utc>> {
 /// # Returns
 ///
 /// `Ok(String)` with decoded content, or `Err` if UTF-8 decoding fails.
-
-
 
 /// Check if content type indicates HTML content.
 ///

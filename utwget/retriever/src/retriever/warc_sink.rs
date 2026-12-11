@@ -7,6 +7,14 @@
 //! gates so the module itself can be unconditional).
 
 #[cfg(feature = "warc")]
+use super::split_request_wire;
+use super::Retriever;
+use crate::download_registry::DownloadRegistry;
+#[cfg(feature = "warc")]
+use crate::types::ResponseMeta;
+#[cfg(feature = "warc")]
+use crate::utils::serialize_headers;
+#[cfg(feature = "warc")]
 use chrono::Utc;
 #[cfg(feature = "warc")]
 use log::warn;
@@ -16,15 +24,6 @@ use ut_core::url::ParsedUrl;
 use ut_http::request::HttpRequest;
 #[cfg(feature = "warc")]
 use ut_http::response::HttpResponse;
-#[cfg(feature = "warc")]
-use crate::types::ResponseMeta;
-#[cfg(feature = "warc")]
-use crate::utils::serialize_headers;
-use crate::download_registry::DownloadRegistry;
-use super::Retriever;
-#[cfg(feature = "warc")]
-use super::split_request_wire;
-
 
 impl Retriever {
     /// Write a WARC record for the downloaded response.
@@ -88,7 +87,10 @@ impl Retriever {
             // 把整个已下载文件读进内存（--warc + 大文件 OOM）。改为
             // write_response_streaming：digest 在流过时计算，gzipmember
             // 直写。空文件/读不了的退化路径保持 write_response。
-            let ct = meta.content_type.as_deref().unwrap_or("application/octet-stream");
+            let ct = meta
+                .content_type
+                .as_deref()
+                .unwrap_or("application/octet-stream");
             let server_ip = self.last_server_ip.replace(None);
             let http_version = meta.http_version.as_deref().unwrap_or("HTTP/1.1");
             let concurrent_to = self.last_request_id.take();
@@ -153,5 +155,4 @@ impl Retriever {
     pub fn share_registry_with(&mut self, other: &Self) {
         self.download_registry = other.download_registry.clone();
     }
-
 }

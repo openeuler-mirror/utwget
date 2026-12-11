@@ -27,7 +27,10 @@ fn serve(total: usize, counter: Arc<AtomicUsize>) -> u16 {
             let path = req.split(' ').nth(1).unwrap_or("/");
             let is_head = req.to_ascii_uppercase().starts_with("HEAD");
             let (code, body): (&str, &[u8]) = match path {
-                "/page" => ("200", b"<html><a href=\"/good\">g</a><a href=\"/bad\">b</a></html>"),
+                "/page" => (
+                    "200",
+                    b"<html><a href=\"/good\">g</a><a href=\"/bad\">b</a></html>",
+                ),
                 "/good" => ("200", b"<html>ok</html>"),
                 _ => ("404", b"not found"),
             };
@@ -87,10 +90,7 @@ fn spider_reports_broken_links_and_error_exit_status() {
         result
     );
     assert!(
-        matches!(
-            result.exit_status,
-            ut_retriever::RecursiveExitStatus::Error
-        ),
+        matches!(result.exit_status, ut_retriever::RecursiveExitStatus::Error),
         "Error status must propagate (was previously swallowed), got {:?}",
         result.exit_status
     );

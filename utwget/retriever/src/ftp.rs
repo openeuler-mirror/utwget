@@ -49,12 +49,15 @@ impl Retriever {
             // 审查安全5：.listing 经 O_NOFOLLOW 打开——预埋的
             // `.listing -> ~/.bashrc` 符号链接直接 fail-closed，不再
             // 跟随写穿（与 HTTP 输出路径的加固语义对齐）。
-            let mut f = crate::utils::open_output_file(&listing_path, true, false)
-                .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, &listing_path)))?;
+            let mut f =
+                crate::utils::open_output_file(&listing_path, true, false).map_err(|e| {
+                    RetrieveError::Io(crate::utils::map_nofollow_error(e, &listing_path))
+                })?;
             std::io::Write::write_all(&mut f, raw_listing.as_bytes()).map_err(RetrieveError::Io)?;
         }
         // Mark this directory visited BEFORE descending — breaks cycles.
-        self.registry().register_download(&url.display(), &listing_path);
+        self.registry()
+            .register_download(&url.display(), &listing_path);
 
         let mut total = 0u64;
         let mut worst: Option<RetrieveError> = None;
@@ -73,71 +76,85 @@ impl Retriever {
             // so the child retrieval takes the listing path.
             let encoded = ut_core::url::encode_request_target(&child_path);
             // 架构 F3：子 URL 保留父 URL 内嵌凭据（ftp_child_authority）
-            let child_url = format!("{}{}{}",
-                ftp_child_authority(url), encoded,
-                if e.is_dir { "/" } else { "" });
-            let outcome: Result<(u64, Option<std::path::PathBuf>), RetrieveError> = if e.is_symlink
-                && !self.config.ftp.retrieve_symlinks
-            {
-                // 架构 F1：--retr-symlinks 此前从未被读取（no-op）。默认
-                // 行为对齐 wget ftp.c:2319-2338——在本地创建指向目标的
-                // 符号链接（不下载目标内容）；显式 --retr-symlinks 时
-                // 落入下方分支按普通文件下载。
-                match &e.linkto {
-                    Some(linkto) => {
-                        // 审查 P1：LIST 条目名是服务器控制的，直接 join
-                        // 会路径穿越（如条目名 "../../foo" 可在输出树外
-                        // 创建符号链接）。与文件下载分支一致（URL 解析后
-                        // 逐组件 safe_filename），先净化再落盘：
-                        // "/" "\" → "_"，控制字符转义，"." ".." → "_"。
-                        let safe_name = ut_core::utils::safe_filename(&e.name);
-                        let link_path = local_dir.join(&safe_name);
-                        let _ = fs::remove_file(&link_path);
-                        #[cfg(unix)]
-                        {
-                            std::os::unix::fs::symlink(linkto, &link_path).map_err(|err| {
-                                warn!("failed to create symlink {} -> {}: {}", link_path.display(), linkto, err);
-                                RetrieveError::Io(err)
-                            })?;
-                            debug!("created local symlink {} -> {}", link_path.display(), linkto);
+            let child_url = format!(
+                "{}{}{}",
+                ftp_child_authority(url),
+                encoded,
+                if e.is_dir { "/" } else { "" }
+            );
+            let outcome: Result<(u64, Option<std::path::PathBuf>), RetrieveError> =
+                if e.is_symlink && !self.config.ftp.retrieve_symlinks {
+                    // 架构 F1：--retr-symlinks 此前从未被读取（no-op）。默认
+                    // 行为对齐 wget ftp.c:2319-2338——在本地创建指向目标的
+                    // 符号链接（不下载目标内容）；显式 --retr-symlinks 时
+                    // 落入下方分支按普通文件下载。
+                    match &e.linkto {
+                        Some(linkto) => {
+                            // 审查 P1：LIST 条目名是服务器控制的，直接 join
+                            // 会路径穿越（如条目名 "../../foo" 可在输出树外
+                            // 创建符号链接）。与文件下载分支一致（URL 解析后
+                            // 逐组件 safe_filename），先净化再落盘：
+                            // "/" "\" → "_"，控制字符转义，"." ".." → "_"。
+                            let safe_name = ut_core::utils::safe_filename(&e.name);
+                            let link_path = local_dir.join(&safe_name);
+                            let _ = fs::remove_file(&link_path);
+                            #[cfg(unix)]
+                            {
+                                std::os::unix::fs::symlink(linkto, &link_path).map_err(|err| {
+                                    warn!(
+                                        "failed to create symlink {} -> {}: {}",
+                                        link_path.display(),
+                                        linkto,
+                                        err
+                                    );
+                                    RetrieveError::Io(err)
+                                })?;
+                                debug!(
+                                    "created local symlink {} -> {}",
+                                    link_path.display(),
+                                    linkto
+                                );
+                            }
+                        }
+                        None => debug!("skipping dangling FTP symlink {}", e.name),
+                    }
+                    Ok((0, None))
+                } else if e.is_dir {
+                    // 架构 F2：子目录下钻前应用 --include-directories /
+                    // --exclude-directories（wget 的 accdir 过滤，
+                    // ftp_retrieve_list 经 download_child 检查）。
+                    {
+                        let inc = ut_core::regex_filter::IncludeDirectoryFilter::new(
+                            self.config.recursive.include_directories.clone(),
+                        );
+                        let exc = ut_core::regex_filter::ExcludeDirectoryFilter::new(
+                            self.config.recursive.exclude_directories.clone(),
+                        );
+                        if !inc.is_accepted(&child_url, "") || !exc.is_accepted(&child_url, "") {
+                            debug!("FTP directory {} excluded by -I/-X", child_url);
+                            continue;
                         }
                     }
-                    None => debug!("skipping dangling FTP symlink {}", e.name),
-                }
-                Ok((0, None))
-            } else if e.is_dir {
-                // 架构 F2：子目录下钻前应用 --include-directories /
-                // --exclude-directories（wget 的 accdir 过滤，
-                // ftp_retrieve_list 经 download_child 检查）。
-                {
-                    let inc = ut_core::regex_filter::IncludeDirectoryFilter::new(
-                        self.config.recursive.include_directories.clone(),
-                    );
-                    let exc = ut_core::regex_filter::ExcludeDirectoryFilter::new(
-                        self.config.recursive.exclude_directories.clone(),
-                    );
-                    if !inc.is_accepted(&child_url, "") || !exc.is_accepted(&child_url, "") {
-                        debug!("FTP directory {} excluded by -I/-X", child_url);
-                        continue;
+                    if depth >= 128 {
+                        warn!(
+                            "FTP directory recursion deeper than 128 levels; stopping at {}",
+                            child_url
+                        );
+                        Ok((0, None))
+                    } else {
+                        self.retrieve_new_chain_with_retry(&child_url)
+                            .map(|o| match o {
+                                RetrieveOutcome::Success(b) => (b.bytes_read, b.local_file.clone()),
+                                _ => (0, None),
+                            })
                     }
-                }
-                if depth >= 128 {
-                    warn!("FTP directory recursion deeper than 128 levels; stopping at {}", child_url);
-                    Ok((0, None))
                 } else {
                     self.retrieve_new_chain_with_retry(&child_url)
                         .map(|o| match o {
                             RetrieveOutcome::Success(b) => (b.bytes_read, b.local_file.clone()),
                             _ => (0, None),
                         })
-                }
-            } else {
-                self.retrieve_new_chain_with_retry(&child_url)
-                    .map(|o| match o {
-                        RetrieveOutcome::Success(b) => (b.bytes_read, b.local_file.clone()),
-                        _ => (0, None),
-                    })
-            };
+                };
             match outcome {
                 Ok((bytes, local_file)) => {
                     total += bytes;
@@ -145,9 +162,10 @@ impl Retriever {
                     // 权限串（wget ftp.c:2441-2450 用 f->perms chmod），
                     // 此前用 default 权限。
                     if self.config.preserve_permissions {
-                        if let (Some(lf), Some(perms_str)) = (local_file.as_ref(), e.perms.as_deref()) {
-                            if let Some(mode) =
-                                ut_ftp::listing::parse_permission_string(perms_str)
+                        if let (Some(lf), Some(perms_str)) =
+                            (local_file.as_ref(), e.perms.as_deref())
+                        {
+                            if let Some(mode) = ut_ftp::listing::parse_permission_string(perms_str)
                             {
                                 let rp = crate::xattr::RemotePermissions {
                                     mode,
@@ -241,7 +259,9 @@ impl Retriever {
     ) -> Result<RetrieveOutcome, RetrieveError> {
         let start = Instant::now();
 
-        let user = url.user.clone()
+        let user = url
+            .user
+            .clone()
             .or(self.config.ftp.user.clone())
             .unwrap_or_else(|| "anonymous".to_string());
         let password: String = url
@@ -258,7 +278,11 @@ impl Retriever {
         // Determine the port
         let port = if url.scheme == Scheme::Ftps && url.port == 21 {
             // Default FTPS port is 990 for implicit, 21 for explicit
-            if self.config.ftp.ftps_implicit { 990 } else { 21 }
+            if self.config.ftp.ftps_implicit {
+                990
+            } else {
+                21
+            }
         } else {
             url.port
         };
@@ -269,8 +293,10 @@ impl Retriever {
             let verify = self.config.tls.check_certificate != ut_core::types::CheckCertMode::Off;
             if !verify {
                 // 代码审查 P1 #2.4：FTPS 路径也打 warning（之前只 HTTPS 路径 build_config 有）
-                warn!("FTPS certificate verification is DISABLED (--no-check-certificate). \
-                       This makes the FTPS connection vulnerable to MITM attacks.");
+                warn!(
+                    "FTPS certificate verification is DISABLED (--no-check-certificate). \
+                       This makes the FTPS connection vulnerable to MITM attacks."
+                );
             }
             let ftps_cfg = ut_ftp::FtpsConfig {
                 verify_certificate: verify,
@@ -288,7 +314,12 @@ impl Retriever {
                 ciphers: self.config.tls.ciphers.clone(),
             };
             let mut ftps_client = ut_ftp::FtpsClient::with_config(ftps_cfg)
-                .with_timeout(self.config.read_timeout.or(self.config.timeout).unwrap_or(std::time::Duration::from_secs(60)))
+                .with_timeout(
+                    self.config
+                        .read_timeout
+                        .or(self.config.timeout)
+                        .unwrap_or(std::time::Duration::from_secs(60)),
+                )
                 .with_tcp_connector(build_ftps_connector(&self.config));
 
             // Connect-time SSRF enforcement (架构 SS-1)：FTPS 控制连接
@@ -300,13 +331,19 @@ impl Retriever {
             if self.config.ftp.ftps_implicit {
                 // Implicit FTPS: connect with TLS from the start
                 if let Err(e) = ftps_client.connect_implicit(&url.host, port) {
-                    let err = RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e)));
+                    let err = RetrieveError::Protocol(WgetError::FtpIo(format!(
+                        "FTPS connect error: {}",
+                        e
+                    )));
                     return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
                 }
             } else {
                 // Explicit FTPS: connect plain, then upgrade with AUTH TLS
                 if let Err(e) = ftps_client.connect_explicit(&url.host, port) {
-                    let err = RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e)));
+                    let err = RetrieveError::Protocol(WgetError::FtpIo(format!(
+                        "FTPS connect error: {}",
+                        e
+                    )));
                     return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
                 }
             }
@@ -315,16 +352,20 @@ impl Retriever {
                 let err = RetrieveError::Protocol(WgetError::FtpLoginRefused);
                 return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
             }
-            ftps_client.type_binary()
-                .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e))))?;
+            ftps_client.type_binary().map_err(|e| {
+                RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e)))
+            })?;
 
             // Percent-escapes must be decoded before FTP commands: wget uses
             // the decoded u->dir/u->file for CWD/RETR (url.c); ParsedUrl keeps
             // the encoded form for HTTP, so `my%20file.txt` must become
             // `my file.txt` or servers return 550. Decoded control characters
             // are still rejected by the FTP client's command-injection guard.
-            let path_segments: Vec<String> = url.path.trim_start_matches('/')
-                .split('/').filter(|s| !s.is_empty())
+            let path_segments: Vec<String> = url
+                .path
+                .trim_start_matches('/')
+                .split('/')
+                .filter(|s| !s.is_empty())
                 .map(ut_core::url::decode_iri)
                 .collect();
             if path_segments.len() > 1 {
@@ -340,7 +381,10 @@ impl Retriever {
                 }
             }
 
-            let filename = path_segments.last().map(|s| s.as_str()).unwrap_or("index.html");
+            let filename = path_segments
+                .last()
+                .map(|s| s.as_str())
+                .unwrap_or("index.html");
 
             // Directory URL (trailing slash / empty file part): LIST it,
             // save `.listing`, and download all entries (GNU wget
@@ -367,9 +411,9 @@ impl Retriever {
                     ftps_client.cwd(last).map_err(RetrieveError::Ftp)?;
                 }
                 // 架构 F11：保留原始 LIST 输出供 .listing 写入。
-                let (raw_listing, entries) = ftps_client
-                    .list_raw(None)
-                    .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP LIST error: {}", e))))?;
+                let (raw_listing, entries) = ftps_client.list_raw(None).map_err(|e| {
+                    RetrieveError::Protocol(WgetError::FtpIo(format!("FTP LIST error: {}", e)))
+                })?;
                 let _ = ftps_client.quit();
                 let local_dir = output_path
                     .parent()
@@ -400,7 +444,10 @@ impl Retriever {
                         if !parent.exists() {
                             return Err(RetrieveError::Io(io::Error::new(
                                 io::ErrorKind::NotFound,
-                                format!("directory {} does not exist (--no-directories)", parent.display())
+                                format!(
+                                    "directory {} does not exist (--no-directories)",
+                                    parent.display()
+                                ),
                             )));
                         }
                     } else {
@@ -414,7 +461,11 @@ impl Retriever {
                 fs::remove_file(output_path).map_err(RetrieveError::Io)?;
             }
 
-        let file = crate::utils::open_output_file(output_path, state.resume_position == 0, state.resume_position > 0)
+            let file = crate::utils::open_output_file(
+                output_path,
+                state.resume_position == 0,
+                state.resume_position > 0,
+            )
             .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
 
             // Review bug#8: reset BEFORE begin — the previous order wiped
@@ -474,17 +525,25 @@ impl Retriever {
             );
             // GNU wget sends REST only when resuming (restval > 0, ftp.c);
             // "REST 0" is a wasted round trip and some servers reject it (M13).
-            let resume_arg = if state.resume_position > 0 { Some(state.resume_position) } else { None };
-            let total_bytes = ftps_client.retr(filename, &mut progress_writer, resume_arg)
-                .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS transfer error: {}", e))))?;
+            let resume_arg = if state.resume_position > 0 {
+                Some(state.resume_position)
+            } else {
+                None
+            };
+            let total_bytes = ftps_client
+                .retr(filename, &mut progress_writer, resume_arg)
+                .map_err(|e| {
+                    RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS transfer error: {}", e)))
+                })?;
 
             // Apply server timestamp (MDTM) before closing the connection
             if let Some(mdtm) = ftps_client.mdtm(filename).ok().flatten() {
                 apply_file_timestamp(output_path, mdtm);
             }
 
-            ftps_client.quit()
-                .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS quit error: {}", e))))?;
+            ftps_client.quit().map_err(|e| {
+                RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS quit error: {}", e)))
+            })?;
 
             let elapsed = start.elapsed();
             self.progress.finish(FinishStatus::Success {
@@ -501,7 +560,8 @@ impl Retriever {
                 }));
             }
 
-            self.registry().register_download(&url.display(), output_path);
+            self.registry()
+                .register_download(&url.display(), output_path);
 
             let result = BodyResult {
                 bytes_read: total_bytes,
@@ -518,24 +578,32 @@ impl Retriever {
 
         // Regular FTP
         log::debug!("FTP passive mode: {}", self.config.ftp.passive);
-        let ftp_timeout = self.config.read_timeout
+        let ftp_timeout = self
+            .config
+            .read_timeout
             .or(self.config.timeout)
             .unwrap_or(std::time::Duration::from_secs(30));
         let mut ftp_client = ut_ftp::FtpClient::new()
             .with_passive(self.config.ftp.passive)
             .with_timeout(ftp_timeout);
         let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
-        ftp_client.connect(&pinned_host, url.port)
-            .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e))))?;
-        ftp_client.login(&user, &password)
+        ftp_client.connect(&pinned_host, url.port).map_err(|e| {
+            RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e)))
+        })?;
+        ftp_client
+            .login(&user, &password)
             .map_err(RetrieveError::Ftp)?;
-        ftp_client.type_binary()
-            .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e))))?;
+        ftp_client.type_binary().map_err(|e| {
+            RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e)))
+        })?;
 
         // Percent-escapes decoded before FTP commands (see the FTPS branch
         // above; wget uses decoded u->dir/u->file for CWD/RETR).
-        let path_segments: Vec<String> = url.path.trim_start_matches('/')
-            .split('/').filter(|s| !s.is_empty())
+        let path_segments: Vec<String> = url
+            .path
+            .trim_start_matches('/')
+            .split('/')
+            .filter(|s| !s.is_empty())
             .map(ut_core::url::decode_iri)
             .collect();
         if path_segments.len() > 1 {
@@ -550,7 +618,10 @@ impl Retriever {
             }
         }
 
-        let filename = path_segments.last().map(|s| s.as_str()).unwrap_or("index.html");
+        let filename = path_segments
+            .last()
+            .map(|s| s.as_str())
+            .unwrap_or("index.html");
 
         // Directory URL: LIST + .listing + download entries (see the FTPS
         // branch above; GNU wget ftp_retrieve_list). CWD into the FINAL
@@ -574,9 +645,7 @@ impl Retriever {
                 ftp_client.cwd(last).map_err(RetrieveError::Ftp)?;
             }
             // 架构 F11：同上。
-            let (raw_listing, entries) = ftp_client
-                .list_raw(None)
-                .map_err(RetrieveError::Ftp)?;
+            let (raw_listing, entries) = ftp_client.list_raw(None).map_err(RetrieveError::Ftp)?;
             let _ = ftp_client.quit();
             let local_dir = output_path
                 .parent()
@@ -607,7 +676,10 @@ impl Retriever {
                     if !parent.exists() {
                         return Err(RetrieveError::Io(io::Error::new(
                             io::ErrorKind::NotFound,
-                            format!("directory {} does not exist (--no-directories)", parent.display())
+                            format!(
+                                "directory {} does not exist (--no-directories)",
+                                parent.display()
+                            ),
                         )));
                     }
                 } else {
@@ -621,8 +693,12 @@ impl Retriever {
             fs::remove_file(output_path).map_err(RetrieveError::Io)?;
         }
 
-        let file = crate::utils::open_output_file(output_path, state.resume_position == 0, state.resume_position > 0)
-            .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
+        let file = crate::utils::open_output_file(
+            output_path,
+            state.resume_position == 0,
+            state.resume_position > 0,
+        )
+        .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
 
         // Review bug#8: reset BEFORE begin（同上，plain FTP 分支）。
         self.progress.reset();
@@ -636,10 +712,7 @@ impl Retriever {
         // 架构 F6：FTP 的 -N/--timestamping（wget ftp.c 用 MDTM 比较
         // 远端修改时间——不新于本地则跳过）。此前 FTP 完全不支持 -N，
         // --mirror 隐含 -N 导致 FTP 镜像每次全量重下。
-        if self.config.timestamping
-            && self.config.if_modified_since
-            && state.resume_position == 0
-        {
+        if self.config.timestamping && self.config.if_modified_since && state.resume_position == 0 {
             let remote_lm = ftp_client.mdtm(filename).ok().flatten();
             if let Some(lm) = remote_lm {
                 let local_newer = fs::metadata(output_path)
@@ -675,17 +748,23 @@ impl Retriever {
             state.resume_position,
             start,
         );
-        let resume_arg = if state.resume_position > 0 { Some(state.resume_position) } else { None };
+        let resume_arg = if state.resume_position > 0 {
+            Some(state.resume_position)
+        } else {
+            None
+        };
         // From<FtpError> preserves FileNotFound/CommandFailed/ServerError
         // variants (arch 6.3-10) instead of collapsing into FtpIo("...").
-        let total_bytes = ftp_client.retr(filename, &mut progress_writer, resume_arg)
+        let total_bytes = ftp_client
+            .retr(filename, &mut progress_writer, resume_arg)
             .map_err(RetrieveError::Ftp)?;
 
         // Get server timestamp before closing connection
         let mdtm = ftp_client.mdtm(filename).ok().flatten();
 
-        ftp_client.quit()
-            .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP quit error: {}", e))))?;
+        ftp_client.quit().map_err(|e| {
+            RetrieveError::Protocol(WgetError::FtpIo(format!("FTP quit error: {}", e)))
+        })?;
 
         let elapsed = start.elapsed();
         self.progress.finish(FinishStatus::Success {
@@ -707,7 +786,8 @@ impl Retriever {
             apply_file_timestamp(output_path, mdtm);
         }
 
-        self.registry().register_download(&url.display(), output_path);
+        self.registry()
+            .register_download(&url.display(), output_path);
 
         // Set extended attributes if enabled
         if self.config.xattr {
@@ -746,7 +826,11 @@ impl Retriever {
             link_headers: Vec::new(),
             digest_headers: Vec::new(),
             elapsed,
-            local_file: if self.config.delete_after { None } else { Some(output_path.to_path_buf()) },
+            local_file: if self.config.delete_after {
+                None
+            } else {
+                Some(output_path.to_path_buf())
+            },
             content_type: None,
             body_mem: None,
         };
@@ -764,7 +848,9 @@ impl Retriever {
         url: &ParsedUrl,
         _referer: Option<&str>,
     ) -> Result<RetrieveOutcome, RetrieveError> {
-        let user = url.user.clone()
+        let user = url
+            .user
+            .clone()
             .or(self.config.ftp.user.clone())
             .unwrap_or_else(|| "anonymous".to_string());
         let password: String = url
@@ -777,7 +863,11 @@ impl Retriever {
 
         let use_ftps = url.scheme == Scheme::Ftps || self.config.ftp.ftps_implicit;
         let port = if url.scheme == Scheme::Ftps && url.port == 21 {
-            if self.config.ftp.ftps_implicit { 990 } else { 21 }
+            if self.config.ftp.ftps_implicit {
+                990
+            } else {
+                21
+            }
         } else {
             url.port
         };
@@ -786,8 +876,11 @@ impl Retriever {
         // the glob pattern). CWD into each in turn. Percent-escapes decoded
         // before commands (wget semantics) and so the decoded pattern can
         // match raw NLST entry names.
-        let path_segments: Vec<String> = url.path.trim_start_matches('/')
-            .split('/').filter(|s| !s.is_empty())
+        let path_segments: Vec<String> = url
+            .path
+            .trim_start_matches('/')
+            .split('/')
+            .filter(|s| !s.is_empty())
             .map(ut_core::url::decode_iri)
             .collect();
         let glob_pattern = path_segments.last().map(|s| s.as_str()).unwrap_or("*");
@@ -795,7 +888,8 @@ impl Retriever {
         // Collect matching filenames via a directory listing.
         let matches: Vec<ut_ftp::FtpEntry> = if use_ftps {
             let ftps_cfg = ut_ftp::FtpsConfig {
-                verify_certificate: self.config.tls.check_certificate != ut_core::types::CheckCertMode::Off,
+                verify_certificate: self.config.tls.check_certificate
+                    != ut_core::types::CheckCertMode::Off,
                 ca_cert: self.config.tls.ca_cert.clone(),
                 client_cert: self.config.tls.cert_file.clone(),
                 client_key: self.config.tls.private_key.clone(),
@@ -810,32 +904,46 @@ impl Retriever {
                 ciphers: self.config.tls.ciphers.clone(),
             };
             let mut ftps = ut_ftp::FtpsClient::with_config(ftps_cfg)
-                .with_timeout(self.config.read_timeout.or(self.config.timeout).unwrap_or(std::time::Duration::from_secs(60)))
+                .with_timeout(
+                    self.config
+                        .read_timeout
+                        .or(self.config.timeout)
+                        .unwrap_or(std::time::Duration::from_secs(60)),
+                )
                 // 审查 §4.4-F3：控制通道超时（--timeout/--read-timeout
                 // 覆盖此前硬编码的 30s）。
-                .with_control_timeout(self.config.read_timeout.or(self.config.timeout).unwrap_or(std::time::Duration::from_secs(30)))
+                .with_control_timeout(
+                    self.config
+                        .read_timeout
+                        .or(self.config.timeout)
+                        .unwrap_or(std::time::Duration::from_secs(30)),
+                )
                 .with_tcp_connector(build_ftps_connector(&self.config));
             // 协议审查 F6：glob 的 FTPS 分支此前完全绕过连接期 SSRF
             // 检查（明文分支有 ssrf_pinned_host），此处补齐。
             enforce_connect_ssrf(&self.config, &url.host, port)?;
             if self.config.ftp.ftps_implicit {
-                ftps.connect_implicit(&url.host, port)
-                    .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e))))?;
+                ftps.connect_implicit(&url.host, port).map_err(|e| {
+                    RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e)))
+                })?;
             } else {
-                ftps.connect_explicit(&url.host, port)
-                    .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e))))?;
+                ftps.connect_explicit(&url.host, port).map_err(|e| {
+                    RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e)))
+                })?;
             }
             ftps.login(&user, &password)
                 .map_err(|_| RetrieveError::Protocol(WgetError::FtpLoginRefused))?;
-            ftps.type_binary()
-                .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e))))?;
+            ftps.type_binary().map_err(|e| {
+                RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e)))
+            })?;
             for dir in &path_segments[..path_segments.len().saturating_sub(1)] {
                 ftps.cwd(dir).map_err(RetrieveError::Ftp)?;
             }
             // LIST (not NLST) so entry types are known: directories can be
             // descended into and symlinks skipped (wget ftp_retrieve_glob).
-            let listing = ftps.list(None)
-                .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP LIST error: {}", e))))?;
+            let listing = ftps.list(None).map_err(|e| {
+                RetrieveError::Protocol(WgetError::FtpIo(format!("FTP LIST error: {}", e)))
+            })?;
             let _ = ftps.quit();
             filter_glob_entries(&listing, glob_pattern, self.config.ignore_case)
         } else {
@@ -850,17 +958,18 @@ impl Retriever {
                 .with_passive(self.config.ftp.passive)
                 .with_timeout(glob_ftp_timeout);
             let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
-            ftp.connect(&pinned_host, url.port)
-                .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e))))?;
+            ftp.connect(&pinned_host, url.port).map_err(|e| {
+                RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e)))
+            })?;
             ftp.login(&user, &password)
                 .map_err(|_| RetrieveError::Protocol(WgetError::FtpLoginRefused))?;
-            ftp.type_binary()
-                .map_err(|e| RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e))))?;
+            ftp.type_binary().map_err(|e| {
+                RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e)))
+            })?;
             for dir in &path_segments[..path_segments.len().saturating_sub(1)] {
                 ftp.cwd(dir).map_err(RetrieveError::Ftp)?;
             }
-            let listing = ftp.list(None)
-                .map_err(RetrieveError::Ftp)?;
+            let listing = ftp.list(None).map_err(RetrieveError::Ftp)?;
             let _ = ftp.quit();
             filter_glob_entries(&listing, glob_pattern, self.config.ignore_case)
         };
@@ -870,7 +979,11 @@ impl Retriever {
             return Ok(RetrieveOutcome::SpiderOnly);
         }
 
-        info!("FTP glob '{}' matched {} file(s)", glob_pattern, matches.len());
+        info!(
+            "FTP glob '{}' matched {} file(s)",
+            glob_pattern,
+            matches.len()
+        );
 
         // Download each matched file by re-running the single-file retrieval
         // path with a concrete URL (no glob characters). Matched
@@ -905,9 +1018,13 @@ impl Retriever {
             // control/space/high bytes while keeping '/' and '?' intact.
             let encoded_name = ut_core::url::encode_request_target(&entry.name);
             // 架构 F3：glob 展开的子 URL 同样保留内嵌凭据
-            let concrete = format!("{}{}{}{}",
-                ftp_child_authority(url), dir_part, encoded_name,
-                if entry.is_dir { "/" } else { "" });
+            let concrete = format!(
+                "{}{}{}{}",
+                ftp_child_authority(url),
+                dir_part,
+                encoded_name,
+                if entry.is_dir { "/" } else { "" }
+            );
             match self.retrieve_new_chain_with_retry(&concrete) {
                 Ok(o) => last_outcome = o,
                 Err(e) => {
@@ -1056,9 +1173,6 @@ mod child_url_tests {
     #[test]
     fn child_authority_anonymous_has_no_userinfo() {
         let url = ParsedUrl::parse("ftp://ftp.example.com/pub/").unwrap();
-        assert_eq!(
-            ftp_child_authority(&url),
-            "ftp://ftp.example.com:21"
-        );
+        assert_eq!(ftp_child_authority(&url), "ftp://ftp.example.com:21");
     }
 }

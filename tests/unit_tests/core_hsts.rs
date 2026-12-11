@@ -1,9 +1,9 @@
 //! Unit tests for HSTS (HTTP Strict Transport Security) support.
 
+use std::fs;
+use std::path::PathBuf;
 use ut_core::hsts::HstsStore;
 use ut_core::types::Scheme;
-use std::path::PathBuf;
-use std::fs;
 
 // ============================================================================
 // HSTS Entry Tests

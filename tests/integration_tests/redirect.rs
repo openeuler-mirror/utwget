@@ -110,9 +110,10 @@ fn test_max_redirect_from_config() {
 #[test]
 fn test_max_redirect_custom() {
     use clap::Parser;
-    use utwget_cli::args::Args;
     use utwget_cli::app::build_config;
-    let args = Args::try_parse_from(["utwget", "--max-redirect", "5", "http://example.com/"]).unwrap();
+    use utwget_cli::args::Args;
+    let args =
+        Args::try_parse_from(["utwget", "--max-redirect", "5", "http://example.com/"]).unwrap();
     let config = build_config(&args);
     assert_eq!(config.max_redirect, 5);
 }
@@ -143,7 +144,7 @@ fn test_redirect_zero_max() {
 #[test]
 fn test_redirect_chain_tracking() {
     use ut_retriever::DownloadRegistry;
-    
+
     let mut registry = DownloadRegistry::new();
     registry.register_redirection("http://a.com/", "http://b.com/");
     registry.register_redirection("http://b.com/", "http://c.com/");

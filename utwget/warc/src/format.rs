@@ -139,9 +139,8 @@ impl WarcHeader {
         // malicious value (e.g. a target URI carrying a raw CR from a
         // crafted command line / wgetrc) could inject extra header lines
         // and forge records. Strip CR/LF from every interpolated value.
-        let sanitize = |v: &str| -> String {
-            v.chars().filter(|&c| c != '\r' && c != '\n').collect()
-        };
+        let sanitize =
+            |v: &str| -> String { v.chars().filter(|&c| c != '\r' && c != '\n').collect() };
 
         let mut lines: Vec<String> = Vec::new();
 

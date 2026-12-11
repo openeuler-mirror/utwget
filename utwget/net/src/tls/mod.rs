@@ -29,8 +29,8 @@ use std::path::PathBuf;
 pub use ut_core::error::TlsError;
 use ut_core::{CheckCertMode, SecureProtocol};
 
-pub mod rustls_impl;
 mod policies;
+pub mod rustls_impl;
 
 /// Trait for TLS connector implementations.
 ///

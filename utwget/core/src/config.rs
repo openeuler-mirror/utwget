@@ -4,8 +4,8 @@
 //! application, including HTTP, FTP, TLS, proxy, and recursive download settings.
 
 use crate::types::{
-    AddressFamily, CaseRestriction, CheckCertMode, CompressionMode,
-    HttpMethod, KeyFileType, ProgressStyle, RestrictOs, SecureProtocol,
+    AddressFamily, CaseRestriction, CheckCertMode, CompressionMode, HttpMethod, KeyFileType,
+    ProgressStyle, RestrictOs, SecureProtocol,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -46,13 +46,13 @@ pub struct Config {
     pub retry_on_host_error: bool,
     /// HTTP status codes to retry on (--retry-on-http-error)
     pub retry_on_http_error: Vec<u16>,
-   /// Run in background mode (--background)
-   pub background: bool,
+    /// Run in background mode (--background)
+    pub background: bool,
     /// Log output file (-o / --output-file). "-" means stdout.
     pub output_file: Option<PathBuf>,
     /// Append (instead of truncate) to log file (-a / --append-output).
     pub append_output: Option<PathBuf>,
-   /// Enable debug output (--debug)
+    /// Enable debug output (--debug)
     pub debug: bool,
     /// Print server response headers (--server-response)
     pub server_response: bool,
@@ -549,13 +549,32 @@ impl Default for RecursiveConfig {
             no_parent: false,
             relative_only: false,
             follow_tags: vec![
-                "a".into(), "applet".into(), "area".into(), "audio".into(),
-                "base".into(), "bgsound".into(), "body".into(), "embed".into(),
-                "fig".into(), "form".into(), "frame".into(), "iframe".into(),
-                "img".into(), "input".into(), "layer".into(), "link".into(),
-                "meta".into(), "object".into(), "overlay".into(), "script".into(),
-                "source".into(), "table".into(), "td".into(), "th".into(),
-                "track".into(), "video".into(),
+                "a".into(),
+                "applet".into(),
+                "area".into(),
+                "audio".into(),
+                "base".into(),
+                "bgsound".into(),
+                "body".into(),
+                "embed".into(),
+                "fig".into(),
+                "form".into(),
+                "frame".into(),
+                "iframe".into(),
+                "img".into(),
+                "input".into(),
+                "layer".into(),
+                "link".into(),
+                "meta".into(),
+                "object".into(),
+                "overlay".into(),
+                "script".into(),
+                "source".into(),
+                "table".into(),
+                "td".into(),
+                "th".into(),
+                "track".into(),
+                "video".into(),
             ],
             ignore_tags: Vec::new(),
             strict_comments: false,
@@ -642,7 +661,6 @@ pub struct MetalinkConfig {
     /// None/0 = 处理全部文件；N = 第 N 个（1-based）。
     pub index: Option<i32>,
 }
-
 
 /// HSTS (HTTP Strict Transport Security) configuration.
 ///
@@ -751,7 +769,6 @@ pub struct ProgressConfig {
     pub show_progress: bool,
 }
 
-
 /// Filename restriction configuration.
 ///
 /// Contains settings for restricting characters in downloaded filenames
@@ -806,4 +823,3 @@ impl Default for IriConfig {
 
 // 2026-09-08: 全仓库零 impl 的 ConfigProvider trait 已删除。
 // 如未来需要多源配置抽象，可在 ut_core 重新引入；当前直接用 Arc<Config> 已够。
-

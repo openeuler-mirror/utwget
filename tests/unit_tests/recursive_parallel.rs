@@ -19,7 +19,6 @@ use std::time::Duration;
 
 use ut_core::Config;
 
-
 // ============================================================================
 // ActiveGuard unit tests
 // ============================================================================
@@ -34,7 +33,11 @@ fn active_guard_increments_and_decrements() {
         let _g2 = ut_retriever::recursive::test_guard(&counter);
         assert_eq!(counter.load(Ordering::Relaxed), 2);
     }
-    assert_eq!(counter.load(Ordering::Relaxed), 0, "guards must fully unwind");
+    assert_eq!(
+        counter.load(Ordering::Relaxed),
+        0,
+        "guards must fully unwind"
+    );
 }
 
 #[test]
@@ -108,7 +111,8 @@ fn parallel_recursive_with_visited_url_terminates() {
     // timeout: with the bug this call never returns.
     let port = one_shot_server(
         b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 55\r\n\r\n\
-          <html><body><a href=\"/b\">b</a></body></html>\r\n".as_slice(),
+          <html><body><a href=\"/b\">b</a></body></html>\r\n"
+            .as_slice(),
     );
 
     let mut config = Config::default();
@@ -124,7 +128,8 @@ fn parallel_recursive_with_visited_url_terminates() {
     // Download into a private temp dir — without this the host-directory
     // layout (`127.0.0.1/a`) landed in the workspace root as residue that
     // reappeared on every test run (arch 4.4).
-    let tmp_out = std::env::temp_dir().join(format!("utwget-test-recursive-{}", std::process::id()));
+    let tmp_out =
+        std::env::temp_dir().join(format!("utwget-test-recursive-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp_out);
     config.dir_prefix = Some(tmp_out.clone());
 
@@ -141,8 +146,8 @@ fn parallel_recursive_with_visited_url_terminates() {
         let result = handle.join();
         let _ = tx.send(result);
     });
-    let joined = rx
-        .recv_timeout(Duration::from_secs(20))
-        .expect("retrieve_tree_parallel must terminate; hanging indicates the active_count leak regressed");
+    let joined = rx.recv_timeout(Duration::from_secs(20)).expect(
+        "retrieve_tree_parallel must terminate; hanging indicates the active_count leak regressed",
+    );
     let _ = joined;
 }

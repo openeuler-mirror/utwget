@@ -71,7 +71,8 @@ fn test_request_options_resume_from_position() {
 fn test_request_options_with_headers() {
     use ut_retriever::types::RequestOptions;
     let mut opts = RequestOptions::default();
-    opts.headers.push(("Accept".into(), "application/json".into()));
+    opts.headers
+        .push(("Accept".into(), "application/json".into()));
     opts.headers.push(("X-Custom".into(), "value".into()));
     assert_eq!(opts.headers.len(), 2);
 }
@@ -90,8 +91,8 @@ fn test_request_options_post_method() {
 
 #[test]
 fn test_request_options_conditional_get() {
-    use ut_retriever::types::RequestOptions;
     use chrono::Utc;
+    use ut_retriever::types::RequestOptions;
     let mut opts = RequestOptions::default();
     let now = Utc::now();
     opts.if_modified_since = Some(now);
@@ -125,7 +126,8 @@ fn test_document_flags_set_and_check() {
 #[test]
 fn test_document_flags_combine() {
     use ut_retriever::types::DocumentFlags;
-    let flags = DocumentFlags::TEXT_HTML | DocumentFlags::RETRIEVAL_OK | DocumentFlags::ACCEPT_RANGES;
+    let flags =
+        DocumentFlags::TEXT_HTML | DocumentFlags::RETRIEVAL_OK | DocumentFlags::ACCEPT_RANGES;
     assert!(flags.contains(DocumentFlags::TEXT_HTML));
     assert!(flags.contains(DocumentFlags::RETRIEVAL_OK));
     assert!(flags.contains(DocumentFlags::ACCEPT_RANGES));

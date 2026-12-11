@@ -17,7 +17,7 @@ pub mod transport;
 pub use transport::probe_socket_alive as transport_probe;
 
 pub use tls::{TlsConfig, TlsConnector};
-pub use transport::{Interest, Transport, TcpTransport};
+pub use transport::{Interest, TcpTransport, Transport};
 
 #[cfg(feature = "tls-rustls")]
 pub use tls::RustlsConnector;
