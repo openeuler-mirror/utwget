@@ -660,6 +660,9 @@ pub struct MetalinkConfig {
     /// 审查 §5.2-a：--metalink-index（GNU cmd_number_inf init.c:259）——
     /// None/0 = 处理全部文件；N = 第 N 个（1-based）。
     pub index: Option<i32>,
+    /// Keep bad-hash files（--keep-badhash，GNU init.c "keepbadhash"）：
+    /// 校验失败的下载保留为 `<name>.badhash`（唯一化），否则删除。
+    pub keep_badhash: bool,
 }
 
 /// HSTS (HTTP Strict Transport Security) configuration.

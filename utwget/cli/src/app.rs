@@ -1169,6 +1169,10 @@ impl App {
             downloader =
                 downloader.with_protocols(self.config.metalink.preferred_protocols.clone());
         }
+        // 审查 P1-2.6：--keep-badhash 接线（此前 no-op）。
+        if self.config.metalink.keep_badhash {
+            downloader = downloader.with_keep_badhash(true);
+        }
         let mut overall_status = ExitStatus::Success;
 
         for metalink_file in &metalink_files {

@@ -135,3 +135,120 @@ fn mirror_fallback_tries_next_on_checksum_failure() {
     assert!(result.checksum_verified);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ============================================================================
+// 审查 P1-2.6：--keep-badhash 接线（GNU badhash_suffix，metalink.c:1104-1129）
+// ============================================================================
+
+#[test]
+fn keep_badhash_preserves_failed_download() {
+    use sha2::Digest;
+    use std::fmt::Write as _;
+    use ut_metalink::checksum::{ChecksumType, FileChecksum};
+    use ut_metalink::downloader::MetalinkDownloader;
+    use ut_metalink::parser::{MetalinkFile, MetalinkResource};
+
+    let good = b"good content";
+    let good_sha = sha2::Sha256::digest(good)
+        .iter()
+        .fold(String::new(), |mut out, b| {
+            let _ = write!(out, "{:02x}", b);
+            out
+        });
+
+    let dl = MetalinkDownloader::new(|url: &str, out: &std::path::Path| {
+        // 服务器返回与声明哈希不符的内容 → 校验失败。
+        let _ = url;
+        std::fs::write(out, b"tampered").map_err(ut_metalink::MetalinkError::Io)
+    })
+    .with_keep_badhash(true);
+
+    let file = MetalinkFile {
+        name: "f.bin".into(),
+        size: None,
+        hashes: vec![FileChecksum {
+            hash_type: ChecksumType::Sha256,
+            expected: good_sha,
+        }],
+        pieces: vec![],
+        resources: vec![MetalinkResource {
+            url: "http://mirror1/f.bin".into(),
+            type_: None,
+            preference: Some(100),
+            max_connections: None,
+            location: None,
+        }],
+        identity: None,
+        version: None,
+        description: None,
+        signature: None,
+    };
+
+    let dir = std::env::temp_dir().join(format!("ml_badhash_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let result = dl.download(&file, &dir);
+    assert!(result.is_err(), "checksum failure must fail the download");
+    let badhash = dir.join("f.bin.badhash");
+    assert!(
+        badhash.exists(),
+        "--keep-badhash must preserve the failed download as .badhash"
+    );
+    assert_eq!(
+        std::fs::read(&badhash).unwrap(),
+        b"tampered",
+        ".badhash must contain the downloaded (rejected) content"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn without_keep_badhash_deletes() {
+    use sha2::Digest;
+    use std::fmt::Write as _;
+    use ut_metalink::checksum::{ChecksumType, FileChecksum};
+    use ut_metalink::downloader::MetalinkDownloader;
+    use ut_metalink::parser::{MetalinkFile, MetalinkResource};
+
+    let good_sha = sha2::Sha256::digest(b"good content".as_slice())
+        .iter()
+        .fold(String::new(), |mut out, b| {
+            let _ = write!(out, "{:02x}", b);
+            out
+        });
+
+    let dl = MetalinkDownloader::new(|_url: &str, out: &std::path::Path| {
+        std::fs::write(out, b"tampered").map_err(ut_metalink::MetalinkError::Io)
+    });
+
+    let file = MetalinkFile {
+        name: "f.bin".into(),
+        size: None,
+        hashes: vec![FileChecksum {
+            hash_type: ChecksumType::Sha256,
+            expected: good_sha,
+        }],
+        pieces: vec![],
+        resources: vec![MetalinkResource {
+            url: "http://mirror1/f.bin".into(),
+            type_: None,
+            preference: Some(100),
+            max_connections: None,
+            location: None,
+        }],
+        identity: None,
+        version: None,
+        description: None,
+        signature: None,
+    };
+
+    let dir = std::env::temp_dir().join(format!("ml_nokeep_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(dl.download(&file, &dir).is_err());
+    assert!(
+        !dir.join("f.bin.badhash").exists(),
+        "default (no --keep-badhash) must delete the failed download"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
