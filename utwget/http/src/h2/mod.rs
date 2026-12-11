@@ -181,8 +181,16 @@ fn h2_runtime_or_err() -> H2Result<&'static Runtime> {
     if let Some(rt) = H2_RUNTIME.get() {
         return Ok(rt);
     }
+    // 审查 P2-3.14：worker 数从固定 2 提升为可用核数（封顶 8）——
+    // 全部 H2 连接驱动任务 + 被 block_on 的 future 共享这些线程，
+    // 2 线程在多主机并行递归下易饱和（is_healthy 的 500ms poll_ready
+    // cap 高负载下假阴性误杀连接）。块内 block_on 仍独占线程，但
+    // 驱动任务有独立余量。
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get().clamp(2, 8))
+        .unwrap_or(4);
     let rt = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
+        .worker_threads(workers)
         .enable_all()
         .build()?;
     let _ = H2_RUNTIME.set(rt); // 竞争时 set 失败方持有的 Runtime 随 `let _` 正常 drop，无泄漏
