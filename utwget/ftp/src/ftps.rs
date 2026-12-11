@@ -559,6 +559,8 @@ impl FtpsClient {
     fn read_response_from_stream(&self, stream: &mut TcpStream) -> Result<FtpResponse, FtpError> {
         // Helper: read one line (terminated by \n) from the TCP stream byte-by-byte
         // to avoid buffering data that belongs to the next response.
+        // 审查 P1-2.5：补齐与 plain FTP 相同的 8KB 单行上限——此前
+        // 1 字节循环读无 cap，恶意服务器发送无限长行耗尽内存。
         fn read_line(stream: &mut TcpStream) -> Result<String, FtpError> {
             let mut bytes = Vec::new();
             let mut buf = [0u8; 1];
@@ -573,6 +575,12 @@ impl FtpsClient {
                 bytes.push(buf[0]);
                 if buf[0] == b'\n' {
                     break;
+                }
+                if bytes.len() > crate::command::MAX_FTP_LINE_LEN {
+                    return Err(FtpError::ParseError(format!(
+                        "FTP response line too long (exceeds {} bytes)",
+                        crate::command::MAX_FTP_LINE_LEN
+                    )));
                 }
             }
             String::from_utf8(bytes)
@@ -888,6 +896,15 @@ impl FtpsClient {
             }
 
             // Try to parse a complete FTP response from the accumulated bytes.
+            // 审查 P1-2.5：补齐与 plain FTP 相同的 64KB 多行应答总量
+            // 上限——此前等待完整应答时无限累积解密明文（恶意服务器
+            // 持续发送无换行明文耗尽内存）。
+            if data.len() > crate::command::MAX_FTP_RESPONSE_SIZE {
+                return Err(FtpError::ParseError(format!(
+                    "FTP multi-line response too large (exceeds {} bytes)",
+                    crate::command::MAX_FTP_RESPONSE_SIZE
+                )));
+            }
             if let Some((response, consumed)) = parse_complete_response(&data) {
                 log::debug!(
                     "FTPS < {} {}",
@@ -1561,5 +1578,38 @@ impl Drop for FtpsClient {
     /// Automatically close the connection when dropped.
     fn drop(&mut self) {
         let _ = self.quit();
+    }
+}
+
+#[cfg(test)]
+mod read_line_cap_tests {
+    use super::FtpsClient;
+    use std::io::Write as _;
+
+    /// 回归（审查 P1-2.5）：FTPS 明文阶段 read_line 补齐 8KB 单行
+    /// 上限——恶意服务器发送超长欢迎行必须 ParseError 而非无限
+    /// 累积耗尽内存（plain FTP 路径有 8KB cap，此前 FTPS 两条读取
+    /// 路径都没有）。
+    #[test]
+    fn overlong_greeting_line_is_rejected() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let long_line = vec![b'A'; crate::command::MAX_FTP_LINE_LEN + 64];
+            let _ = s.write_all(&long_line);
+            let _ = s.flush();
+            // 保持连接到客户端断开（避免 EOF 竞态掩盖上限触发）。
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        });
+        let mut client = FtpsClient::new();
+        let err = client
+            .connect_explicit("127.0.0.1", port)
+            .expect_err("overlong greeting must be rejected");
+        assert!(
+            matches!(err, crate::FtpError::ParseError(ref m) if m.contains("too long")),
+            "got: {:?}",
+            err
+        );
     }
 }

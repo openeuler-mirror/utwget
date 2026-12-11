@@ -6,6 +6,13 @@
 
 use std::io;
 
+/// 审查 P1-2.5：FTP/FTPS 共享的 DoS 防护上限——单行 8KB、多行应答
+/// 总量 64KB（此前为 command.rs 内的局部常量，FTPS 两条读取路径
+/// 完全没有上限：恶意/被劫持的 FTPS 服务器发送无限长行耗尽内存）。
+pub const MAX_FTP_LINE_LEN: usize = 8 * 1024;
+/// 多行应答总量上限（DoS 防护，command.rs 与 ftps.rs 共享）。
+pub const MAX_FTP_RESPONSE_SIZE: usize = 64 * 1024;
+
 /// 审查 §4.4-F2：多行应答终行判定——RFC 959 要求 `NNN<SP>text`，
 /// 但现实服务器存在裸码终行（"226\r\n" 无尾随空格+文本）。两种
 /// 形态都识别；此前三处实现（command.rs / ftps.rs ×2）只认 "NNN "，
@@ -65,7 +72,6 @@ pub trait Transport {
     /// 多行应答中 `\n` 之后的字节会随 read 缓冲丢失——仅供测试的
     /// 非缓冲 Transport 使用）。
     fn read_line(&mut self) -> Result<Vec<u8>, FtpCommandError> {
-        const MAX_FTP_LINE_LEN: usize = 8 * 1024; // 8 KB per line (DoS guard)
         let mut line_bytes = Vec::new();
         let mut buf = [0u8; 256];
         loop {
@@ -365,7 +371,6 @@ impl FtpResponse {
 
         if trimmed.len() >= 4 && trimmed.as_bytes()[3] == b'-' {
             let mut all_lines = vec![trimmed[4..].to_string()];
-            const MAX_FTP_RESPONSE_SIZE: usize = 64 * 1024; // 64 KB total (DoS guard)
             let mut total_size = first_line.len();
             loop {
                 let line = Self::read_line_from(transport)?;
