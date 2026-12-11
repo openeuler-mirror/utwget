@@ -197,6 +197,10 @@ pub struct Retriever {
     /// a pathological server (deep tree) could overflow the stack. The
     /// registry's visited-check breaks *cycles*; this caps absolute depth.
     pub(crate) ftp_dir_depth: std::cell::Cell<u32>,
+    /// 审查 P2-3.5：FTP 控制连接会话缓存（GNU ccon 复用语义）——
+    /// 递归 FTP 每条目不再新建控制连接。取走/存回由 ftp.rs 的
+    /// `take_ftp_session`/`store_ftp_session` 管理。
+    pub(crate) ftp_session: Option<crate::ftp::FtpSession>,
     /// Redirect hops followed within the CURRENT redirect chain (session
     /// state). Arch 6.6-8: the `state.redirect_count` check in
     /// retrieve_inner never fired because every hop created a fresh
@@ -405,6 +409,7 @@ impl Retriever {
             chain_output_path: None,
             last_server_ip: std::cell::Cell::new(None),
             ftp_dir_depth: std::cell::Cell::new(0),
+            ftp_session: None,
         };
 
         #[cfg(feature = "warc")]

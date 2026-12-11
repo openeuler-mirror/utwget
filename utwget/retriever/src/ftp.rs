@@ -23,6 +23,84 @@ use crate::retriever::{filter_glob_entries, Retriever};
 use crate::types::{BodyResult, ProtocolState, RequestOptions, RetrieveError, RetrieveOutcome};
 use crate::utils::{apply_file_timestamp, enforce_connect_ssrf, ssrf_pinned_host};
 
+/// 审查 P2-3.5：FTP 控制连接会话缓存（GNU ccon 复用语义）——递归
+/// FTP 下载此前每条目新建控制连接（connect+login+type），大目录下
+/// 慢且对服务器不友好；wget 亦逐文件但复用连接。按
+/// (ftps, host, port, user, password) 键匹配复用；`noop` 探活失败
+/// → 丢弃重建；任何检索错误路径的客户端 drop 后缓存自然失效
+/// （保守重建）。
+#[allow(clippy::large_enum_variant)]
+pub(crate) enum FtpSession {
+    Plain {
+        client: ut_ftp::FtpClient,
+        host: String,
+        port: u16,
+        user: String,
+        password: String,
+    },
+    Tls {
+        client: ut_ftp::FtpsClient,
+        host: String,
+        port: u16,
+        user: String,
+        password: String,
+    },
+}
+
+impl FtpSession {
+    fn matches(&self, ftps: bool, host: &str, port: u16, user: &str, password: &str) -> bool {
+        match self {
+            FtpSession::Plain {
+                host: h,
+                port: p,
+                user: u,
+                password: pwd,
+                ..
+            } => !ftps && h == host && *p == port && u == user && pwd == password,
+            FtpSession::Tls {
+                host: h,
+                port: p,
+                user: u,
+                password: pwd,
+                ..
+            } => ftps && h == host && *p == port && u == user && pwd == password,
+        }
+    }
+
+    fn is_alive(&mut self) -> bool {
+        match self {
+            FtpSession::Plain { client, .. } => client.noop().is_ok(),
+            FtpSession::Tls { client, .. } => client.noop().is_ok(),
+        }
+    }
+}
+
+impl Retriever {
+    /// 审查 P2-3.5：取走匹配的缓存会话（NOOP 探活失败 → 丢弃返回
+    /// None，调用方新建）。`take` 语义：取走后缓存为空，调用方在
+    /// 检索成功路径存回、错误路径任其 drop（保守重建）。
+    pub(crate) fn take_ftp_session(
+        &mut self,
+        ftps: bool,
+        host: &str,
+        port: u16,
+        user: &str,
+        password: &str,
+    ) -> Option<crate::ftp::FtpSession> {
+        let mut cached = self.ftp_session.take()?;
+        if cached.matches(ftps, host, port, user, password) && cached.is_alive() {
+            Some(cached)
+        } else {
+            None
+        }
+    }
+
+    /// 审查 P2-3.5：存回缓存会话（连接保持打开，GNU ccon 语义）。
+    pub(crate) fn store_ftp_session(&mut self, session: crate::ftp::FtpSession) {
+        self.ftp_session = Some(session);
+    }
+}
+
 impl Retriever {
     /// Download an FTP directory: write the listing to `.listing`, then
     /// retrieve every entry — files directly, subdirectories recursively
@@ -298,60 +376,85 @@ impl Retriever {
                        This makes the FTPS connection vulnerable to MITM attacks."
                 );
             }
-            let ftps_cfg = ut_ftp::FtpsConfig {
-                verify_certificate: verify,
-                ca_cert: self.config.tls.ca_cert.clone(),
-                client_cert: self.config.tls.cert_file.clone(),
-                client_key: self.config.tls.private_key.clone(),
-                require_data_tls: !self.config.ftp.ftps_clear_data,
-                secure_protocol: self.config.tls.secure_protocol,
-                clear_data_connection: self.config.ftp.ftps_clear_data,
-                resume_ssl: self.config.ftp.ftps_resume_ssl,
-                active_mode: !self.config.ftp.passive,
-                // M20: FTPS now honors the same TLS policy as HTTPS.
-                crl_file: self.config.tls.crl_file.clone(),
-                pinned_pubkey: self.config.tls.pinned_pubkey.clone(),
-                ciphers: self.config.tls.ciphers.clone(),
-            };
-            let mut ftps_client = ut_ftp::FtpsClient::with_config(ftps_cfg)
-                .with_timeout(
-                    self.config
-                        .read_timeout
-                        .or(self.config.timeout)
-                        .unwrap_or(std::time::Duration::from_secs(60)),
-                )
-                .with_tcp_connector(build_ftps_connector(&self.config));
-
             // Connect-time SSRF enforcement (架构 SS-1)：FTPS 控制连接
             // 不经过 create_tcp_stream，需在连接前补检查。
             // 协议审查 F6：此前仅隐式 FTPS 分支有此检查——显式 FTPS
             // （AUTH TLS）与 glob 路径绕过连接期 SSRF 检查。
             enforce_connect_ssrf(&self.config, &url.host, port)?;
 
-            if self.config.ftp.ftps_implicit {
-                // Implicit FTPS: connect with TLS from the start
-                if let Err(e) = ftps_client.connect_implicit(&url.host, port) {
-                    let err = RetrieveError::Protocol(WgetError::FtpIo(format!(
-                        "FTPS connect error: {}",
-                        e
-                    )));
-                    return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
-                }
-            } else {
-                // Explicit FTPS: connect plain, then upgrade with AUTH TLS
-                if let Err(e) = ftps_client.connect_explicit(&url.host, port) {
-                    let err = RetrieveError::Protocol(WgetError::FtpIo(format!(
-                        "FTPS connect error: {}",
-                        e
-                    )));
-                    return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
-                }
-            }
-
-            if ftps_client.login(&user, &password).is_err() {
-                let err = RetrieveError::Protocol(WgetError::FtpLoginRefused);
-                return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
-            }
+            // 审查 P2-3.5：控制连接复用（GNU ccon）——匹配缓存会话
+            // 复用（NOOP 探活），否则新建并缓存。
+            let pinned_host = ssrf_pinned_host(&self.config, &url.host, port)?;
+            let mut ftps_client =
+                match self.take_ftp_session(true, &pinned_host, port, &user, &password) {
+                    Some(FtpSession::Tls { client, .. }) => {
+                        debug!("reusing cached FTPS control connection to {}", url.host);
+                        client
+                    }
+                    _ => {
+                        // 审查 P2-3.5：ftps_cfg 仅在新建时构造（复用路径
+                        // 不需要 TLS 配置）。
+                        let ftps_cfg = ut_ftp::FtpsConfig {
+                            verify_certificate: verify,
+                            ca_cert: self.config.tls.ca_cert.clone(),
+                            client_cert: self.config.tls.cert_file.clone(),
+                            client_key: self.config.tls.private_key.clone(),
+                            require_data_tls: !self.config.ftp.ftps_clear_data,
+                            secure_protocol: self.config.tls.secure_protocol,
+                            clear_data_connection: self.config.ftp.ftps_clear_data,
+                            resume_ssl: self.config.ftp.ftps_resume_ssl,
+                            active_mode: !self.config.ftp.passive,
+                            // M20: FTPS now honors the same TLS policy as HTTPS.
+                            crl_file: self.config.tls.crl_file.clone(),
+                            pinned_pubkey: self.config.tls.pinned_pubkey.clone(),
+                            ciphers: self.config.tls.ciphers.clone(),
+                        };
+                        let mut c = ut_ftp::FtpsClient::with_config(ftps_cfg)
+                            .with_timeout(
+                                self.config
+                                    .read_timeout
+                                    .or(self.config.timeout)
+                                    .unwrap_or(std::time::Duration::from_secs(60)),
+                            )
+                            .with_tcp_connector(build_ftps_connector(&self.config));
+                        if self.config.ftp.ftps_implicit {
+                            // Implicit FTPS: connect with TLS from the start
+                            if let Err(e) = c.connect_implicit(&url.host, port) {
+                                let err = RetrieveError::Protocol(WgetError::FtpIo(format!(
+                                    "FTPS connect error: {}",
+                                    e
+                                )));
+                                return self.ftps_fallback_to_plain(
+                                    err,
+                                    url,
+                                    opts,
+                                    state,
+                                    output_path,
+                                );
+                            }
+                        } else {
+                            // Explicit FTPS: connect plain, then upgrade with AUTH TLS
+                            if let Err(e) = c.connect_explicit(&url.host, port) {
+                                let err = RetrieveError::Protocol(WgetError::FtpIo(format!(
+                                    "FTPS connect error: {}",
+                                    e
+                                )));
+                                return self.ftps_fallback_to_plain(
+                                    err,
+                                    url,
+                                    opts,
+                                    state,
+                                    output_path,
+                                );
+                            }
+                        }
+                        if c.login(&user, &password).is_err() {
+                            let err = RetrieveError::Protocol(WgetError::FtpLoginRefused);
+                            return self.ftps_fallback_to_plain(err, url, opts, state, output_path);
+                        }
+                        c
+                    }
+                };
             ftps_client.type_binary().map_err(|e| {
                 RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e)))
             })?;
@@ -369,15 +472,12 @@ impl Retriever {
                 .map(ut_core::url::decode_iri)
                 .collect();
             if path_segments.len() > 1 {
-                for dir in &path_segments[..path_segments.len() - 1] {
-                    if let Err(e) = ftps_client.cwd(dir) {
-                        // Directory navigation failure is fatal (GNU wget
-                        // ftp.c:880-940 tries CWD then per-component CWD and
-                        // bails on error): continuing would run RETR in the
-                        // login directory and silently download a WRONG file
-                        // that happens to share the name.
-                        return Err(RetrieveError::Ftp(e));
-                    }
+                // 审查 P2-3.5：CWD 绝对路径——复用会话的登录目录未知
+                // （此前相对 CWD 依赖登录目录为 /）；绝对 CWD 对新建与
+                // 复用连接都正确（导航失败致命语义不变）。
+                let dir = format!("/{}", path_segments[..path_segments.len() - 1].join("/"));
+                if let Err(e) = ftps_client.cwd(&dir) {
+                    return Err(RetrieveError::Ftp(e));
                 }
             }
 
@@ -571,9 +671,15 @@ impl Retriever {
                 apply_file_timestamp(output_path, mdtm);
             }
 
-            ftps_client.quit().map_err(|e| {
-                RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS quit error: {}", e)))
-            })?;
+            // 审查 P2-3.5：连接不关闭，存回会话缓存（GNU ccon 语义）；
+            // 此前 quit 的错误还会把成功传输变成失败。
+            self.store_ftp_session(FtpSession::Tls {
+                client: ftps_client,
+                host: pinned_host,
+                port,
+                user,
+                password,
+            });
 
             let elapsed = start.elapsed();
             self.progress.finish(FinishStatus::Success {
@@ -613,16 +719,30 @@ impl Retriever {
             .read_timeout
             .or(self.config.timeout)
             .unwrap_or(std::time::Duration::from_secs(30));
-        let mut ftp_client = ut_ftp::FtpClient::new()
-            .with_passive(self.config.ftp.passive)
-            .with_timeout(ftp_timeout);
+        // 审查 P2-3.5：控制连接复用（GNU ccon）——匹配缓存会话复用
+        // （NOOP 探活），否则新建并缓存；递归 FTP 每条目不再新建
+        // 控制连接。会话先 take 出来避免与 self 的后续读借用冲突。
         let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
-        ftp_client.connect(&pinned_host, url.port).map_err(|e| {
-            RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e)))
-        })?;
-        ftp_client
-            .login(&user, &password)
-            .map_err(RetrieveError::Ftp)?;
+        let mut ftp_client =
+            match self.take_ftp_session(false, &pinned_host, url.port, &user, &password) {
+                Some(FtpSession::Plain { client, .. }) => {
+                    debug!("reusing cached FTP control connection to {}", url.host);
+                    client
+                }
+                _ => {
+                    let mut c = ut_ftp::FtpClient::new()
+                        .with_passive(self.config.ftp.passive)
+                        .with_timeout(ftp_timeout);
+                    c.connect(&pinned_host, url.port).map_err(|e| {
+                        RetrieveError::Protocol(WgetError::FtpIo(format!(
+                            "FTP connect error: {}",
+                            e
+                        )))
+                    })?;
+                    c.login(&user, &password).map_err(RetrieveError::Ftp)?;
+                    c
+                }
+            };
         ftp_client.type_binary().map_err(|e| {
             RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e)))
         })?;
@@ -637,14 +757,12 @@ impl Retriever {
             .map(ut_core::url::decode_iri)
             .collect();
         if path_segments.len() > 1 {
-            for dir in &path_segments[..path_segments.len() - 1] {
-                if let Err(e) = ftp_client.cwd(dir) {
-                    // Directory navigation failure is fatal (GNU wget
-                    // ftp.c:880-940): continuing would run RETR in the login
-                    // directory and silently download a WRONG file that
-                    // happens to share the name.
-                    return Err(RetrieveError::Ftp(e));
-                }
+            // 审查 P2-3.5：CWD 绝对路径——复用会话的登录目录未知
+            // （此前相对 CWD 依赖登录目录为 /）；绝对 CWD 对新建与
+            // 复用连接都正确（GNU ftp.c:880-940 导航失败致命语义不变）。
+            let dir = format!("/{}", path_segments[..path_segments.len() - 1].join("/"));
+            if let Err(e) = ftp_client.cwd(&dir) {
+                return Err(RetrieveError::Ftp(e));
             }
         }
 
@@ -814,9 +932,16 @@ impl Retriever {
         // Get server timestamp before closing connection
         let mdtm = ftp_client.mdtm(filename).ok().flatten();
 
-        ftp_client.quit().map_err(|e| {
-            RetrieveError::Protocol(WgetError::FtpIo(format!("FTP quit error: {}", e)))
-        })?;
+        // 审查 P2-3.5：连接不关闭，存回会话缓存（GNU ccon 语义）——
+        // 递归 FTP 的下一条目复用；此前 quit 的错误还会把成功传输
+        // 变成失败（quit 失败随会话关闭自然处理）。
+        self.store_ftp_session(FtpSession::Plain {
+            client: ftp_client,
+            host: pinned_host,
+            port: url.port,
+            user,
+            password,
+        });
 
         let elapsed = start.elapsed();
         self.progress.finish(FinishStatus::Success {
