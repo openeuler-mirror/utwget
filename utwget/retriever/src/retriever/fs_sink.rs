@@ -126,8 +126,11 @@ impl Retriever {
         let create_dirs = (self.config.recursive.enabled || self.config.force_directories)
             && !self.config.no_directories;
 
+        // 审查 P2-3.6：--default-page 接线（GNU url.c:1738-1749——
+        // index_filename 默认 "index.html"，opt.default_page 覆盖）。
+        // 此前硬编码，config.http.default_page 解析后无消费者。
         let file_name = if url.file.is_empty() {
-            "index.html".to_string()
+            self.config.http.default_page.clone()
         } else {
             url.file.clone()
         };
@@ -303,5 +306,47 @@ impl Retriever {
         if let Some(lm) = meta.last_modified {
             apply_file_timestamp(path, lm);
         }
+    }
+}
+
+#[cfg(test)]
+mod default_page_tests {
+    use super::*;
+    use ut_core::url::ParsedUrl;
+
+    fn retriever_with(default_page: Option<String>) -> Retriever {
+        let mut config = ut_core::Config::default();
+        if let Some(dp) = default_page {
+            config.http.default_page = dp;
+        }
+        let progress = Box::new(crate::progress_port::NoopProgress);
+        Retriever::new(std::sync::Arc::new(config), progress)
+    }
+
+    /// 回归（审查 P2-3.6）：--default-page 接线（GNU url.c:1738-1749
+    /// index_filename 默认 "index.html"，opt.default_page 覆盖）——
+    /// 此前硬编码，config 值无消费者。
+    #[test]
+    fn default_page_overrides_index_html() {
+        let r = retriever_with(Some("welcome.htm".into()));
+        let url = ParsedUrl::parse("http://example.com/dir/").unwrap();
+        let path = r.determine_output_path(&url).unwrap();
+        assert_eq!(path.file_name().unwrap(), "welcome.htm");
+    }
+
+    #[test]
+    fn default_page_default_is_index_html() {
+        let r = retriever_with(None);
+        let url = ParsedUrl::parse("http://example.com/dir/").unwrap();
+        let path = r.determine_output_path(&url).unwrap();
+        assert_eq!(path.file_name().unwrap(), "index.html");
+    }
+
+    #[test]
+    fn non_empty_file_part_ignores_default_page() {
+        let r = retriever_with(Some("welcome.htm".into()));
+        let url = ParsedUrl::parse("http://example.com/dir/page.html").unwrap();
+        let path = r.determine_output_path(&url).unwrap();
+        assert_eq!(path.file_name().unwrap(), "page.html");
     }
 }
