@@ -156,8 +156,16 @@ pub struct Args {
     pub no_clobber: bool,
 
     /// Allow downloads that would overwrite existing files (default).
-    #[arg(long = "clobber")]
-    pub clobber: bool,
+    /// GNU optional_argument（main.c:289）：`--clobber` = on，
+    /// `--clobber=off` = off（审查 P2-3.16——此前不接受 =off 形式）。
+    #[arg(
+        long = "clobber",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true",
+        value_parser = clap::builder::BoolishValueParser::new()
+    )]
+    pub clobber: Option<bool>,
 
     /// Remove file before overwriting (unlink instead of truncate).
     #[arg(long = "unlink")]
@@ -456,8 +464,16 @@ pub struct Args {
     pub no_parent: bool,
 
     /// Ascend to the parent directory when recursing (default).
-    #[arg(long = "parent")]
-    pub parent: bool,
+    /// GNU optional_argument（main.c:383）：`--parent` = on，
+    /// `--parent=off` = off（审查 P2-3.16）。
+    #[arg(
+        long = "parent",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true",
+        value_parser = clap::builder::BoolishValueParser::new()
+    )]
+    pub parent: Option<bool>,
 
     /// Comma-separated list of directories to include when recursing.
     #[arg(short = 'I', long = "include-directories")]
@@ -713,9 +729,9 @@ pub struct Args {
     pub proxy: bool,
 
     /// Save request/response data to WARC file (.warc.gz).
-    /// 审查 §5.2-a：--metalink-index（GNU cmd_number_inf）——处理
-    /// Metalink 中的第 N 个文件（1-based；缺省/0 = 全部）。
-    #[arg(long = "metalink-index")]
+    /// 审查 §5.2-a：--metalink-index（GNU cmd_number_inf init.c:1129-1137
+    /// ——inf = 0 = 全部）。
+    #[arg(long = "metalink-index", value_parser = parse_metalink_index)]
     pub metalink_index: Option<i32>,
 
     #[arg(long = "warc-file")]
@@ -1109,4 +1125,14 @@ pub fn declared_long_options() -> Vec<String> {
     cmd.get_arguments()
         .filter_map(|arg| arg.get_long().map(|s| s.to_string()))
         .collect()
+}
+
+/// 审查 P2-3.16：--metalink-index 支持 `inf`（GNU cmd_number_inf
+/// init.c:1129-1137——inf = 0 = 处理全部/选第一个好的）。
+fn parse_metalink_index(s: &str) -> Result<i32, String> {
+    if s.eq_ignore_ascii_case("inf") {
+        return Ok(0);
+    }
+    s.parse::<i32>()
+        .map_err(|e| format!("invalid metalink-index value '{}': {}", s, e))
 }

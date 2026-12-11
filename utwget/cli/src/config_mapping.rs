@@ -1233,11 +1233,20 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
     // ── 审查 §3.4-A7/M19：正向旗标显式消费 ──
     // 这些 default-on 选项的正向形式此前从未被读取（编译器静默、
     // 未来改默认值即成 bug）。全部映射到对应的 config 字段。
-    if args.clobber {
+    // 审查 P2-3.16：--clobber/--parent 为 optional_argument——
+    // None = 未给出，Some(true) = --clobber（on），Some(false) =
+    // --clobber=off（≡ --no-clobber）。
+    if args.clobber == Some(true) {
         config.noclobber = false;
     }
-    if args.parent {
+    if args.clobber == Some(false) {
+        config.noclobber = true;
+    }
+    if args.parent == Some(true) {
         config.recursive.no_parent = false;
+    }
+    if args.parent == Some(false) {
+        config.recursive.no_parent = true;
     }
     if args.host_directories {
         config.no_host_directories = false;
