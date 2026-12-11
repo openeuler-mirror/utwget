@@ -387,3 +387,53 @@ fn convert_links_preserves_latin1_bytes() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ============================================================================
+// 审查 P2-3.11：skip 属性不早退整个元素处理器
+// ============================================================================
+
+#[test]
+fn skip_attribute_does_not_abort_remaining_url_attributes() {
+    // 第一个 URL 属性为 javascript: 时 continue 到下一属性——此前
+    // return Ok(()) 退出整个元素处理器，同 tag 其余 URL 属性
+    // （如 <video src="javascript:.." poster="..."> 的 poster）不再
+    // 转换。
+    let dir = std::env::temp_dir().join(format!("conv_skip_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let html =
+        br#"<html><body><video src="javascript:void(0)" poster="http://x.com/poster.png"></video></body></html>"#;
+    std::fs::write(dir.join("poster.png"), b"png").unwrap();
+    let in_path = dir.join("page.html");
+    std::fs::write(&in_path, html).unwrap();
+
+    let mut url_to_local = std::collections::HashMap::new();
+    url_to_local.insert(
+        "http://x.com/poster.png".to_string(),
+        "poster.png".to_string(),
+    );
+
+    let converter = ut_html::LinkConverter::new();
+    let opts = ut_html::ConvertOptions {
+        convert_to_relative: true,
+        convert_file_only: false,
+        nullify_base: false,
+        backup_converted: false,
+    };
+    converter
+        .convert_links_with_base(
+            in_path.to_str().unwrap(),
+            &url_to_local,
+            &opts,
+            Some("http://x.com/page.html"),
+        )
+        .unwrap();
+
+    let converted = std::fs::read_to_string(&in_path).unwrap();
+    assert!(
+        !converted.contains("http://x.com/poster.png"),
+        "poster (second URL attribute) must be converted despite the skipped src, got: {}",
+        converted
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
