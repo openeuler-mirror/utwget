@@ -16,8 +16,8 @@ use crate::protocol::apply_rate_limit;
 use crate::response::{read_response_head, stream_response_body, IO_BUFFER_SIZE};
 use crate::types::{
     content_type_is_css, content_type_is_html, determine_document_flags, parse_http_date,
-    BodyResult, DocumentFlags, ProtocolState, RequestOptions, ResponseMeta, RetrieveError,
-    RetrieveOutcome,
+    BodyResult, DocumentFlags, HeadProbe, ProtocolState, RequestOptions, ResponseMeta,
+    RetrieveError, RetrieveOutcome,
 };
 use crate::utils::resolve_proxy;
 use crate::FinishStatus;
@@ -1092,6 +1092,46 @@ impl Retriever {
     /// # Returns
     ///
     /// A `ResponseMeta` with parsed metadata.
+    /// 审查 P2-3.9：`--metalink-over-http` 的 HEAD 元数据探测（GNU
+    /// texi:524-527 "Issues HTTP HEAD request instead of GET"、http.c
+    /// send_head_first + METALINK_METADATA）——此前全量 GET 后才嗅探，
+    /// 存在元数据时白白下载整个文件。HEAD 响应头即元数据（无 body
+    /// 下载）；Cookie/HSTS 处理与主路径一致。重定向/非 2xx 响应的
+    /// 头部原样返回，由调用方判定（重定向场景回退普通 GET，其重定向
+    /// 处理与主路径一致）。
+    ///
+    /// # Errors
+    ///
+    /// 连接/协议错误经 `WgetError` 返回（调用方回退普通 GET）。
+    pub fn retrieve_head_probe(&mut self, url: &str) -> Result<HeadProbe, WgetError> {
+        let parsed = ParsedUrl::parse(url).map_err(RetrieveError::Protocol)?;
+        let opts = RequestOptions {
+            method: ut_core::types::HttpMethod::Head,
+            ..Default::default()
+        };
+        let (_cookie_str, _creds, req) = self.prepare_request(&parsed, &opts);
+        let response = self.send_request(&parsed, &req).map_err(WgetError::from)?;
+        // HEAD 响应 body 为空（RFC 9110 §9.3.2）——排空后连接回池。
+        self.discard_pending_body(&response, 64 * 1024);
+        self.update_session_state(&parsed, &response);
+        Ok(HeadProbe {
+            status: response.status_code,
+            content_type: response.headers.content_type().map(|s| s.to_string()),
+            link_headers: response
+                .headers
+                .get_all("Link")
+                .into_iter()
+                .map(|s| s.to_string())
+                .collect(),
+            digest_headers: response
+                .headers
+                .get_all("Digest")
+                .into_iter()
+                .map(|s| s.to_string())
+                .collect(),
+        })
+    }
+
     pub(crate) fn http_response_to_meta(
         &self,
         response: &HttpResponse,

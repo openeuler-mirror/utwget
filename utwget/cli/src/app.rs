@@ -899,77 +899,129 @@ impl App {
         let over_http = self.config.metalink.over_http;
         if over_http {
             for url_str in urls {
-                // Download and check for Metalink headers
                 let parsed =
                     ParsedUrl::parse(url_str).map_err(|e| WgetError::UrlParse(format!("{}", e)))?;
 
-                match self.retriever.retrieve(&parsed.display_with_credentials()) {
-                    Ok(RetrieveOutcome::Success(body_result)) => {
-                        if let Some(ref local_file) = body_result.local_file {
-                            // Metalink detection mirrors GNU wget (http.c:2702):
-                            // the authoritative signal is the response
-                            // Content-Type `application/metalink4+xml`
-                            // (also accept the v3 type and .meta4/.metalink
-                            // extensions as fallback).
-                            let ct = body_result
-                                .content_type
-                                .as_deref()
-                                .unwrap_or("")
-                                .split(';')
-                                .next()
-                                .unwrap_or("")
-                                .trim()
-                                .to_ascii_lowercase();
-                            let ext = local_file
-                                .extension()
-                                .and_then(|e| e.to_str())
-                                .map(|e| e.to_lowercase());
+                // 审查 P2-3.9：HEAD-first（GNU texi:524-527 "Issues HTTP
+                // HEAD request instead of GET"、http.c
+                // send_head_first+METALINK_METADATA）——先以 HEAD 提取
+                // 元数据再决定路径；此前全量 GET 后才嗅探（存在元数据
+                // 时白白下载整个文件）。
+                let probe = match self.retriever.retrieve_head_probe(url_str) {
+                    Ok(p) => Some(p),
+                    Err(e) => {
+                        // HEAD 失败 → 回退普通 GET（GNU http.c:4551-4557
+                        // HEAD 500/501 与失败均回退）。
+                        if self.config.verbose >= 1 {
+                            eprintln!("utwget: HEAD probe failed for {}: {}", url_str, e);
+                        }
+                        None
+                    }
+                };
 
-                            let ct_is_metalink = ct == "application/metalink4+xml"
-                                || ct == "application/metalink+xml";
-                            let ext_is_metalink = ext.as_deref() == Some("metalink")
-                                || ext.as_deref() == Some("meta4");
-
-                            if ct_is_metalink || ext_is_metalink {
-                                return self.process_metalink_file(local_file, &output_dir);
-                            }
-
-                            // 审查 §5.2-a：RFC 6249 Metalink/HTTP——Link 头
-                            // （rel=duplicate 镜像）与 Digest 头
-                            // （RFC 3230 校验和）为权威信号（GNU
-                            // metalink_from_http http.c:2644-2710）——此前
-                            // 只嗅探 Content-Type 与扩展名。
-                            if !body_result.link_headers.is_empty()
-                                || !body_result.digest_headers.is_empty()
-                            {
-                                if let Some(mfile) = build_metalink_from_http(
-                                    local_file.to_string_lossy().as_ref(),
-                                    &body_result.link_headers,
-                                    &body_result.digest_headers,
-                                ) {
-                                    eprintln!(
-                                        "{}",
-                                        crate::i18n::translate_with_args(
-                                            "utwget.metalink_http_info",
-                                            &[
-                                                ("mirrors", mfile.resources.len().to_string()),
-                                                ("digests", mfile.hashes.len().to_string()),
-                                            ]
-                                        )
-                                    );
-                                    return self.process_metalink_files(vec![mfile], &output_dir);
-                                }
-                            }
+                if let Some(ref probe) = probe {
+                    // RFC 6249 Link/Digest 头 → Metalink 模式（GNU
+                    // "Metalink headers found. Switching to Metalink mode."，
+                    // http.c:4534-4536）。
+                    if !probe.link_headers.is_empty() || !probe.digest_headers.is_empty() {
+                        let local_name = self
+                            .retriever
+                            .output_name_for_url(&parsed.display())
+                            .unwrap_or_else(|_| "metalink-file".to_string());
+                        if let Some(mfile) = build_metalink_from_http(
+                            &local_name,
+                            &probe.link_headers,
+                            &probe.digest_headers,
+                        ) {
+                            eprintln!(
+                                "{}",
+                                crate::i18n::translate_with_args(
+                                    "utwget.metalink_http_info",
+                                    &[
+                                        ("mirrors", mfile.resources.len().to_string()),
+                                        ("digests", mfile.hashes.len().to_string()),
+                                    ]
+                                )
+                            );
+                            return self.process_metalink_files(vec![mfile], &output_dir);
                         }
                     }
-                    Err(e) => {
-                        if self.config.verbose >= 1 {
-                            eprintln!("utwget: error downloading {}: {}", url_str, e);
+                    // Content-Type 是 .meta4 文档 → 该 URL 的 body 是
+                    // metalink 文档 → GET 后按 .meta4 处理。
+                    let ct = probe
+                        .content_type
+                        .as_deref()
+                        .unwrap_or("")
+                        .split(';')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_ascii_lowercase();
+                    if ct == "application/metalink4+xml" || ct == "application/metalink+xml" {
+                        match self.retriever.retrieve(&parsed.display_with_credentials()) {
+                            Ok(RetrieveOutcome::Success(body_result)) => {
+                                if let Some(ref local_file) = body_result.local_file {
+                                    return self.process_metalink_file(local_file, &output_dir);
+                                }
+                            }
+                            Err(e) => {
+                                if self.config.verbose >= 1 {
+                                    eprintln!("utwget: error downloading {}: {}", url_str, e);
+                                }
+                                return Ok(ExitStatus::Error);
+                            }
+                            _ => {}
                         }
+                        continue;
+                    }
+                    // HEAD 500/501 → 回退普通 GET（GNU http.c:4551-4557）。
+                    if probe.status == 500 || probe.status == 501 {
+                        // fall through to ordinary download below
+                    } else {
+                        // 审查 P2-3.9：无有效 Metalink 元数据 → 回退普通
+                        // HTTP 下载（GNU texi:527 / http.c:4524-4530
+                        // "Could not find Metalink data in HTTP response.
+                        // Downloading file using HTTP GET."）。此前全量
+                        // GET 后嗅探、无回退语义。
+                        match self.retriever.retrieve(&parsed.display_with_credentials()) {
+                            Ok(RetrieveOutcome::Success(_)) => {}
+                            Err(e) => {
+                                let wg_err: WgetError = e.into();
+                                if self.config.verbose >= 1 {
+                                    eprintln!("utwget: error downloading {}: {}", url_str, wg_err);
+                                }
+                                self.worst_status = ExitStatus::aggregate(
+                                    self.worst_status,
+                                    ExitStatus::from_error(&wg_err),
+                                );
+                            }
+                            _ => {}
+                        }
+                        continue;
+                    }
+                }
+
+                // HEAD 探测失败（连接错误等）→ 回退普通 GET 下载。
+                match self.retriever.retrieve(&parsed.display_with_credentials()) {
+                    Ok(RetrieveOutcome::Success(_)) => {}
+                    Err(e) => {
+                        let wg_err: WgetError = e.into();
+                        if self.config.verbose >= 1 {
+                            eprintln!("utwget: error downloading {}: {}", url_str, wg_err);
+                        }
+                        self.worst_status = ExitStatus::aggregate(
+                            self.worst_status,
+                            ExitStatus::from_error(&wg_err),
+                        );
                     }
                     _ => {}
                 }
             }
+            return Ok(if self.worst_status > ExitStatus::Success {
+                self.worst_status
+            } else {
+                ExitStatus::Success
+            });
         }
 
         // Process URLs as Metalink files directly

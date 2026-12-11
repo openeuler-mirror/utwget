@@ -720,10 +720,12 @@ fn apply_recursive_options(config: &mut ut_core::Config, args: &Args) -> Result<
         match robots.to_ascii_lowercase().as_str() {
             "on" | "yes" | "1" => config.recursive.use_robots = true,
             "off" | "no" | "0" => config.recursive.use_robots = false,
-            other => return Err(format!(
+            other => {
+                return Err(format!(
                 "invalid --robots value '{}'; expected on or off (the robots variable is boolean)",
                 other
-            )),
+            ))
+            }
         }
     }
 
