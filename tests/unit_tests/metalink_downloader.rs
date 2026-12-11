@@ -252,3 +252,61 @@ fn without_keep_badhash_deletes() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ============================================================================
+// 审查 P2-3.8：preferred-location 是同级 tiebreak 而非硬过滤
+// ============================================================================
+
+fn resource(url: &str, preference: i32, location: Option<&str>) -> ut_metalink::parser::MetalinkResource {
+    ut_metalink::parser::MetalinkResource {
+        url: url.into(),
+        type_: None,
+        preference: Some(preference),
+        max_connections: None,
+        location: location.map(Into::into),
+    }
+}
+
+/// GNU metalink_res_cmp（metalink.c:1247-1267）：preference 降序 →
+/// location 仅在同级 tiebreak 前置——此前任一本地镜像存在即完全
+/// 丢弃其他镜像。
+#[test]
+fn preferred_location_ties_break_same_preference() {
+    use ut_metalink::downloader::MetalinkDownloader;
+
+    let dl = MetalinkDownloader::new(|_u: &str, _p: &std::path::Path| {
+        Ok(())
+    })
+    .with_location("CN");
+    let resources = vec![
+        resource("http://de.example.com/f", 50, Some("DE")),
+        resource("http://cn.example.com/f", 50, Some("CN")),
+        resource("http://us.example.com/f", 50, Some("US")),
+    ];
+    let ordered = dl.select_best_resources(&resources).unwrap();
+    assert_eq!(ordered.len(), 3, "location must NOT drop other mirrors");
+    assert_eq!(ordered[0].url, "http://cn.example.com/f", "local mirror first among equals");
+}
+
+/// preference 更高的远端镜像必须排在 preference 更低的本地镜像之前
+/// ——此前本地镜像存在即丢弃高 preference 远端。
+#[test]
+fn preferred_location_does_not_drop_higher_preference_remote() {
+    use ut_metalink::downloader::MetalinkDownloader;
+
+    let dl = MetalinkDownloader::new(|_u: &str, _p: &std::path::Path| {
+        Ok(())
+    })
+    .with_location("CN");
+    let resources = vec![
+        resource("http://cn.example.com/f", 10, Some("CN")),
+        resource("http://us.example.com/f", 100, Some("US")),
+    ];
+    let ordered = dl.select_best_resources(&resources).unwrap();
+    assert_eq!(ordered.len(), 2, "location must NOT drop other mirrors");
+    assert_eq!(
+        ordered[0].url, "http://us.example.com/f",
+        "higher preference dominates location (GNU metalink_res_cmp)"
+    );
+    assert_eq!(ordered[1].url, "http://cn.example.com/f");
+}
