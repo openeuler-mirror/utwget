@@ -714,3 +714,20 @@ fn inline_requisite_oversteps_two_pseudo_levels() {
         "md+3 must be rejected"
     );
 }
+
+#[test]
+fn registry_and_queue_share_url_key_space() {
+    use std::path::Path;
+    use ut_retriever::url_queue;
+    use ut_retriever::DownloadRegistry;
+
+    let mut reg = DownloadRegistry::new();
+    reg.register_download("HTTP://Example.com:80/a/page#frag", Path::new("page"));
+    // Registry canonicalizes scheme case, default port and fragment...
+    assert!(reg.is_downloaded("http://example.com/a/page"));
+    // ...identically to the queue normalizer.
+    assert_eq!(
+        url_queue::normalize("HTTP://Example.com:80/a/page#frag"),
+        "http://example.com/a/page"
+    );
+}

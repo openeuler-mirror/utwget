@@ -200,28 +200,28 @@ fn test_merge_from_directory() {
 #[test]
 fn test_to_filename_simple() {
     let url = ParsedUrl::parse("http://example.com/file.txt").unwrap();
-    let filename = url.to_filename(true);
+    let filename = url.to_filename();
     assert_eq!(filename.to_str().unwrap(), "file.txt");
 }
 
 #[test]
 fn test_to_filename_default_index() {
     let url = ParsedUrl::parse("http://example.com/").unwrap();
-    let filename = url.to_filename(true);
+    let filename = url.to_filename();
     assert_eq!(filename.to_str().unwrap(), "index.html");
 }
 
 #[test]
 fn test_to_filename_deep_path() {
     let url = ParsedUrl::parse("http://example.com/a/b/c/file.txt").unwrap();
-    let filename = url.to_filename(true);
+    let filename = url.to_filename();
     assert_eq!(filename.to_str().unwrap(), "file.txt");
 }
 
 #[test]
 fn test_to_filename_with_query() {
     let url = ParsedUrl::parse("http://example.com/file.txt?v=1").unwrap();
-    let filename = url.to_filename(true);
+    let filename = url.to_filename();
     // Query string should not affect filename
     assert_eq!(filename.to_str().unwrap(), "file.txt");
 }
@@ -311,6 +311,27 @@ fn test_url_display_with_user_info() {
     assert_eq!(
         url.display_with_credentials(),
         "http://user:pass@example.com/path"
+    );
+}
+
+#[test]
+fn test_display_with_credentials_percent_encodes_userinfo() {
+    // Percent-escapes decode on parse...
+    let url = ParsedUrl::parse("http://user:p%2Fss%40word@example.com/path").unwrap();
+    assert_eq!(
+        url.password.as_deref().map(String::as_str),
+        Some("p/ss@word")
+    );
+    // ...and re-encode on render so the URL stays well-formed and re-parses.
+    assert_eq!(
+        url.display_with_credentials(),
+        "http://user:p%2Fss%40word@example.com/path"
+    );
+    let reparsed = ParsedUrl::parse(&url.display_with_credentials()).unwrap();
+    assert_eq!(reparsed.host, "example.com");
+    assert_eq!(
+        reparsed.password.as_deref().map(String::as_str),
+        Some("p/ss@word")
     );
 }
 
