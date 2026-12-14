@@ -18,6 +18,16 @@ use ut_core::WgetError;
 use ut_http::request::HttpRequest;
 use ut_http::response::HttpResponse;
 
+/// Writes to stderr, ignoring errors such as a broken pipe, so that piping
+/// output into a consumer that closes early (e.g. `| head`) does not abort
+/// the process with a panic.
+fn write_status(args: std::fmt::Arguments<'_>) {
+    use std::io::Write as _;
+    let mut stderr = std::io::stderr();
+    let _ = stderr.write_fmt(args);
+    let _ = stderr.flush();
+}
+
 impl Retriever {
     /// 请求阶段 UI：时间戳行、--debug 请求头打印（脱敏）、DNS 解析与
     /// 连接显示。纯显示，无状态修改。
@@ -25,14 +35,18 @@ impl Retriever {
         if !self.config.quiet && self.config.verbose > 0 {
             let now = Local::now();
             let display_url = url.display().trim_end_matches('#').to_string();
-            eprintln!("--{}--  {}", now.format("%Y-%m-%d %H:%M:%S"), display_url);
+            write_status(format_args!(
+                "--{}--  {}\n",
+                now.format("%Y-%m-%d %H:%M:%S"),
+                display_url
+            ));
         }
 
         // Debug: show request headers (mask sensitive values)
         if self.config.debug {
-            eprintln!("---请求头---");
-            eprintln!("{} {} HTTP/1.1", req.method, req.path);
-            eprintln!("Host: {}", url.host);
+            write_status(format_args!("---请求头---\n"));
+            write_status(format_args!("{} {} HTTP/1.1\n", req.method, req.path));
+            write_status(format_args!("Host: {}\n", url.host));
             for (key, value) in req.headers.iter() {
                 let display_value = if key.eq_ignore_ascii_case("Authorization")
                     || key.eq_ignore_ascii_case("Proxy-Authorization")
@@ -54,20 +68,20 @@ impl Retriever {
                 } else {
                     value.clone()
                 };
-                eprintln!("{}: {}", key, display_value);
+                write_status(format_args!("{}: {}\n", key, display_value));
             }
-            eprintln!("---请求头结束---");
+            write_status(format_args!("---请求头结束---\n"));
         }
 
         if !self.config.quiet && self.config.verbose > 0 {
             let host = &url.host;
             let port = url.port;
             if url.host.parse::<std::net::IpAddr>().is_ok() {
-                eprintln!("正在连接 {}|{}|:{}... ", host, host, port);
-                eprintln!("已连接。");
+                write_status(format_args!("正在连接 {}|{}|:{}... \n", host, host, port));
+                write_status(format_args!("已连接。\n"));
                 return;
             }
-            eprint!("正在解析主机 {} ({})... ", host, host);
+            write_status(format_args!("正在解析主机 {} ({})... ", host, host));
             // Resolve through the shared DNS cache (M24): the display path
             // previously called to_socket_addrs() directly, doubling every
             // download's DNS traffic (the connect path caches; this one
@@ -100,17 +114,20 @@ impl Retriever {
                 Ok(addrs) => {
                     let ip_list: Vec<String> = addrs.iter().map(|a| a.ip().to_string()).collect();
                     let first = ip_list.first().cloned().unwrap_or_default();
-                    eprintln!("{}", ip_list.join(", "));
+                    write_status(format_args!("{}\n", ip_list.join(", ")));
                     first
                 }
                 Err(_) => {
-                    eprintln!("（解析失败）");
+                    write_status(format_args!("（解析失败）\n"));
                     String::new()
                 }
             };
 
-            eprint!("正在连接 {} ({})|{}|:{}... ", host, host, first_ip, port);
-            eprintln!("已连接。");
+            write_status(format_args!(
+                "正在连接 {} ({})|{}|:{}... ",
+                host, host, first_ip, port
+            ));
+            write_status(format_args!("已连接。\n"));
         }
     }
 
@@ -118,20 +135,20 @@ impl Retriever {
     ///
     pub(crate) fn log_response_phase(&self, response: &HttpResponse) {
         if self.config.debug {
-            eprintln!("---响应头---");
-            eprintln!(
-                "{} {} {}",
+            write_status(format_args!("---响应头---\n"));
+            write_status(format_args!(
+                "{} {} {}\n",
                 response.version, response.status_code, response.reason
-            );
+            ));
             for (key, value) in response.headers.iter() {
                 let display = if key.eq_ignore_ascii_case("set-cookie") {
                     crate::utils::redact_set_cookie_value(value)
                 } else {
                     value.clone()
                 };
-                eprintln!("{}: {}", key, display);
+                write_status(format_args!("{}: {}\n", key, display));
             }
-            eprintln!("---响应头结束---");
+            write_status(format_args!("---响应头结束---\n"));
         }
 
         // Show server response headers if --server-response is enabled.
@@ -140,17 +157,17 @@ impl Retriever {
         // print_response_line), so --server-response bypasses --quiet:
         // "  " as the prefix to print_server_response).
         if self.config.server_response {
-            eprintln!(
-                "  {} {} {}",
+            write_status(format_args!(
+                "  {} {} {}\n",
                 response.version, response.status_code, response.reason
-            );
+            ));
             for (key, value) in response.headers.iter() {
                 let display = if key.eq_ignore_ascii_case("set-cookie") {
                     crate::utils::redact_set_cookie_value(value)
                 } else {
                     value.clone()
                 };
-                eprintln!("  {}: {}", key, display);
+                write_status(format_args!("  {}: {}\n", key, display));
             }
         }
     }
@@ -168,15 +185,15 @@ impl Retriever {
                 let ct = response.headers.content_type().unwrap_or("unknown");
                 let remaining = resume_from;
                 if remaining > 0 && len > remaining {
-                    eprintln!(
-                        "长度：{} ({})，剩余 {} [{}]",
+                    write_status(format_args!(
+                        "长度：{} ({})，剩余 {} [{}]\n",
                         len,
                         human,
                         len - remaining,
                         ct
-                    );
+                    ));
                 } else {
-                    eprintln!("长度：{} ({}) [{}]", len, human, ct);
+                    write_status(format_args!("长度：{} ({}) [{}]\n", len, human, ct));
                 }
             }
 
@@ -187,7 +204,7 @@ impl Retriever {
             } else {
                 format!("\"{}\"", output_path.display())
             };
-            eprintln!("正在保存至: {}", display_target);
+            write_status(format_args!("正在保存至: {}\n", display_target));
         }
     }
 
@@ -206,14 +223,14 @@ impl Retriever {
         if !self.config.quiet && self.config.verbose == 0 {
             let total_shown = resp_meta.content_length.unwrap_or(body_bytes_read);
             let ts = Local::now().format("%Y-%m-%d %H:%M:%S");
-            eprintln!(
-                "{} URL:{} [{}/{}] -> \"{}\" [1]",
+            write_status(format_args!(
+                "{} URL:{} [{}/{}] -> \"{}\" [1]\n",
                 ts,
                 url.display(),
                 body_bytes_read,
                 total_shown,
                 output_path.display()
-            );
+            ));
         }
         self.progress.finish(FinishStatus::Success {
             downloaded: body_bytes_read + self.transfer_resume_for_bar.take().unwrap_or(0),

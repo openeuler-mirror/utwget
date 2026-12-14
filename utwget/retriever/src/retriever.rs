@@ -237,10 +237,14 @@ impl Retriever {
                                     "cookie file {} is world-writable; refusing to load (security)",
                                     cookie_file.display()
                                 );
-                                eprintln!(
-                                    "utwget: WARNING: cookie file {} is world-writable; refusing to load (security)",
-                                    cookie_file.display()
-                                );
+                                {
+                                    use std::io::Write as _;
+                                    let _ = writeln!(
+                                        std::io::stderr(),
+                                        "utwget: WARNING: cookie file {} is world-writable; refusing to load (security)",
+                                        cookie_file.display()
+                                    );
+                                }
                                 return jar;
                             }
                         }

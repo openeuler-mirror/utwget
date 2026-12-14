@@ -700,7 +700,14 @@ impl Retriever {
             })));
         }
         // "Remote file exists.").
-        eprintln!("{}", ut_core::i18n::translate("utwget.spider_exists"));
+        {
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
+                "{}",
+                ut_core::i18n::translate("utwget.spider_exists")
+            );
+        }
 
         let ct = response.headers.content_type().map(|s| s.to_string());
         let doc_may_contain_links =
@@ -969,11 +976,15 @@ impl Retriever {
                         ip,
                         redirect_url.display()
                     );
-                    eprintln!(
-                        "utwget: WARNING: redirect to private/loopback IP {} (potential SSRF): {}",
-                        ip,
-                        redirect_url.display()
-                    );
+                    {
+                        use std::io::Write as _;
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "utwget: WARNING: redirect to private/loopback IP {} (potential SSRF): {}",
+                            ip,
+                            redirect_url.display()
+                        );
+                    }
 
                     // --block-private-redirects: 阻断重定向到私有 IP
                     if self.config.block_private_redirects {

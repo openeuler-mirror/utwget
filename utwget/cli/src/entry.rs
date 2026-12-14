@@ -232,6 +232,30 @@ macro_rules! safe_println {
     }};
 }
 
+/// Converts a broken-pipe panic (a stdout/stderr write racing a consumer that
+/// closed the pipe, e.g. piping into `head`) into a quiet exit instead of the
+/// default panic exit code 101.
+fn install_broken_pipe_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if is_broken_pipe_panic(info) {
+            std::process::exit(1);
+        }
+        default_hook(info);
+    }));
+}
+
+fn is_broken_pipe_panic(info: &std::panic::PanicHookInfo<'_>) -> bool {
+    let payload = info.payload();
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        return s.contains("Broken pipe");
+    }
+    if let Some(s) = payload.downcast_ref::<String>() {
+        return s.contains("Broken pipe");
+    }
+    info.to_string().contains("Broken pipe")
+}
+
 /// Logger wrapper that tees diagnostics into the WARC log capture buffer
 /// while delegating display to env_logger with its original env-driven
 /// filter. See `cli_main` for the rationale .
@@ -407,6 +431,8 @@ pub fn apply_cli_positional(
 }
 
 pub fn cli_main() -> ExitCode {
+    install_broken_pipe_panic_hook();
+
     // Initialize locale based on system language
     crate::i18n::init_locale();
 
