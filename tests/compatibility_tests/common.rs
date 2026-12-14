@@ -13,6 +13,11 @@ pub const WGET_ORIGINAL: &str = "/usr/local/bin/wget";
 
 /// 获取 utwget 二进制路径
 fn get_utwget_binary() -> PathBuf {
+    // 审查 5-2：CARGO_BIN_EXE_utwget 优先（cargo 为同包集成测试目标
+    // 设置，fresh checkout 也有正确路径）；其余候选回退。
+    if let Ok(exe) = std::env::var("CARGO_BIN_EXE_utwget") {
+        return PathBuf::from(exe);
+    }
     // 尝试几个可能的路径
     let candidates = [
         // 1. CARGO_MANIFEST_DIR 环境变量指向的项目根目录
@@ -308,7 +313,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_context_creation() {
         let ctx = TestContext::new("test_context").expect("Failed to create context");
         assert!(ctx.wget_dir.exists());
@@ -316,7 +320,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_wget_version() {
         let ctx = TestContext::new("version").expect("Failed to create context");
         let result = ctx.run_wget(&["--version"]).expect("Failed to run wget");
@@ -325,7 +328,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_utwget_version() {
         let ctx = TestContext::new("version").expect("Failed to create context");
         let result = ctx

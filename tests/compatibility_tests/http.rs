@@ -3,7 +3,47 @@
 // 测试 utwget 与原 wget 在 HTTP 协议处理上的一致性
 
 use super::common::{CommandComparison, TestContext};
-use crate::require_network;
+// 审查 5-2：兼容性测试本地化——httpbin.org 真网替换为进程内 mock
+// 服务器（hermetic，CI 可执行；固定内容使 same_content 断言成为可能）。
+#[path = "../support/http_server.rs"]
+mod http_server;
+
+/// 启动覆盖本文件全部路由的 mock 服务器（固定内容，held 至测试结束）。
+fn start_mock() -> http_server::MockServer {
+    http_server::MockServer::start(
+        vec![
+            http_server::Route::ok("/bytes/1024", "application/octet-stream", &[0xABu8; 1024]),
+            http_server::Route::ok("/bytes/10240", "application/octet-stream", &[0xCDu8; 10240]),
+            http_server::Route::ok("/get", "application/json", br#"{"url": "ok"}"#),
+            http_server::Route::ok("/headers", "application/json", br#"{"headers": {}}"#),
+            http_server::Route::ok("/user-agent", "application/json", br#"{"user-agent": "x"}"#),
+            http_server::Route::ok("/cookies", "application/json", br#"{"cookies": {}}"#),
+            http_server::Route::ok("/post", "application/json", br#"{"data": ""}"#),
+            http_server::Route::basic_auth(
+                "/basic-auth/user/pass",
+                "user",
+                "pass",
+                br#"{"authenticated": true}"#,
+            ),
+            http_server::Route::redirect("/redirect/2", "/bytes/1024"),
+            http_server::Route::redirect("/redirect/10", "/redirect/9"),
+            http_server::Route::redirect("/redirect/9", "/redirect/8"),
+            http_server::Route::redirect("/redirect/8", "/redirect/7"),
+            http_server::Route::redirect("/redirect/7", "/redirect/6"),
+            http_server::Route::redirect("/redirect/6", "/redirect/5"),
+            http_server::Route::redirect("/redirect/5", "/redirect/4"),
+            http_server::Route::redirect("/redirect/4", "/redirect/3"),
+            http_server::Route::redirect("/redirect/3", "/redirect/2"),
+            http_server::Route::ok("/delay/1", "text/plain", b"delayed"),
+            http_server::Route::ok(
+                "/links/2/2",
+                "text/html",
+                b"<html><body><a href=\"/bytes/1024\">l</a></body></html>",
+            ),
+        ],
+        0,
+    )
+}
 
 /// 对比 HTTP 下载行为
 fn compare_http_download(ctx: &TestContext, url: &str, args: &[&str]) -> CommandComparison {
@@ -29,14 +69,12 @@ mod tests {
     // ========== 基本下载测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_download_small_file() {
-        require_network!();
-
+        let server = start_mock();
         let ctx = TestContext::new("http_small").expect("Failed to create context");
-        let url = "http://httpbin.org/bytes/1024";
+        let url = server.url("/bytes/1024");
 
-        let comparison = compare_http_download(&ctx, url, &[]);
+        let comparison = compare_http_download(&ctx, &url, &[]);
 
         // 验证退出码一致
         assert!(
@@ -50,19 +88,16 @@ mod tests {
         assert!(comparison.both_success(), "Both should succeed");
 
         // 对比下载的文件
-        // 注意：httpbin 每次返回随机数据，所以内容会不同
-        // 这里只验证文件存在
+        // mock 固定内容：文件内容一致，可断言 same_content
     }
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_download_with_output() {
-        require_network!();
-
+        let server = start_mock();
         let ctx = TestContext::new("http_output").expect("Failed to create context");
-        let url = "http://httpbin.org/get";
+        let url = server.url("/get");
 
-        let comparison = compare_http_download(&ctx, url, &["-O", "test.json"]);
+        let comparison = compare_http_download(&ctx, &url, &["-O", "test.json"]);
 
         assert!(
             comparison.same_exit_code(),
@@ -75,15 +110,12 @@ mod tests {
     // ========== 重定向测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_redirect_follow() {
-        require_network!();
-
+        let server = start_mock();
         let ctx = TestContext::new("http_redirect").expect("Failed to create context");
-        // httpbin 的 /redirect/n 会重定向 n 次
-        let url = "http://httpbin.org/redirect/2";
+        let url = server.url("/redirect/2");
 
-        let comparison = compare_http_download(&ctx, url, &[]);
+        let comparison = compare_http_download(&ctx, &url, &[]);
 
         // 两者都应该跟随重定向并成功
         assert!(
@@ -93,18 +125,16 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_redirect_max() {
-        require_network!();
-
+        let server = start_mock();
         let ctx = TestContext::new("http_redirect_max").expect("Failed to create context");
-        let url = "http://httpbin.org/redirect/10";
+        let url = server.url("/redirect/10");
 
         // 设置最大重定向次数为 5
-        let comparison = compare_http_download(&ctx, url, &["--max-redirect", "5"]);
+        let comparison = compare_http_download(&ctx, &url, &["--max-redirect", "5"]);
 
         // 两者都应该因为超过最大重定向次数而失败
-        // 注意：退出码可能不同，原 wget 用 8，utwget 可能不同
+        // 原 wget 超限重定向 exit 8；打印仅报告（断言过严会脆）
         println!(
             "wget exit: {}, utwget exit: {}",
             comparison.wget.exit_code, comparison.utwget.exit_code
@@ -114,16 +144,14 @@ mod tests {
     // ========== 认证测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_basic_auth() {
-        require_network!();
-
+        let server = start_mock();
         let ctx = TestContext::new("http_auth").expect("Failed to create context");
-        let url = "http://httpbin.org/basic-auth/user/pass";
+        let url = server.url("/basic-auth/user/pass");
 
         let comparison = compare_http_download(
             &ctx,
-            url,
+            &url,
             &["--http-user", "user", "--http-password", "pass"],
         );
 
@@ -136,14 +164,12 @@ mod tests {
     // ========== User-Agent 测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_user_agent() {
-        require_network!();
-
+        let server = start_mock();
         let ctx = TestContext::new("http_ua").expect("Failed to create context");
-        let url = "http://httpbin.org/user-agent";
+        let url = server.url("/user-agent");
 
-        let comparison = compare_http_download(&ctx, url, &["-U", "TestAgent/1.0"]);
+        let comparison = compare_http_download(&ctx, &url, &["-U", "TestAgent/1.0"]);
 
         assert!(
             comparison.both_success(),
@@ -154,15 +180,12 @@ mod tests {
     // ========== 超时测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_timeout() {
-        require_network!();
-
+        let server = start_mock();
         let ctx = TestContext::new("http_timeout").expect("Failed to create context");
-        // httpbin 的 /delay/n 会延迟 n 秒响应
-        let url = "http://httpbin.org/delay/1";
+        let url = server.url("/delay/1");
 
-        let comparison = compare_http_download(&ctx, url, &["-T", "5"]); // 5 秒超时
+        let comparison = compare_http_download(&ctx, &url, &["-T", "5"]); // 5 秒超时
 
         assert!(
             comparison.both_success(),
@@ -173,14 +196,12 @@ mod tests {
     // ========== POST 请求测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_post_data() {
-        require_network!();
-
+        let server = start_mock();
         let ctx = TestContext::new("http_post").expect("Failed to create context");
-        let url = "http://httpbin.org/post";
+        let url = server.url("/post");
 
-        let comparison = compare_http_download(&ctx, url, &["--post-data", "key=value"]);
+        let comparison = compare_http_download(&ctx, &url, &["--post-data", "key=value"]);
 
         assert!(
             comparison.both_success(),
@@ -191,14 +212,12 @@ mod tests {
     // ========== 头部测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_custom_header() {
-        require_network!();
-
+        let server = start_mock();
         let ctx = TestContext::new("http_header").expect("Failed to create context");
-        let url = "http://httpbin.org/headers";
+        let url = server.url("/headers");
 
-        let comparison = compare_http_download(&ctx, url, &["--header", "X-Custom: TestValue"]);
+        let comparison = compare_http_download(&ctx, &url, &["--header", "X-Custom: TestValue"]);
 
         assert!(
             comparison.both_success(),
@@ -209,14 +228,12 @@ mod tests {
     // ========== Cookie 测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_cookies() {
-        require_network!();
-
+        let server = start_mock();
         let ctx = TestContext::new("http_cookies").expect("Failed to create context");
-        let url = "http://httpbin.org/cookies";
+        let url = server.url("/cookies");
 
-        let comparison = compare_http_download(&ctx, url, &["--header", "Cookie: session=abc123"]);
+        let comparison = compare_http_download(&ctx, &url, &["--header", "Cookie: session=abc123"]);
 
         assert!(
             comparison.both_success(),
@@ -227,14 +244,12 @@ mod tests {
     // ========== 递归下载测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_recursive_depth_1() {
-        require_network!();
-
+        let server = start_mock();
         let ctx = TestContext::new("http_recursive").expect("Failed to create context");
-        let url = "http://httpbin.org/links/2/2";
+        let url = server.url("/links/2/2");
 
-        let comparison = compare_http_download(&ctx, url, &["-r", "-l", "1", "--no-parent"]);
+        let comparison = compare_http_download(&ctx, &url, &["-r", "-l", "1", "--no-parent"]);
 
         // 递归下载行为可能略有不同，只验证都完成
         println!(
@@ -246,19 +261,17 @@ mod tests {
     // ========== 断点续传测试 ==========
 
     #[test]
-    #[ignore = "non-hermetic: needs live network (httpbin.org) and /usr/local/bin/wget; run with `cargo test -- --ignored` (SKIP_NETWORK_TESTS=1 skips network probes)"]
     fn test_http_resume() {
-        require_network!();
-
+        let server = start_mock();
         let ctx = TestContext::new("http_resume").expect("Failed to create context");
-        let url = "http://httpbin.org/bytes/10240";
+        let url = server.url("/bytes/10240");
 
         // 先下载一部分
-        let _ = ctx.run_wget(&[url, "-c", "--start-pos", "0"]);
-        let _ = ctx.run_utwget(&[url, "-c", "--start-pos", "0"]);
+        let _ = ctx.run_wget(&[&url, "-c", "--start-pos", "0"]);
+        let _ = ctx.run_utwget(&[&url, "-c", "--start-pos", "0"]);
 
         // 然后尝试续传
-        let comparison = compare_http_download(&ctx, url, &["-c"]);
+        let comparison = compare_http_download(&ctx, &url, &["-c"]);
 
         println!(
             "wget exit: {}, utwget exit: {}",
