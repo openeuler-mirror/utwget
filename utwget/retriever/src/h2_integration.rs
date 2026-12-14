@@ -45,6 +45,26 @@ pub fn h2_pool() -> &'static H2ConnectionPool {
     H2_POOL.get_or_init(|| H2ConnectionPool::new(H2_POOL_MAX_ENTRIES))
 }
 
+/// Pool key for `host:port` under the active TLS policy. Including the policy
+/// prevents a connection negotiated under one trust/verification policy
+/// (e.g. `--no-check-certificate`, a custom CA) from being reused under a
+/// different one.
+fn h2_pool_key(host: &str, port: u16, config: &Config) -> String {
+    let t = &config.tls;
+    format!(
+        "{}\u{1}{}\u{1}{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        host,
+        port,
+        t.check_certificate,
+        t.ca_cert,
+        t.ca_directory,
+        t.cert_file,
+        t.private_key,
+        t.secure_protocol,
+        t.ciphers,
+    )
+}
+
 /// Returns the process-wide tokio runtime for HTTP/2 operations.
 ///
 /// Delegates to `ut_http::h2::shared_h2_runtime()` — the single tokio runtime in the process .
@@ -179,6 +199,8 @@ pub struct H2Retriever {
     port: u16,
     /// Whether the connection is still considered reusable (no error occurred).
     reusable: bool,
+    /// Pool key under which this connection is returned (host + TLS policy).
+    pool_key: String,
 }
 
 impl H2Retriever {
@@ -199,9 +221,10 @@ impl H2Retriever {
     pub fn connect(url: &ParsedUrl, config: &Config) -> Result<Self, RetrieveError> {
         let host = url.host.clone();
         let port = url.port;
+        let pool_key = h2_pool_key(&host, port, config);
 
         // Try to reuse a pooled HTTP/2 connection first (multiplexing).
-        if let Some(mut client) = h2_pool().take(&host, port) {
+        if let Some(mut client) = h2_pool().take(&pool_key, port) {
             if client.is_healthy() {
                 debug!("reusing pooled HTTP/2 connection to {}:{}", host, port);
                 return Ok(H2Retriever {
@@ -209,6 +232,7 @@ impl H2Retriever {
                     host,
                     port,
                     reusable: true,
+                    pool_key,
                 });
             }
             debug!(
@@ -230,19 +254,21 @@ impl H2Retriever {
             None
         };
 
-        match proxy {
+        let mut retriever = match proxy {
             Some(proxy) => {
                 debug!(
                     "attempting HTTP/2 connection via proxy {}:{}",
                     proxy.host, proxy.port
                 );
-                Self::connect_via_proxy(&host, port, config, proxy)
+                Self::connect_via_proxy(&host, port, config, proxy)?
             }
             None => {
                 debug!("attempting HTTP/2 connection to {}:{}", host, port);
-                Self::connect_direct(&host, port, config)
+                Self::connect_direct(&host, port, config)?
             }
-        }
+        };
+        retriever.pool_key = pool_key;
+        Ok(retriever)
     }
 
     /// Create a direct HTTP/2 connection (no proxy).
@@ -286,6 +312,7 @@ impl H2Retriever {
             host: host.to_string(),
             port,
             reusable: true,
+            pool_key: String::new(),
         })
     }
 
@@ -491,6 +518,7 @@ impl H2Retriever {
             host: host.to_string(),
             port,
             reusable: true,
+            pool_key: String::new(),
         })
     }
 
@@ -644,7 +672,7 @@ impl Drop for H2Retriever {
                 "returning HTTP/2 connection to pool for {}:{}",
                 self.host, self.port
             );
-            h2_pool().put(self.host.clone(), self.port, client);
+            h2_pool().put(self.pool_key.clone(), self.port, client);
         }
     }
 }
