@@ -37,6 +37,10 @@ mod ftps;
 mod html_converter;
 #[path = "unit_tests/html_extractor.rs"]
 mod html_extractor;
+#[path = "unit_tests/internal/cli_link_convert.rs"]
+mod internal_cli_link_convert;
+#[path = "unit_tests/internal/cli_value_parsers.rs"]
+mod internal_cli_value_parsers;
 #[path = "unit_tests/internal/core_error.rs"]
 mod internal_core_error;
 #[path = "unit_tests/internal/core_hsts.rs"]
@@ -55,6 +59,10 @@ mod internal_ftp_data_conn;
 mod internal_ftp_listing;
 #[path = "unit_tests/internal/ftps.rs"]
 mod internal_ftps;
+#[path = "unit_tests/internal/html_converter.rs"]
+mod internal_html_converter;
+#[path = "unit_tests/internal/html_extractor.rs"]
+mod internal_html_extractor;
 #[path = "unit_tests/internal/http_auth_mod.rs"]
 mod internal_http_auth_mod;
 #[path = "unit_tests/internal/http_chunked.rs"]
@@ -67,12 +75,16 @@ mod internal_http_response;
 mod internal_net_tls_impl;
 #[path = "unit_tests/internal/net_tls_policies.rs"]
 mod internal_net_tls_policies;
+#[path = "unit_tests/internal/progress_status.rs"]
+mod internal_progress_status;
 #[path = "unit_tests/internal/retriever_dns.rs"]
 mod internal_retriever_dns;
 #[path = "unit_tests/internal/retriever_download_registry.rs"]
 mod internal_retriever_download_registry;
 #[path = "unit_tests/internal/retriever_fs_sink.rs"]
 mod internal_retriever_fs_sink;
+#[path = "unit_tests/internal/retriever_ftp.rs"]
+mod internal_retriever_ftp;
 #[path = "unit_tests/internal/retriever_progress_port.rs"]
 mod internal_retriever_progress_port;
 #[path = "unit_tests/internal/retriever_response.rs"]
