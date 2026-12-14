@@ -17,6 +17,14 @@ mod internal_core_error;
 mod internal_core_url;
 #[path = "unit_tests/internal/core_hsts.rs"]
 mod internal_core_hsts;
+#[path = "unit_tests/internal/http_request.rs"]
+mod internal_http_request;
+#[path = "unit_tests/internal/http_response.rs"]
+mod internal_http_response;
+#[path = "unit_tests/internal/http_chunked.rs"]
+mod internal_http_chunked;
+#[path = "unit_tests/internal/http_auth_mod.rs"]
+mod internal_http_auth_mod;
 #[path = "unit_tests/cli_wgetrc.rs"]
 mod cli_wgetrc;
 #[path = "unit_tests/connection_pool.rs"]
