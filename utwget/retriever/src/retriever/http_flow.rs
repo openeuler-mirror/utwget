@@ -670,7 +670,7 @@ impl Retriever {
             } else {
                 0
             };
-            self.chain_output_path = Some(output_path.to_path_buf());
+            self.chain.output_path = Some(output_path.to_path_buf());
         }
 
         Ok((output_path, effective_resume_pos))
@@ -896,9 +896,9 @@ impl Retriever {
         // below previously never accumulated; chain_redirect_count
         // survives across retrieve_with_retry calls within one chain
         // (reset only at chain start in retrieve()).
-        self.chain_redirect_count += 1;
-        if self.chain_redirect_count > self.config.max_redirect {
-            self.chain_redirect_count = 0; // next independent download starts clean
+        self.chain.redirect_count += 1;
+        if self.chain.redirect_count > self.config.max_redirect {
+            self.chain.redirect_count = 0; // next independent download starts clean
             return Err(RetrieveError::Response(WgetError::TooManyRedirects {
                 max: self.config.max_redirect,
             }));
@@ -919,18 +919,18 @@ impl Retriever {
                     "{} redirect for POST: follow-up will use GET without body",
                     response.status_code
                 );
-                self.redirect_get_method_urls.insert(redirect_url.display());
+                self.chain.get_method_urls.insert(redirect_url.display());
                 // the session flag so the downgrade survives an HSTS
                 // scheme rewrite of the target URL between hops.
-                self.redirect_method_suspended = true;
+                self.chain.method_suspended = true;
             }
             // For non-POST methods with 303, also downgrade to GET.
             if opts.method != ut_core::types::HttpMethod::Get
                 && opts.method != ut_core::types::HttpMethod::Head
                 && response.status_code == 303
             {
-                self.redirect_get_method_urls.insert(redirect_url.display());
-                self.redirect_method_suspended = true;
+                self.chain.get_method_urls.insert(redirect_url.display());
+                self.chain.method_suspended = true;
             }
 
             // Security: block HTTPS -> HTTP downgrade when --https-only is set

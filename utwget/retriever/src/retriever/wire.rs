@@ -77,8 +77,7 @@ impl Retriever {
         // processed, and enforced here for the follow-up request. The
         // session-level flag additionally covers the case where HSTS rewrote
         // the scheme between hops (the URL-keyed check would miss).
-        if self.redirect_method_suspended || self.redirect_get_method_urls.contains(&url.display())
-        {
+        if self.chain.method_suspended || self.chain.get_method_urls.contains(&url.display()) {
             opts.method = ut_core::types::HttpMethod::Get;
             opts.post_data = None;
             opts.body_data = None;
@@ -103,7 +102,8 @@ impl Retriever {
         // "always re-download" behavior is preserved.
         if self.config.timestamping && self.config.if_modified_since {
             let target = self
-                .chain_output_path
+                .chain
+                .output_path
                 .clone()
                 .or_else(|| self.determine_output_path(url).ok());
             if let Some(path) = target {

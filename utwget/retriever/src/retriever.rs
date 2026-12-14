@@ -174,28 +174,27 @@ pub struct Retriever {
     /// registry's visited-check breaks *cycles*; this caps absolute depth.
     pub(crate) ftp_dir_depth: std::cell::Cell<u32>,
     pub(crate) ftp_session: Option<crate::ftp::FtpSession>,
-    /// Redirect hops followed within the CURRENT redirect chain (session
-    /// state). Arch 6.6-8: the `state.redirect_count` check in
-    /// retrieve_inner never fired because every hop created a fresh
-    /// ProtocolState; the session-level counter makes the
-    /// --max-redirect guard real at the retriever layer too (the CLI layer
-    /// counts separately and remains authoritative for exit codes).
-    chain_redirect_count: u32,
-    chain_output_path: Option<std::path::PathBuf>,
+    /// State for the current redirect chain (hop counter, resolved output
+    /// path, and the method-downgrade bookkeeping).
+    chain: RedirectChain,
     /// Hosts (host:port) that completed a successful Basic 401 exchange.
     /// Later requests to these hosts send Basic credentials preemptively,
     basic_authed_hosts: std::collections::HashSet<String>,
-    /// URLs that were redirected from a POST/非GET request with 301/302/303,
-    /// and therefore must be fetched with GET (and without body), per RFC 9110.
-    redirect_get_method_urls: std::collections::HashSet<String>,
-    /// Session-level "method suspended" flag for the current redirect chain
-    /// the whole chain). Unlike the URL-keyed set above, this survives an
-    /// HSTS http→https rewrite between hops: the set is keyed by the
-    /// redirect target string recorded BEFORE the rewrite, while
-    /// build_request_options checks the effective (post-rewrite) URL —
-    /// a mismatch re-attached the POST body and replayed it (P1-13).
-    /// Cleared at every chain start and by `clear_redirect_state`.
-    redirect_method_suspended: bool,
+}
+
+/// State scoped to a single redirect chain.
+#[derive(Default)]
+struct RedirectChain {
+    /// Redirect hops followed within the current chain.
+    redirect_count: u32,
+    /// Output path resolved for the current chain.
+    output_path: Option<std::path::PathBuf>,
+    /// URLs redirected from a POST/non-GET request with 301/302/303, which
+    /// must therefore be fetched with GET (and without body), per RFC 9110.
+    get_method_urls: std::collections::HashSet<String>,
+    /// Chain-level "method suspended" flag (survives an HSTS http→https
+    /// rewrite between hops, where the URL-keyed set would not match).
+    method_suspended: bool,
 }
 
 impl Retriever {
@@ -367,10 +366,7 @@ impl Retriever {
             retry_resume_from: None,
             transfer_was_decompressed: false,
             basic_authed_hosts: std::collections::HashSet::new(),
-            redirect_get_method_urls: std::collections::HashSet::new(),
-            redirect_method_suspended: false,
-            chain_redirect_count: 0,
-            chain_output_path: None,
+            chain: RedirectChain::default(),
             last_server_ip: std::cell::Cell::new(None),
             ftp_dir_depth: std::cell::Cell::new(0),
             ftp_session: None,
@@ -449,8 +445,8 @@ impl Retriever {
         // Independent download: the redirect chain (counter, output path and
         // method-downgrade set) starts fresh. Redirect follow-ups go through
         // `retrieve_with_retry`, which preserves this state across hops.
-        self.chain_redirect_count = 0;
-        self.chain_output_path = None;
+        self.chain.redirect_count = 0;
+        self.chain.output_path = None;
         self.clear_redirect_state();
         let parsed = ParsedUrl::parse(url).map_err(RetrieveError::Protocol)?;
         self.retrieve_parsed(&parsed, None)
@@ -572,11 +568,11 @@ impl Retriever {
             url
         };
 
-        let output_path = match self.chain_output_path.clone() {
+        let output_path = match self.chain.output_path.clone() {
             Some(p) => p,
             None => {
                 let p = self.determine_output_path(path_source_url)?;
-                self.chain_output_path = Some(p.clone());
+                self.chain.output_path = Some(p.clone());
                 p
             }
         };
@@ -797,8 +793,8 @@ impl Retriever {
     /// redirect follow-up) to prevent the `redirect_get_method_urls` set
     /// from a previous download bleeding into a new one.
     pub fn clear_redirect_state(&mut self) {
-        self.redirect_get_method_urls.clear();
-        self.redirect_method_suspended = false;
+        self.chain.get_method_urls.clear();
+        self.chain.method_suspended = false;
     }
 
     /// Get a reference to the application configuration.
@@ -807,7 +803,7 @@ impl Retriever {
     }
 
     pub(crate) fn chain_output_path(&self) -> Option<std::path::PathBuf> {
-        self.chain_output_path.clone()
+        self.chain.output_path.clone()
     }
 
     /// Temporarily override `output_document` for an internal sub-fetch
