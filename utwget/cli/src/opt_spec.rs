@@ -304,3 +304,165 @@ pub fn apply_negation(config: &mut Config, name: &str) -> bool {
         None => false,
     }
 }
+
+/// A wgetrc `key = on|off` boolean option.
+pub struct OnOffSpec {
+    /// Accepted key spellings (post-`normalize_wgetrc_key`).
+    pub names: &'static [&'static str],
+    /// Apply the boolean to the configuration.
+    pub apply: fn(&mut Config, bool),
+}
+
+/// Build the `ONOFF` table from `["name", "alias"] => |config, flag| { .. }`
+/// entries. The parameter identifiers are supplied by the call site so the
+/// body resolves them without macro hygiene surprises.
+macro_rules! onoff_table {
+    ($([$($name:literal),+ $(,)?] => |$c:ident, $f:ident| $body:block),* $(,)?) => {
+        &[
+            $(
+                OnOffSpec {
+                    names: &[$($name),+],
+                    apply: { fn setter($c: &mut Config, $f: bool) $body setter },
+                }
+            ),*
+        ]
+    };
+}
+
+/// Declarative wgetrc `on`/`off` table (single source for boolean wgetrc
+/// variables). Simple field assignment options are exact aliases of their CLI
+/// counterparts; the special cases (inverted fields, `mirror`, feature-gated
+/// `hsts`, ...) carry their bespoke bodies verbatim.
+pub const ONOFF: &[OnOffSpec] = onoff_table! {
+    ["verbose"] => |c, flag| {
+        if flag {
+            c.verbose = c.verbose.max(1);
+        } else {
+            c.verbose = 0;
+        }
+    },
+    ["quiet"] => |c, flag| { c.quiet = flag; },
+    ["timestamping"] => |c, flag| { c.timestamping = flag; },
+    ["noclobber", "no_clobber", "no-clobber"] => |c, flag| { c.noclobber = flag; },
+    ["continue_download", "continue-download", "continue"] => |c, flag| { c.continue_download = flag; },
+    ["background"] => |c, flag| { c.background = flag; },
+    ["debug"] => |c, flag| { c.debug = flag; },
+    ["server_response", "server-response"] => |c, flag| { c.server_response = flag; },
+    ["force_html", "force-html"] => |c, flag| { c.force_html = flag; },
+    ["recursive"] => |c, flag| { c.recursive.enabled = flag; },
+    ["page_requisites", "page-requisites"] => |c, flag| { c.page_requisites = flag; },
+    ["delete_after", "delete-after"] => |c, flag| { c.delete_after = flag; },
+    ["convert_links", "convert-links"] => |c, flag| { c.convert_links = flag; },
+    ["backup_converted", "backup-converted"] => |c, flag| { c.backup_converted = flag; },
+    ["adjust_extension", "adjust-extension"] => |c, flag| { c.adjust_extension = flag; },
+    ["random_wait", "random-wait"] => |c, flag| { c.random_wait = flag; },
+    ["retry_connrefused", "retry-connrefused"] => |c, flag| { c.retry_connrefused = flag; },
+    ["spider"] => |c, flag| { c.recursive.spider = flag; },
+    ["content_disposition", "content-disposition"] => |c, flag| { c.content_disposition = flag; },
+    ["auth_without_challenge", "auth-without-challenge", "auth_no_challenge"] => |c, flag| { c.auth_without_challenge = flag; },
+    ["if_modified_since", "if-modified-since"] => |c, flag| { c.if_modified_since = flag; },
+    ["use_server_timestamps", "use-server-timestamps"] => |c, flag| { c.use_server_timestamps = flag; },
+    ["save_headers", "save-headers"] => |c, flag| { c.http.save_headers = flag; },
+    ["content_on_error", "content-on-error"] => |c, flag| { c.http.content_on_error = flag; },
+    ["https_only", "https-only"] => |c, flag| { c.http.https_only = flag; },
+    ["span_hosts", "span-hosts"] => |c, flag| { c.recursive.span_hosts = flag; },
+    ["relative"] => |c, flag| { c.recursive.relative_only = flag; },
+    ["no_parent", "no-parent"] => |c, flag| { c.recursive.no_parent = flag; },
+    ["follow_ftp", "follow-ftp"] => |c, flag| { c.ftp.follow_ftp = flag; },
+    ["no_host_directories", "no-host-directories"] => |c, flag| { c.no_host_directories = flag; },
+    ["protocol_directories", "protocol-directories"] => |c, flag| { c.protocol_directories = flag; },
+    ["check_certificate", "check-certificate"] => |c, flag| {
+        c.tls.check_certificate = if flag {
+            ut_core::CheckCertMode::On
+        } else {
+            ut_core::CheckCertMode::Off
+        };
+    },
+    ["keep_alive", "keep-alive", "http_keep_alive"] => |c, flag| { c.http.keep_alive = flag; },
+    ["cookies"] => |c, flag| { c.cookie.enabled = flag; },
+    ["keep_session_cookies", "keep-session-cookies"] => |c, flag| { c.cookie.keep_session_cookies = flag; },
+    ["glob"] => |c, flag| { c.ftp.glob = flag; },
+    ["passive_ftp", "passive-ftp"] => |c, flag| { c.ftp.passive = flag; },
+    ["remove_listing", "remove-listing"] => |c, flag| { c.ftp.remove_listing = flag; },
+    ["convert_file_only", "convert-file-only", "convertfileonly"] => |c, flag| { c.convert_file_only = flag; },
+    ["preserve_permissions", "preserve-permissions", "preservepermissions"] => |c, flag| { c.preserve_permissions = flag; },
+    ["add_host_dir", "add-host-dir", "addhostdir"] => |c, flag| { c.no_host_directories = !flag; },
+    ["warc_cdx", "warc-cdx", "warccdx"] => |c, flag| { c.warc.cdx = flag; },
+    ["warc_compression", "warc-compression", "warccompression"] => |c, flag| { c.warc.compression = flag; },
+    ["warc_digests", "warc-digests", "warcdigests"] => |c, flag| { c.warc.digests = flag; },
+    ["warc_keep_log", "warc-keep-log", "warckeeplog"] => |c, flag| { c.warc.keep_log = flag; },
+    ["retrieve_symlinks", "retr-symlinks", "retr_symlinks"] => |c, flag| { c.ftp.retrieve_symlinks = flag; },
+    ["htmlify"] => |c, flag| { c.ftp.htmlify = flag; },
+    ["use_proxy", "useproxy"] => |c, flag| { c.proxy.use_proxy = flag; },
+    ["netrc"] => |c, flag| { c.use_netrc = flag; },
+    ["mirror"] => |c, flag| {
+        if flag {
+            c.recursive.enabled = true;
+            c.timestamping = true;
+            c.recursive.max_level = None;
+            c.ftp.remove_listing = false;
+        }
+    },
+    ["unlink"] => |c, flag| { c.unlink = flag; },
+    ["xattr"] => |c, flag| { c.xattr = flag; },
+    ["metalink_over_http", "metalink-over-http"] => |c, flag| { c.metalink.over_http = flag; },
+    ["show_progress", "show-progress"] => |c, flag| { c.progress.force_noscroll = !flag; },
+    ["iri"] => |c, flag| { c.iri.enabled = flag; },
+    ["cache"] => |c, flag| { c.http.no_cache = !flag; },
+    ["dirstruct", "dir_struct"] => |c, flag| {
+        if !flag {
+            c.no_directories = true;
+        }
+    },
+    ["inet4only", "inet4-only"] => |c, flag| {
+        if flag {
+            c.force_ipv4 = true;
+        }
+    },
+    ["inet6only", "inet6-only"] => |c, flag| {
+        if flag {
+            c.force_ipv6 = true;
+        }
+    },
+    ["hsts"] => |c, flag| {
+        #[cfg(feature = "hsts")]
+        {
+            c.hsts.enabled = flag;
+        }
+        #[cfg(not(feature = "hsts"))]
+        {
+            let _ = (c, flag);
+        }
+    },
+    ["dns_cache"] => |c, flag| { c.no_dns_cache = !flag; },
+    ["no_hsts", "no-hsts"] => |c, flag| {
+        #[cfg(feature = "hsts")]
+        {
+            c.hsts.enabled = !flag;
+        }
+        #[cfg(not(feature = "hsts"))]
+        {
+            let _ = (c, flag);
+        }
+    },
+    ["robots"] => |c, flag| { c.recursive.use_robots = flag; },
+    ["trust_server_names", "trust-server-names"] => |c, flag| { c.trust_server_names = flag; },
+    ["always-rest"] => |c, flag| { c.continue_download = flag; },
+    ["ftps-implicit"] => |c, flag| { c.ftp.ftps_implicit = flag; },
+    ["ftps-resume-ssl"] => |c, flag| { c.ftp.ftps_resume_ssl = flag; },
+    ["ftps-clear-data-connection"] => |c, flag| { c.ftp.ftps_clear_data = flag; },
+    ["ftps-fallback-to-ftp"] => |c, flag| { c.ftp.ftps_fallback = flag; },
+    ["keep-badhash"] => |c, flag| { c.metalink.keep_badhash = flag; },
+};
+
+/// Apply a wgetrc `key = on|off` boolean. Returns `false` when the key is not
+/// a known boolean option.
+pub fn apply_onoff(config: &mut Config, name: &str, flag: bool) -> bool {
+    match ONOFF.iter().find(|spec| spec.names.contains(&name)) {
+        Some(spec) => {
+            (spec.apply)(config, flag);
+            true
+        }
+        None => false,
+    }
+}
