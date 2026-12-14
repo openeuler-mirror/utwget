@@ -121,16 +121,6 @@ pub fn parse_complete_response(data: &[u8]) -> Option<(FtpResponse, usize)> {
     }
     let code: u16 = first_line[..3].parse().ok()?;
 
-    let classify = |code: u16| -> (bool, bool, bool, bool, bool) {
-        (
-            (100..200).contains(&code),
-            (200..300).contains(&code),
-            (300..400).contains(&code),
-            (400..500).contains(&code),
-            (500..600).contains(&code),
-        )
-    };
-
     // Single-line response: "NNN ..." (no '-' after code, or line too short)
     if first_line.len() < 4 || first_line.as_bytes()[3] != b'-' {
         let text = if first_line.len() > 4 {
@@ -139,7 +129,7 @@ pub fn parse_complete_response(data: &[u8]) -> Option<(FtpResponse, usize)> {
             String::new()
         };
         let text_clone = text.clone();
-        let (ppc, pco, pi, tn, pn) = classify(code);
+        let (ppc, pco, pi, tn, pn) = crate::command::classify_ftp_code(code);
         return Some((
             FtpResponse {
                 code,
@@ -171,7 +161,7 @@ pub fn parse_complete_response(data: &[u8]) -> Option<(FtpResponse, usize)> {
         lines.push(line.to_string());
     }
     let text = lines.join("\n");
-    let (ppc, pco, pi, tn, pn) = classify(code);
+    let (ppc, pco, pi, tn, pn) = crate::command::classify_ftp_code(code);
     Some((
         FtpResponse {
             code,
@@ -602,16 +592,6 @@ impl FtpsClient {
             .map_err(|_| FtpError::ParseError(format!("invalid code: {}", &trimmed[..3])))?;
         log::debug!("FTPS < {}", trimmed);
 
-        let classify = |code: u16| -> (bool, bool, bool, bool, bool) {
-            (
-                (100..200).contains(&code),
-                (200..300).contains(&code),
-                (300..400).contains(&code),
-                (400..500).contains(&code),
-                (500..600).contains(&code),
-            )
-        };
-
         // Multi-line response: first line is "NNN-..."
         if trimmed.len() >= 4 && trimmed.as_bytes()[3] == b'-' {
             let mut lines = vec![trimmed[4..].to_string()];
@@ -627,7 +607,7 @@ impl FtpsClient {
                 lines.push(t.to_string());
             }
             let text = lines.join("\n");
-            let (ppc, pco, pi, tn, pn) = classify(code);
+            let (ppc, pco, pi, tn, pn) = crate::command::classify_ftp_code(code);
             return Ok(FtpResponse {
                 code,
                 text,
@@ -647,7 +627,7 @@ impl FtpsClient {
             String::new()
         };
         let text_clone = text.clone();
-        let (ppc, pco, pi, tn, pn) = classify(code);
+        let (ppc, pco, pi, tn, pn) = crate::command::classify_ftp_code(code);
         Ok(FtpResponse {
             code,
             text,
