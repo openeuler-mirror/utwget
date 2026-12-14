@@ -1211,21 +1211,10 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
     }
     let _ = args.glob; // glob=true is the default; --no-glob handled above
 
-    if args._no_cache {
-        config.http.no_cache = true;
-    }
-    if args._no_use_server_timestamps {
-        config.use_server_timestamps = true;
-    }
-    if args._no_if_modified_since {
-        config.if_modified_since = true;
-    }
-    if args._no_cookies {
-        config.cookie.enabled = true;
-    }
-    if args._no_hsts {
-        config.hsts.enabled = true;
-    }
+    // 审查 4.1a：--no-cache/--no-use-server-timestamps/--no-if-modified-since/
+    // --no-cookies/--no-hsts 是显式声明的 clap 参数（args.rs），由上方
+    // 对应分支直接消费——此前对应的隐藏 _no_* 旗标永不触发（声明
+    // 参数 → rearrange 不改写），死旗标已删除。
     if args.hsts {
         config.hsts.enabled = true;
     }
