@@ -633,7 +633,7 @@ impl FtpsClient {
 
     /// Build TLS client configuration
     ///
-    /// Delegates to `ut_net::tls::RustlsConnector::build_config` (M20):
+    /// Delegates to `ut_net::tls::RustlsConnector::cached_config` (M20):
     /// single source of truth for TLS policy — CRL checking
     /// (--crl-file), public key pinning (--pinnedpubkey), cipher suite
     /// selection (--ciphers), protocol versions and client certificates
@@ -669,15 +669,17 @@ impl FtpsClient {
             connect_timeout: Some(self.control_timeout),
         };
 
-        let built = ut_net::tls::RustlsConnector::build_config(&tls_config)
+        let cached = ut_net::tls::RustlsConnector::cached_config(&tls_config)
             .map_err(|e| FtpError::Connect(format!("TLS configuration error: {}", e)))?;
-        // Re-wrap: build_config disables resumption only for the Pfs mode
-        // internally; nothing further to tweak here.
-        let _ = &built;
-        let arc = Arc::new(built);
-        if self.config.resume_ssl {
-            self.tls_config_cache = Some(arc.clone());
-        }
+        let arc = if self.config.resume_ssl {
+            // Share one Arc so control + data connections resume the session.
+            self.tls_config_cache = Some(cached.clone());
+            cached
+        } else {
+            // A fresh, independent config: no cross-connection resumption
+            // unless --ftps-resume-ssl was requested.
+            Arc::new((*cached).clone())
+        };
         Ok(arc)
     }
 
