@@ -1137,6 +1137,14 @@ fn print_wget_help() {
         t("utwget.help_no_cache")
     );
     safe_println!(
+        "       --cache                     {}",
+        "Disable server-side no-cache mode (cancels --no-cache)."
+    );
+    safe_println!(
+        "       --htmlify                   {}",
+        "HTMLify FTP directory listings (default)."
+    );
+    safe_println!(
         "  -E,  --adjust-extension          {}",
         t("utwget.help_adjust_extension")
     );
@@ -1266,6 +1274,14 @@ fn print_wget_help() {
     safe_println!(
         "       --http-keep-alive           {}",
         t("utwget.help_http_keep_alive")
+    );
+    safe_println!(
+        "       --http2                      {}",
+        t("utwget.help_http2")
+    );
+    safe_println!(
+        "       --http1.1                    {}",
+        t("utwget.help_http1_1")
     );
 
     safe_println!(
