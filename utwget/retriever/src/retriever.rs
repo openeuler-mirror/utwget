@@ -803,6 +803,7 @@ pub mod fs_sink;
 mod http_flow;
 pub mod retry;
 mod session;
+pub(crate) mod sink;
 mod ui;
 mod warc_sink;
 pub mod wire;
