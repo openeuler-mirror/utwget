@@ -201,6 +201,9 @@ pub enum RetrieveError {
     /// Download quota exceeded.
     #[error("quota exceeded")]
     Quota,
+    /// The transfer was interrupted by a stop request (SIGINT/SIGTERM).
+    #[error("interrupted")]
+    Interrupted,
     /// No URLs found to download.
     #[error("no URLs to download")]
     NoUrls,
@@ -217,6 +220,7 @@ impl From<RetrieveError> for WgetError {
                 downloaded: 0,
                 quota: 0,
             },
+            RetrieveError::Interrupted => WgetError::Other("interrupted".to_string()),
             RetrieveError::NoUrls => WgetError::Other("no URLs to download".to_string()),
         }
     }

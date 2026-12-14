@@ -41,6 +41,17 @@ pub(crate) fn classify_read_error(e: &std::io::Error, context: &str) -> WgetErro
     }
 }
 
+/// Returns an error if a stop was requested (SIGINT/SIGTERM), so long body
+/// transfers stop promptly instead of running to completion or until the
+/// read timeout fires.
+fn check_stopped() -> Result<(), RetrieveError> {
+    if crate::stop::stop_requested() {
+        Err(RetrieveError::Interrupted)
+    } else {
+        Ok(())
+    }
+}
+
 /// Result of streaming a response body to disk.
 #[doc(hidden)]
 pub struct BodyReadResult {
@@ -96,6 +107,7 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
         while let Some(chunk) = chunked.read_next_chunk().map_err(|e| {
             RetrieveError::Protocol(classify_read_error(&e, "chunked body read error"))
         })? {
+            check_stopped()?;
             writer.write_all(&chunk).map_err(RetrieveError::Io)?;
             received += chunk.len() as u64;
             progress.update(resume_from + received, start.elapsed());
@@ -115,6 +127,7 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
             let mut received = 0u64;
             let mut tmp = [0u8; IO_BUFFER_SIZE];
             while received < len {
+                check_stopped()?;
                 let want = ((len - received) as usize).min(tmp.len());
                 let n = reader.read(&mut tmp[..want]).map_err(|e| {
                     RetrieveError::Protocol(classify_read_error(&e, "body read error"))
@@ -170,6 +183,7 @@ pub fn read_until_eof<R: Read, W: Write + ?Sized>(
     let mut received = 0u64;
     let mut tmp = [0u8; IO_BUFFER_SIZE];
     loop {
+        check_stopped()?;
         let n = reader
             .read(&mut tmp)
             .map_err(|e| RetrieveError::Protocol(classify_read_error(&e, "body read error")))?;
