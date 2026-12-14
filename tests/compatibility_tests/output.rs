@@ -3,8 +3,6 @@
 // 测试 utwget 与原 wget 的输出格式一致性
 
 use super::common::TestContext;
-// 审查 5-2：兼容性测试本地化——httpbin.org 替换为进程内 mock
-// 服务器（hermetic，CI 可执行）。
 
 /// 启动本文件共用的 mock 服务器，返回指定 path 的 URL。
 fn local_url(path: &str) -> String {

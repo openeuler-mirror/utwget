@@ -48,7 +48,6 @@ fn test_cli_args_recursive_defaults() {
     use utwget_cli::args::Args;
     let args = Args::try_parse_from(["utwget", "-r", "http://example.com/"]).unwrap();
     assert!(args.recursive);
-    // 审查 §4.2-H4：level Option 化，缺省为 None（不覆盖 Config 默认 5）。
     assert_eq!(args.level, None);
     let args = Args::try_parse_from(["utwget", "-r", "-l", "3", "http://example.com/"]).unwrap();
     assert_eq!(args.level, Some(3));
@@ -344,7 +343,6 @@ Allow: /private/public/
         parser.is_allowed("example.com", "http://example.com/private/secret"),
         Some(false)
     );
-    // B1：首匹配——/private/public/ok 的第一条匹配是 Disallow: /private/
     assert_eq!(
         parser.is_allowed("example.com", "http://example.com/private/public/ok"),
         Some(false)
@@ -364,8 +362,6 @@ Allow: /search/
 "#;
     let mut parser = RobotParser::new("Googlebot");
     parser.load("example.com", content);
-    // B1：首匹配——Googlebot 组内 Disallow: / 在 Allow: /search/ 之前，
-    // 一切路径皆禁
     assert_eq!(
         parser.is_allowed("example.com", "http://example.com/search/results?q=test"),
         Some(false)
@@ -1115,7 +1111,7 @@ fn test_decompressor_identity() {
 }
 
 // `test_decompressor_unsupported_encoding` 已随 content_encoding_value 一并
-// 移除（审查协议 Z1）：该“取首个识别令牌”的辅助函数是死代码且语义危险
+// 移除：该“取首个识别令牌”的辅助函数是死代码且语义危险
 // （`gzip, gzip` 会单次解码导致文件损坏）。生产解码门控是
 // retriever::utils::should_decompress_gzip——Content-Encoding 按整值精确
 // 匹配 gzip/x-gzip，`gzip, gzip`、`gzip, br` 等多令牌值一律原样保存。

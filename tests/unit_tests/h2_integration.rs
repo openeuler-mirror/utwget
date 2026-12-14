@@ -12,7 +12,6 @@ use ut_retriever::h2_integration::{
 struct MockConn {
     id: u32,
     alive: bool,
-    /// 协议审查 K2：模拟在途 body 流（驱逐应跳过）。
     inflight: bool,
 }
 
@@ -304,10 +303,6 @@ fn test_h2_pool_singleton_is_consistent() {
     assert_eq!(p1, p2, "h2_pool() must return the same singleton");
 }
 
-// =============================================================================
-// 协议审查 K2：LRU 驱逐跳过在途 body 流连接
-// =============================================================================
-
 #[test]
 fn test_pool_eviction_skips_inflight_entries() {
     let pool: ConnectionPool<MockConn> = ConnectionPool::new(2);
@@ -381,8 +376,6 @@ fn test_pool_all_inflight_falls_back_to_lru() {
             inflight: false,
         },
     );
-    // 审查 P2-3.15：全部在途时不再驱逐（此前退回 LRU 驱逐在途连接，
-    // drop 切断其正在消费的 body 流）——容量临时超出为 3。
     assert_eq!(pool.len(), 3, "in-flight entries must NOT be evicted");
     assert!(pool.take("a.com", 443).is_some());
     assert!(pool.take("b.com", 443).is_some());

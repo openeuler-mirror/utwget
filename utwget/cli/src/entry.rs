@@ -1,10 +1,5 @@
 //! utwget CLI entry logic (library side).
 //!
-//! 架构 M1：此前 main.rs 直接声明 `mod args; mod app; ...`，导致同一
-//! 模块树被编译两次——一次作为 utwget-cli 库，一次经根包 `[[bin]]
-//! path="utwget/cli/src/main.rs"` 编译进 utwget 二进制（clippy 警告
-//! 双份、根包与 cli 包依赖表重复维护）。现在全部入口逻辑居住在本
-//! 库中，main.rs 只剩一个薄壳调用 [`cli_main`]。
 
 use std::process::ExitCode;
 
@@ -27,12 +22,10 @@ use clap::Parser;
 /// If the original command line is:
 /// ```text
 /// utwget http://example.com -O output.txt http://example.org
-/// ```
 ///
 /// The rearranged arguments will be:
 /// ```text
 /// utwget -O output.txt http://example.com http://example.org
-/// ```
 fn rearrange_args() -> Result<Vec<String>, String> {
     let original_args: Vec<String> = std::env::args().collect();
     rearrange_args_from(&original_args)
@@ -101,12 +94,11 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
     }
 
     // Short options that take a value — derived from clap's own Args
-    // definition (arch 6.3-11: the previously hardcoded list drifted,
     // e.g. missing 'j' so '-j 2' broke parsing).
     let short_opts_with_value = crate::args::short_options_with_value();
 
     // Long options that take a value — derived from clap's Args definition
-    // (single source of truth, arch 6.3-11).
+    // .
     let long_opts_with_value: Vec<String> = crate::args::long_options_with_value();
 
     let mut options: Vec<String> = Vec::new();
@@ -135,8 +127,6 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
             options.push(arg.clone());
 
             // Check if this option takes a value and wasn't provided with =
-            // 审查 §3.4-A7/M8：取值语义与 getopt 对齐——下一参数即值
-            //（即便以 '-' 开头，如 `-O -v` 取 "-v" 为值）；缺值报错。
             if !arg.contains('=') && long_opts_with_value.iter().any(|o| o == opt_name) {
                 if i + 1 < args.len() {
                     i += 1;
@@ -152,9 +142,6 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
             options.push(arg.clone());
 
             // Check if this option takes a value
-            // 审查 §3.4-A7/M8：与长选项统一——下一参数即值（不再拒绝
-            // 以 '-' 开头的值，此前 `-O http://x` 把 URL 当 URL，与
-            // getopt/wget 行为相反）；缺值报错。
             if short_opts_with_value.contains(&opt_char) {
                 // Vec<char> contains(&char) ok
                 if i + 1 < args.len() {
@@ -251,7 +238,7 @@ macro_rules! safe_println {
 
 /// Logger wrapper that tees diagnostics into the WARC log capture buffer
 /// while delegating display to env_logger with its original env-driven
-/// filter. See `cli_main` for the rationale (审查功能6).
+/// filter. See `cli_main` for the rationale .
 struct WarcTeeLogger {
     display: env_logger::Logger,
     display_filter: log::LevelFilter,
@@ -308,10 +295,6 @@ impl log::Log for WarcTeeLogger {
 /// * `0` - All downloads completed successfully
 /// * `1` - One or more downloads failed, or a configuration/parsing error occurred
 ///
-/// 审查 §4.3-M11：`-e`/`--execute` 按命令行位置即时生效（GNU main.c
-/// getopt 循环内 case 'e' 即时 setoptval，main.c:1520-1523）——此前
-/// 统一在全部 CLI 参数之后应用，`-e tries=5 --tries=1` 结果 tries=5
-/// （GNU 为 1）。
 ///
 /// 分段：在 `-e`/`--execute` 边界切分重排后的 argv（选项相对顺序已被
 /// rearrange_args 稳定保留），逐段解析并应用，段间应用该边界的 -e
@@ -324,10 +307,6 @@ impl log::Log for WarcTeeLogger {
 pub fn apply_cli_positional(
     config: &mut ut_core::Config,
     argv: &[String],
-    // 审查 4.1d：cli_main 已解析的全量 Args——无 -e 命令时直接复用
-    // （常见场景此前全量 argv 解析两次：cli_main 一次 + 本函数分段
-    // 一次，两个 Args 实例靠人为保持一致）；有 -e 时才分段重 parse
-    //（位置序语义所必需）。
     parsed_full: &Args,
 ) -> Result<(), String> {
     let short_opts_with_value = crate::args::short_options_with_value();
@@ -425,8 +404,6 @@ pub fn apply_cli_positional(
             };
             crate::app::apply_args(config, &seg_args)?;
         }
-        // 审查 4.1c：-e 应用逻辑此前与 apply_execute_commands 逐行
-        // 重复（同一 splitn/on/yes/1 语义两份维护）——收敛到单源。
         if !e_cmds.is_empty() {
             crate::app::apply_execute_commands(config, &e_cmds)?;
         }
@@ -445,7 +422,6 @@ pub fn cli_main() -> ExitCode {
     }
 
     // Rearrange args to handle wget-style command line
-    // 审查 §3.4-A7/M8：取值缺失在此统一报错退出（exit 2）。
     let rearranged = match rearrange_args() {
         Ok(a) => a,
         Err(e) => {
@@ -455,7 +431,7 @@ pub fn cli_main() -> ExitCode {
     };
 
     // Initialize logger
-    // Logger with WARC log capture (审查功能6): diagnostics are ALWAYS
+    // Logger with WARC log capture : diagnostics are ALWAYS
     // teed into the WARC capture buffer at Info+ (archived by
     // --warc-keep-log on close, mirroring GNU wget where the archived log
     // is independent of console verbosity), while display keeps
@@ -467,9 +443,6 @@ pub fn cli_main() -> ExitCode {
         display_filter,
     };
     let _ = log::set_boxed_logger(Box::new(logger));
-    // 审查 §4.9-L6：log crate 封顶 Info 且 --debug 不接线——log::debug!
-    // 永久不可见。参数解析后按 --debug 提级（此处先保守 Info，parse
-    // 完成后更新）。
     log::set_max_level(log::LevelFilter::Info);
 
     let args = match Args::try_parse_from(&rearranged) {
@@ -480,19 +453,13 @@ pub fn cli_main() -> ExitCode {
         }
     };
 
-    // --debug 接线（审查 §4.9-L6）：打开 log::debug! 通道，
+    // --debug 接线：打开 log::debug! 通道，
     // 诊断输出体系（eprintln/log/WARC tee）至少在 log 侧贯通。
     if args.debug {
         log::set_max_level(log::LevelFilter::Debug);
     }
 
     if args.version {
-        // 架构 #9（功能实测）：--version 布局对齐 GNU wget——
-        // 首行"名称+平台"、特性标志、Wgetrc 路径、Copyright/授权、
-        // bug 报告地址。此前缺 Copyright 段与 Wgetrc 行。
-        // 审查 §5.6-高：--version 输出走 i18n（此前整体硬编码中文，
-        // 英文环境也输出中文）；Copyright 对齐 utwget 身份（此前
-        // 声称 FSF 版权——重构版的版权应为 utwget 维护者）。
         safe_println!(
             "{}",
             crate::i18n::translate_with_args(
@@ -564,8 +531,6 @@ pub fn cli_main() -> ExitCode {
     }
 
     // First, load wgetrc files to get defaults
-    // 审查 §4.2-H5：GNU run_wgetrc 语义——逐行应用、错误带行号逐条
-    // 报告（init.c:712-713），存在错误时 exit 2（init.c:806-808）。
     // 此前仅 warning 继续，且与 --execute 未知键的 fatal 自相矛盾。
     let mut config = ut_core::Config::default();
     let config_paths = load_wgetrc_paths(&args);
@@ -596,11 +561,6 @@ pub fn cli_main() -> ExitCode {
     }
 
     // Then apply command-line arguments (they override wgetrc).
-    // 审查 §3.3：非法取值由 apply_args 返回 Err，在此统一打印并
-    // exit(2)——库层不再散布 std::process::exit（跳过 Drop、不可测试）。
-    // 审查 §4.3-M11：-e/--execute 按命令行位置即时生效（GNU getopt
-    // 循环内 case 'e' 即时应用）——分段应用覆盖先前选项 → -e →
-    // 后续选项的位置序。
     if let Err(e) = apply_cli_positional(&mut config, &rearranged, &args) {
         safe_eprintln!("utwget: {}", e);
         return ExitCode::from(2); // PARSE_ERROR
@@ -613,10 +573,6 @@ pub fn cli_main() -> ExitCode {
     // Redirect diagnostic output to -o/-a log file as early as possible so
     // every subsequent message (including those from apply_args/askpass) goes
     // to the log. CLI flags override wgetrc values, matching GNU wget.
-    // 审查 §4.6-M3：append 与否由**最终选定**的来源判定——此前
-    // `args.append_output || config.append_output` 任一存在即追加，
-    // `-o new.log` + wgetrc append_output 会把 new.log 以 O_APPEND 打开
-    // 而非 O_TRUNC，违反 -o 截断语义。
     let log_target = args
         .output_file
         .clone()
@@ -637,8 +593,6 @@ pub fn cli_main() -> ExitCode {
         }
     }
 
-    // 审查 §4.2-H6：互斥/组合 sanity check（GNU main.c:1600-1930）在
-    // 全部选项应用后运行；致命冲突 exit 1（WGET_EXIT_GENERIC_ERROR）。
     if let Err(e) = crate::app::sanity_checks(&mut config, &args) {
         safe_eprintln!("utwget: {}", e);
         return ExitCode::from(1);
@@ -652,12 +606,8 @@ pub fn cli_main() -> ExitCode {
         if args.urls.is_empty()
             && config.input_filename.is_none()
             && args.input_file.is_none()
-            // 审查 §4.9-M17：--input-metalink 单独运行此前误报「缺少
-            // URL」——app 层明确允许 metalink-only 运行（GNU wget
-            // main.c 同样在 input_metalink 设置时跳过 URL 检查）。
             && config.metalink.input_file.is_none()
         {
-            // 审查 P2-3.18：硬编码中文此前使英文环境看到中文提示；
             // 走 i18n（utwget.missing_url，en/zh 文案在 locales）。
             safe_eprintln!("utwget: {}", ut_core::i18n::translate("utwget.missing_url"));
             return ExitCode::from(1);
@@ -683,7 +633,6 @@ pub fn cli_main() -> ExitCode {
         match daemonize(false) {
             Ok(child_pid) if child_pid > 0 => {
                 // Parent process: child has been forked off.
-                // 审查 P2-3.18：硬编码英文此前使中文环境看到英文提示；
                 // 走 i18n（utwget.background_continuing / background_output）。
                 safe_eprintln!(
                     "{}",
@@ -761,16 +710,12 @@ fn load_wgetrc_paths(args: &Args) -> Vec<std::path::PathBuf> {
         return paths;
     }
 
-    // 审查 §4.3-M10：--config 是**替换**语义（GNU main.c:1426-1461——
-    // 第一遍 getopt 预解析 --config 后直接生效，一旦给出就跳过整个
-    // initialize()，/etc/wgetrc 与 ~/.wgetrc 都不读）——此前是追加
-    // 语义（三个文件都加载）。
     if args.config_file.is_some() {
         return vec![args.config_file.clone().unwrap()];
     }
 
     // System wgetrc: $SYSTEM_WGETRC env var overrides the default
-    // /etc/wgetrc (GNU wget init.c:754)。审查 §4.3-M10：此前环境变量
+    // /etc/wgetrc (GNU wget init.c:754)。
     // 名用 SYSTEMRC（与原版不符）。
     let system_rc = std::env::var_os("SYSTEM_WGETRC")
         .map(std::path::PathBuf::from)
@@ -1669,8 +1614,6 @@ pub fn reopen_log_on_sighup() {
                 }
             }
         }
-        // 审查 §6-I7：SIGUSR1 也触发重开（与 SIGHUP 共用处理器）——
-        // 消息不再误标单一信号。
         safe_eprintln!("utwget: log file reopened (SIGHUP/SIGUSR1)");
     }
 }

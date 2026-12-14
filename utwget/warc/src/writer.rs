@@ -18,7 +18,7 @@ use crate::{format_date, format_record_id, generate_uuid_v4, Result, WarcError};
 ///
 /// GNU wget creates WARC files with plain fopen (umask applies,
 /// typically 0644); forcing 0600 made utwget's WARC files differ from
-/// wget's on the same system (report 8.1-6). The WARC file does not
+/// wget's on the same system . The WARC file does not
 /// embed credentials (cookies/passwords are never written), so the
 /// tighter mode is unnecessary.
 pub(super) fn create_restricted_file(path: &Path) -> std::io::Result<File> {
@@ -66,8 +66,6 @@ pub struct WarcWriterImpl {
     cdx_entries: Vec<String>,
     base_path: PathBuf,
     user_headers: Vec<String>,
-    /// 架构 W6：--use-robots 状态，写入 warcinfo 的 robots 字段
-    /// （wget warc.c:814 "robots: classic/off"）。
     use_robots: bool,
     /// The collection UUID for isPartOf (generated once per writer, reused
     /// across all warcinfo records in this WARC set, per ISO 28500).
@@ -79,7 +77,6 @@ pub struct WarcWriterImpl {
     /// warc_cdx_dedup_table): payload digest (sha1:base32) → (uuid, date)
     /// of the original response record. Loaded from a prior CDX file.
     /// CDX dedup 表：键 = "{url}\n{payload-digest}"（wget
-    /// warc_find_duplicate_cdx_record 按 URL+digest 匹配——审查
     /// §4.7-M5(b)：仅 digest 匹配会让不同 URL 的相同 payload（同一
     /// 404 页/统计像素）误写 revisit。
     dedup_table: std::collections::HashMap<String, (String, String)>,
@@ -286,8 +283,6 @@ impl WarcWriterImpl {
             .map(|p| p.to_path_buf())
             .unwrap_or_else(|| PathBuf::from("."));
 
-        // 架构 W5：轮转命名对齐 wget warc.c——连字符 + 5 位序号
-        //（base.warc.gz, base-00001.warc.gz, ...），此前是 base_001。
         let name = if self.file_counter == 1 {
             format!("{}{}", stem, ext)
         } else {
@@ -323,10 +318,6 @@ impl WarcWriterImpl {
     /// Returns `WarcError::Io` if writing fails.
     fn write_warcinfo(&mut self) -> Result<()> {
         let now = Utc::now();
-        // 架构 W6：补 wget warcinfo 的 robots 字段（warc.c:814——
-        // "robots: classic/off"），software 名对齐 utwget 身份。
-        // 审查 §5.3-b：warcinfo 补 wget-arguments 字段（GNU warc.c:813
-        // "wget-arguments: %s"——此前只在 keep_log 的 metadata 里）。
         let args_line = std::env::args().collect::<Vec<_>>().join(" ");
         let body = format!(
             "software: utwget/{}\r\n\
@@ -399,7 +390,7 @@ impl WarcWriterImpl {
             let header_size = header.serialize().len() as u64;
             // Include the 4-byte record separator in the size accounting —
             // it IS written to the file, so omitting it made each file up
-            // to 4 bytes larger than --warc-max-size (report 8.1-5).
+            // to 4 bytes larger than --warc-max-size .
             if self.current_size + header_size + content.len() as u64 + 4 > max
                 && self.current_size > 0
             {
@@ -446,9 +437,6 @@ impl WarcWriterImpl {
     ///
     /// Returns `WarcError::Io` if the new file cannot be created.
     fn rotate(&mut self) -> Result<()> {
-        // 架构 W4：轮转时先把当前文件的 CDX 条目落盘——此前 CDX 仅在
-        // close 时写一次且挂在最后一个文件名下，轮转后早期文件的条目
-        // 全部错记到最后一个 .cdx。
         if let Some(mut f) = self.file.take() {
             f.flush().map_err(WarcError::Io)?;
         }
@@ -473,7 +461,6 @@ impl WarcWriterImpl {
         let crlf: &[u8] = b"\r\n";
         let mut payload = Vec::new();
         // Status line: <actual protocol version> <code> [<reason>] — the
-        // version is what the server really sent (report 8.1-3: hardcoding
         // HTTP/1.1 falsified HTTP/1.0 captures). Unknown reason → omit it
         // entirely instead of emitting a trailing space.
         payload.extend_from_slice(http_version.as_bytes());
@@ -510,9 +497,6 @@ impl WarcWriterImpl {
     ///
     /// # Arguments
     ///
-    /// 审查 §5.3-a：从原始响应头字节提取 Location 值（CDX redirect
-    /// 字段，GNU warc.c:1565 传 Location——此前硬编码 ""，3xx 的 CDX
-    /// k 字段永远 "-"）。
     ///
     /// # Arguments
     ///
@@ -550,8 +534,6 @@ impl WarcWriterImpl {
         // 14-digit CDX timestamp: "YYYY-mm-ddTHH:MM:SSZ" → "YYYYmmddHHMMSS"
         // (warc.c:1384-1394 strips '-', 'T', ':' and the trailing 'Z').
         let ts: String = header.date.chars().filter(|c| c.is_ascii_digit()).collect();
-        // 审查 §4.7-L8：date 不足 14 位数字时 ts[..14] 会 panic——
-        // 内部生成虽安全，仍做防御截断。
         // clippy（min/max 恒定结果）：截断到 14 位——不足时 0 填充已
         // 保证长度 >= 14。
         let ts: String = format!("{:0<14}", ts).chars().take(14).collect();
@@ -599,7 +581,7 @@ impl WarcWriterImpl {
     ///
     /// A `WarcHeader` struct with all fields populated.
     // 参数面与 WARC 头部字段一一对应（9 项），结构体化属于 API 重构，
-    // 超出 clippy 清理范围（架构 M10）。
+    // 超出 clippy 清理范围。
     #[allow(clippy::too_many_arguments)]
     fn make_header(
         &self,
@@ -657,8 +639,6 @@ impl WarcWriterImpl {
             block_digest,
             ip_address,
             warcinfo_id: self.warcinfo_id.clone(),
-            // 审查 §4.7-M4：WARC-Filename 只在 warcinfo 记录写
-            //（wget warc.c:799）——此前每条记录都带，严格校验器告警。
             warc_filename: None,
         })
     }
@@ -705,7 +685,6 @@ impl WarcWriterImpl {
     /// * `headers` - The HTTP request headers as bytes
     /// * `body` - The request body bytes
     /// * `date` - The timestamp for the record
-    /// * `version` - The HTTP version of the request line（审查 P2-3.17：
     ///   此前硬编码 "HTTP/1.1"——H2 路径未来写入 request 记录时会失真）
     ///
     /// # Returns
@@ -754,8 +733,6 @@ impl WarcWriterImpl {
 
         self.write_record(&header, &payload)?;
 
-        // 审查 §4.7-M2：返回 Request 记录 UUID 供 response 记录写
-        // WARC-Concurrent-To（wget 每条 response 都写，warc.c:1549）。
         Ok(header.record_id)
     }
 
@@ -805,7 +782,6 @@ impl WarcWriterImpl {
         )
     }
 
-    /// like [`Self::write_response`] + WARC-Concurrent-To（审查
     /// §4.7-M2）：response 记录指向配对 request 记录的 UUID——replay
     /// 工具靠它关联请求/响应对（wget 每条 response 写，warc.c:1549）。
     #[allow(clippy::too_many_arguments)]
@@ -875,7 +851,6 @@ impl WarcWriterImpl {
         self.write_record(&header, &payload)?;
 
         if self.cdx_enabled {
-            // 审查 §5.3-a：CDX redirect 字段传 Location。
             let redirect = Self::location_from_headers(headers);
             self.add_cdx_entry(
                 &header,
@@ -909,13 +884,6 @@ impl WarcWriterImpl {
         status_code: u16,
         headers: &[u8],
     ) -> Result<()> {
-        // 架构 W2 + 审查 §5.3-a：revisit block 存**真实收到的响应头**
-        //（状态行 + headers，build_response_payload 空体构造）——GNU
-        // warc.c:1509-1512 对 body 临时文件 ftruncate(payload_offset)
-        // 后把原始响应头作为 block 写入；此前的"WARC-Original-URI/
-        // Date 伪头"是自造结构，replay 工具无法从 revisit 恢复原始
-        // 响应头。refers_to / profile / truncated 走 WarcHeader 正规
-        // 字段序列化；并经 write_record 走 max_size 轮转检查。
         let block = Self::build_response_payload(http_version, status_code, headers, b"");
         let mut header = self.make_header(
             WarcRecordType::Revisit,
@@ -959,7 +927,7 @@ impl WarcWriterImpl {
     /// # Errors
     ///
     /// Returns `WarcError::Io` if writing fails.
-    /// 流式写 response 记录（审查 §4.6-M11）：body 从 `body_file`
+    /// 流式写 response 记录：body 从 `body_file`
     /// 分块读入，不再整份读入内存（此前 retriever 侧
     /// `fs::read(output_path)` 在 --warc + 大文件时 OOM）。
     /// gzip 语义与 [`Self::write_record`] 一致（每记录一个 gzip
@@ -1137,7 +1105,6 @@ impl WarcWriterImpl {
         }
 
         if self.cdx_enabled {
-            // 审查 §5.3-a：CDX redirect 字段传 Location。
             let redirect = Self::location_from_headers(headers);
             self.add_cdx_entry(
                 &header,
@@ -1274,7 +1241,7 @@ impl WarcWriterImpl {
     /// # Errors
     ///
     /// Returns `WarcError::Io` if reading, writing, or deleting fails.
-    // 参数面 = resource 落盘上下文（架构 W1 拆分保持行为优先）。
+    // 参数面 = resource 落盘上下文。
     #[allow(clippy::too_many_arguments)]
     pub fn finalize_temp_file(
         &mut self,
@@ -1285,7 +1252,6 @@ impl WarcWriterImpl {
         _digest_enabled: bool,
     ) -> Result<()> {
         // Stream the temp file into the WARC record instead of buffering
-        // it fully in memory (report 8.1-5: fs::read amplified memory for
         // large downloads; GNU wget streams from the temp file). Digests
         // are computed while streaming.
         let mut data_file = fs::File::open(temp_path).map_err(WarcError::Io)?;
@@ -1307,11 +1273,8 @@ impl WarcWriterImpl {
         } else {
             None
         };
-        // 架构 W1：block digest 必须在 header 序列化**之前**算好——
-        // 此前 header 先以 block_digest=None 写入文件，摘要算完后只
-        // 赋回内存对象，导致文件里该 resource 记录缺 WARC-Block-Digest。
         // 第二遍流读临时文件计算 block digest（payload digest 已用掉
-        // 第一遍）。审查 §4.7 高危：第二遍此前未回卷——payload 第一遍
+        // 第一遍）。
         // 读完后文件指针已在 EOF，block digest 实际是 sha1(空串)。
         use std::io::Seek as _;
         data_file
@@ -1380,9 +1343,6 @@ impl WarcWriterImpl {
                     f.write_all(&member).map_err(WarcError::Io)?;
                     self.current_size += member.len() as u64;
                 } else {
-                    // 架构 W1：非 gzip 分支此前**从未写入 header_bytes**——
-                    // 只写 body+分隔符，resource 记录在文件中整个缺失
-                    // （gzip 分支正常）。先写 header 再流式写 body。
                     f.write_all(&header_bytes).map_err(WarcError::Io)?;
                     let mut buf = [0u8; 65536];
                     loop {
@@ -1408,8 +1368,6 @@ impl WarcWriterImpl {
     ///
     /// A URN UUID string in the format `<urn:uuid:...>`.
     pub fn uuid(&self) -> Result<String> {
-        // 审查 §4.7-L8 + §5.3-b：getrandom 失败传播错误（此前 panic
-        // 杀死整个 worker；更早曾静默回退全零 UUID）。
         format_record_id()
     }
 
@@ -1439,9 +1397,6 @@ impl WarcWriterImpl {
     ///
     /// Returns `WarcError::Io` if the file cannot be created.
     pub fn open(&mut self, prefix: &str) -> Result<()> {
-        // 审查 §4.7-L9：open 此前复制 open_file 逻辑且 File::create
-        // 直接截断覆盖同名文件；改走 create_restricted_file 单一实现
-        //（O_EXCL 防覆盖）。
         let stem = if prefix.is_empty() { "wget" } else { prefix };
         let ext = if self.gzip_enabled {
             ".warc.gz"
@@ -1458,8 +1413,6 @@ impl WarcWriterImpl {
         self.filename = path.to_string_lossy().to_string();
         self.file_counter = 1;
         self.current_size = 0;
-        // 审查 §5.3-b：open 复位 file_counter 但此前不清 produced_files
-        // ——MANIFEST 可能混入旧文件名。
         self.produced_files.clear();
 
         let raw = create_restricted_file(&path).map_err(WarcError::Io)?;
@@ -1487,7 +1440,7 @@ impl WarcWriterImpl {
         // record is already a finished gzip member (encoder.finish() with
         // checked error in write_record), so no GzEncoder Drop is involved
         // anymore — but a plain flush still catches buffered-write errors
-        // that a silent Drop would swallow (report 8.1-4).
+        // that a silent Drop would swallow .
         // --warc-keep-log: write metadata records (MANIFEST + invocation
         // arguments + captured log), mirroring GNU wget warc_write_metadata
         // (warc.c:1215-1260). The log capture lives in crate::log_capture
@@ -1527,7 +1480,7 @@ impl WarcWriterImpl {
                 }
             }
 
-            // Actual log capture (审查功能6): the diagnostic log teed into
+            // Actual log capture : the diagnostic log teed into
             // crate::log_capture by the logger is archived here under the
             // same URI GNU wget uses (warc.c:1254). Empty when nothing was
             // logged — no record is written for an empty log.

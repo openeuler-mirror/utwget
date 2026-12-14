@@ -1,7 +1,7 @@
 //! 文件落盘阶段：输出路径解析、已存在文件检查（-N / --no-clobber /
 //! --backups rotate）、续传起点计算、服务器时间戳应用。
 //!
-//! Split from the monolithic `retriever.rs` (arch review §3.1). Declared
+//! Split from the monolithic `retriever.rs` . Declared
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
@@ -26,10 +26,6 @@ impl Retriever {
         output_path: &Path,
     ) -> Result<PathBuf, RetrieveError> {
         // Determine output path, considering Content-Disposition header.
-        // 架构 H-1：用户显式指定 -O/--output-document 时忽略 CD（GNU
-        // wget http.c:2319 同语义——-O 是用户的明确意图，服务器返回的
-        // 文件名不得覆盖它，包括 -O - 写 stdout 的场景）。CD 仅在
-        // 输出路径为自动推导时生效。
         let output_path =
             if self.config.content_disposition && self.config.output_document.is_none() {
                 // Try to get filename from Content-Disposition header
@@ -72,7 +68,7 @@ impl Retriever {
                     }
                 } else {
                     // --force-directories 或默认路径：创建目录层级。
-                    // 逐级拒绝符号链接组件（架构 SS-3）：create_dir_all
+                    // 逐级拒绝符号链接组件：create_dir_all
                     // 会跟随中间符号链接，多用户机器上预置
                     // `out/host/dir -> ~/.ssh` 可劫持整个下载树。
                     crate::utils::create_dir_all_nofollow(parent).map_err(|e| {
@@ -109,13 +105,6 @@ impl Retriever {
     /// # Errors
     ///
     /// Returns `RetrieveError` if the URL cannot be converted to a filename.
-    /// 审查 P2-3.7：--local-encoding 文件名转码（GNU IRI do_conversion，
-    /// iri.c）——净化后的 percent-encoded 文件名 percent-decode 回原始
-    /// 字节，以 `--remote-encoding` 解码为 Unicode，再以
-    /// `--local-encoding` 重编码为本地文件名字节（`OsString::from_vec`
-    /// 按字节落盘）。两个编码都显式设置时才转换（与 remote_encoding
-    /// 的既有消费一致，不额外 gate iri.enabled）。任一编码名无效 /
-    /// 转码失败 → None（回退原文件名，不致命）。
     fn iri_local_filename_os(&self, sanitized_name: &str) -> Option<std::ffi::OsString> {
         let remote = self.config.iri.remote_encoding.as_ref()?;
         let local = self.config.iri.locale.as_ref()?;
@@ -155,8 +144,6 @@ impl Retriever {
         let create_dirs = (self.config.recursive.enabled || self.config.force_directories)
             && !self.config.no_directories;
 
-        // 审查 P2-3.6：--default-page 接线（GNU url.c:1738-1749——
-        // index_filename 默认 "index.html"，opt.default_page 覆盖）。
         // 此前硬编码，config.http.default_page 解析后无消费者。
         let file_name = if url.file.is_empty() {
             self.config.http.default_page.clone()
@@ -164,9 +151,6 @@ impl Retriever {
             url.file.clone()
         };
         let r = &self.config.filename_restrictions;
-        // 审查 §3.4-A6/M4：restrict-file-names 单一真相源是
-        // filename_restrictions 结构体（wgetrc 与 CLI 共用解析器），
-        // 与默认值不同即激活。
         let restrictions_active = (
             r.restrict_os,
             r.restrict_ctrl_chars,
@@ -196,11 +180,6 @@ impl Retriever {
             name
         };
         let safe_file = sanitize(&file_name);
-        // 审查 P2-3.7：--local-encoding 转码在净化后做（GNU IRI
-        // do_conversion：远端编码解码 → 本地编码重编码文件名）——
-        // 此前 no-op，存入 config.iri.locale 后全库零消费。本地文件
-        // 名是原始字节（GBK 等非 UTF-8 编码必须按字节构造 OsString，
-        // String::from_utf8_lossy 会把非 UTF-8 字节 mangle 成 U+FFFD）。
         let safe_file: std::ffi::OsString = match self.iri_local_filename_os(&safe_file) {
             Some(os) => os,
             None => std::ffi::OsString::from(safe_file),
@@ -227,9 +206,6 @@ impl Retriever {
 
         // Host directory (unless -nH or saving flat without -r/-x)
         if !self.config.no_host_directories && create_dirs {
-            // 架构 #6（功能实测）：非默认端口时目录名附加 ":port"
-            //（wget url.c:1782-1794 scheme_default_port 比较）——同主机
-            // 不同端口此前会写到同一目录互相覆盖。
             let default_port = url.scheme.default_port();
             let host_dir = if url.port != default_port {
                 format!("{}:{}", url.host, url.port)
@@ -293,9 +269,6 @@ impl Retriever {
             return Ok(true);
         }
 
-        // 审查 4.2d：此前的 `if !continue && !timestamping { return Ok(false) }`
-        // 与其后的 `Ok(false)` 返回值相同——误导读者以为 -c/-N 在此有
-        // 存在性短路（实际短路只发生在 noclobber）。纯 no-op 已删除。
         Ok(false)
     }
 
@@ -346,9 +319,6 @@ impl Retriever {
     }
 }
 
-/// 审查 P2-3.7：percent-decode 回原始字节（`%XX` → 字节，其余原样
-/// 透传；畸形 `%` 序列视为字面量）。文件名转码需要原始字节——
-/// String 形态的 url.file 已经过 UTF-8 lossy，无法还原 GBK 等编码。
 fn percent_decode_bytes(s: &str) -> Option<Vec<u8>> {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());

@@ -9,7 +9,7 @@ pub trait RateLimitedWrite: Write {
 
 /// Token bucket shared by [`RateLimitedWriter`] and
 /// [`OwnedRateLimitedWriter`] — the refill logic was previously duplicated
-/// verbatim in both structs (arch 3.3.5).
+/// verbatim in both structs .
 struct TokenBucket {
     bytes_per_second: u64,
     bucket: u64,
@@ -52,7 +52,7 @@ impl TokenBucket {
     }
 }
 
-/// 读侧限速（审查 §4.6-M15）：--limit-rate 限制的是**网络**字节——
+/// 读侧限速：--limit-rate 限制的是**网络**字节——
 /// 此前 HTTP 路径把限速 writer 包在 GzDecoder 之外，限的是解压后
 /// 写盘字节（网络侧不限速，gzip 时语义错）。把 reader 包在
 /// socket/source 外面，网络字节进入解析/解压前即受限。
@@ -222,10 +222,7 @@ pub fn apply_rate_limit<W: Write + 'static>(writer: W, limit: Option<u64>) -> Bo
     }
 }
 
-/// Writer wrapper that feeds byte counts into a `ProgressDisplay` during
-/// FTP/FTPS transfers (架构 F8：此前 FTP 进度条只在 begin/finish 各打印
-/// 一次，传输中途无更新——HTTP 路径经 stream_response_body 有 update，
-/// FTP 是缺口)。
+/// Writer wrapper that feeds byte counts into a `ProgressDisplay` during FTP/FTPS transfers 。
 pub(crate) struct FtpProgressWriter<'a, W: Write> {
     inner: W,
     progress: &'a mut dyn ProgressDisplay,

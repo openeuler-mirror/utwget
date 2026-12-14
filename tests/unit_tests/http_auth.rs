@@ -31,9 +31,7 @@ fn make_basic_challenge(realm: Option<&str>) -> AuthChallenge {
     }
 }
 
-// =============================================================================
 // Basic Authentication Tests
-// =============================================================================
 
 #[test]
 fn test_basic_auth_simple() {
@@ -106,9 +104,7 @@ fn test_basic_scheme() {
     assert_eq!(auth.scheme(), AuthScheme::Basic);
 }
 
-// =============================================================================
 // WWW-Authenticate Header Parsing Tests
-// =============================================================================
 
 #[test]
 fn test_parse_basic_challenge() {
@@ -221,9 +217,7 @@ fn test_parse_challenge_with_charset() {
     assert_eq!(challenges[0].charset.as_deref(), Some("UTF-8"));
 }
 
-// =============================================================================
 // AuthScheme Tests
-// =============================================================================
 
 #[test]
 fn test_auth_scheme_from_str() {
@@ -272,9 +266,7 @@ fn test_auth_scheme_display() {
     assert_eq!(format!("{}", AuthScheme::Bearer), "Bearer");
 }
 
-// =============================================================================
 // AuthDispatcher Tests
-// =============================================================================
 
 #[test]
 fn test_dispatcher_basic_auth() {
@@ -324,9 +316,7 @@ fn test_dispatcher_unknown_scheme() {
     assert!(result.is_none());
 }
 
-// =============================================================================
 // Digest Authentication Tests (requires auth-digest feature)
-// =============================================================================
 
 #[cfg(feature = "auth-digest")]
 mod digest_tests {
@@ -542,9 +532,7 @@ mod digest_tests {
     }
 }
 
-// =============================================================================
 // NTLM Authentication Tests (requires auth-ntlm feature)
-// =============================================================================
 
 #[cfg(feature = "auth-ntlm")]
 mod ntlm_tests {
@@ -608,9 +596,7 @@ mod ntlm_tests {
     }
 }
 
-// ============================================================================
 // NTLM Type 2 Challenge Parsing (H-1 regression)
-// ============================================================================
 
 /// A well-formed NTLM Type 2 message, base64-encoded:
 /// signature "NTLMSSP\0" + msgType 2 + target-name fields (offset 48,
@@ -705,9 +691,6 @@ fn ntlm_type1_does_not_negotiate_sign_seal() {
     use base64::Engine as _;
     use ut_http::auth::ntlm::NtlmAuthenticator;
 
-    // 审查 P2-3.12：session key 为空（无签名/加密实际能力）——
-    // 不再协商 SIGN(0x10)/SEAL(0x20)/ALWAYS_SIGN(0x8000)，协商即
-    // 过度承诺，要求真 seal 的服务器会拒认证。
     let mut auth = NtlmAuthenticator::new();
     let challenge = AuthChallenge {
         scheme: AuthScheme::Ntlm,
@@ -741,9 +724,6 @@ fn ntlm_type1_does_not_negotiate_sign_seal() {
 #[test]
 fn ntlm_type3_splits_domain_from_username() {
     use base64::Engine as _;
-    // 审查 P2-3.12：DOMAIN\user 拆分（MS-NLMP §3.3.2 域环境的标准
-    // 用户名形式）——Type 3 的 DomainName 字段必须携带 DOMAIN
-    // （此前硬编码空串，域环境认证失败）。
     let challenges = AuthChallenge::from_www_authenticate(&format!("NTLM {}", NTLM_TYPE2_B64));
     let mut dispatcher = AuthDispatcher::new();
     let creds = make_credentials("DOMAIN\\user", "password");

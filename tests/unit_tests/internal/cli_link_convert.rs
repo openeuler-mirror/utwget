@@ -1,11 +1,11 @@
-//! cli link_convert 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! cli link_convert 的 crate 内测试。
 
 #[cfg(test)]
 mod css_charset_tests {
     use std::collections::HashMap;
     use utwget_cli::app::App;
 
-    /// 回归（审查 P2-3.10）：GBK CSS（@charset "gbk"）此前
+    /// 回归：GBK CSS（@charset "gbk"）此前
     /// read_to_string 直接失败；现按编码解码/重编码往返，URL 转换且
     /// 非 URL 内容字节保真。
     #[test]
@@ -61,7 +61,7 @@ mod css_charset_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 回归（审查 P2-3.10）：无 @charset 且非 UTF-8 → 跳过转换保持
+    /// 回归：无 @charset 且非 UTF-8 → 跳过转换保持
     /// 原字节（宁可不转换也不损坏）。
     #[test]
     fn non_utf8_without_charset_is_left_untouched() {

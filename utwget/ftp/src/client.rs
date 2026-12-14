@@ -15,7 +15,6 @@
 //! client.type_binary().unwrap();
 //! // ... perform operations
 //! client.quit().unwrap();
-//! ```
 
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
@@ -91,7 +90,7 @@ impl From<ut_core::WgetError> for FtpError {
 }
 
 impl From<FtpError> for ut_core::WgetError {
-    /// Lossless-ish boundary mapping (arch 6.3-10): dedicated FtpError
+    /// Lossless-ish boundary mapping : dedicated FtpError
     /// variants map to their WgetError counterparts instead of being
     /// stringified into FtpIo/Other at every call site.
     fn from(e: FtpError) -> Self {
@@ -106,9 +105,6 @@ impl From<FtpError> for ut_core::WgetError {
                 if (500..=599).contains(&code) {
                     ut_core::WgetError::FtpServerError(format!("{} {}", code, message))
                 } else if (400..=499).contains(&code) {
-                    // 协议审查 F1：RFC 959 4yz = 瞬时负完成（425 数据
-                    // 连接打不开、426 传输中途断开…）。wget 映射为
-                    // FTPRETRINT 并按 --tries 重试（ftp.c:1627-1664）。
                     ut_core::WgetError::FtpTransient(format!("{} {}", code, message))
                 } else {
                     ut_core::WgetError::FtpProtocol(format!("{} {}", code, message))
@@ -124,8 +120,6 @@ impl From<FtpError> for ut_core::WgetError {
             FtpError::InvalidInput => ut_core::WgetError::FtpProtocol("invalid input".into()),
             FtpError::Io(e) => ut_core::WgetError::SocketError(e),
             FtpError::Protocol(e) => {
-                // 协议审查 F1：命令应答码错配中的 4yz 实际应答（如 PASV
-                // 收到 425）同样是瞬时失败；其余仍为协议违规。
                 if let FtpCommandError::UnexpectedCode { actual, .. } = &e {
                     if (400..=499).contains(actual) {
                         return ut_core::WgetError::FtpTransient(e.to_string());
@@ -152,18 +146,13 @@ impl From<FtpError> for ut_core::WgetError {
 /// The client supports both passive (PASV/EPSV) and active (PORT/EPRT)
 /// modes, with passive mode being the default. It also handles both
 /// IPv4 and IPv6 connections automatically.
-/// 审查 4.3a：注入 TCP connector（连接池不参与 FTPS 控制连接时的
-/// socket 建造器，DNS 缓存/SSRF 检查管线复用）。类型本体归位本文件
-/// （plain FTP 的 connector 字段在此；FTPS 经 re-export 共享——
-/// 此前定义在 ftps.rs，plain 客户端引用 crate::ftps::TcpConnector
-/// 模块归属错位）。
 pub type TcpConnector =
     std::sync::Arc<dyn Fn(&str, u16) -> std::io::Result<TcpStream> + Send + Sync>;
 
 pub struct FtpClient {
     /// Control connection transport.
     ctrl: Option<Box<dyn Transport>>,
-    /// Injected TCP connector (审查 §4.4)：共享 DNS 缓存、地址族过滤、
+    /// Injected TCP connector ：共享 DNS 缓存、地址族过滤、
     /// connect-time SSRF 与 --connect-timeout（与 FtpsClient 相同的
     /// 加固管线）；None 时回退裸 TcpStream::connect。
     connector: Option<crate::ftps::TcpConnector>,
@@ -191,7 +180,6 @@ impl FtpClient {
     /// # Returns
     ///
     /// A new `FtpClient` instance ready to connect.
-    /// Inject a TCP connector (审查 §4.4：plain FTP 此前无 connect
     /// timeout 管线，`--connect-timeout` 对 FTP 全程无效——FTPS 侧
     /// 已有同样的注入点）。
     pub fn with_connector(mut self, connector: crate::ftps::TcpConnector) -> Self {
@@ -266,8 +254,6 @@ impl FtpClient {
     /// Returns `FtpError::Connect` if the connection fails or the server
     /// refuses the connection.
     pub fn connect(&mut self, host: &str, port: u16) -> Result<FtpResponse, FtpError> {
-        // 架构 F9：裸 IPv6 字面量必须加方括号——"2001:db8::1:21" 无法
-        // 解析为 socket 地址，连接必然失败。
         let addr = if !host.starts_with('[') && host.parse::<std::net::Ipv6Addr>().is_ok() {
             format!("[{}]:{}", host, port)
         } else {
@@ -284,8 +270,6 @@ impl FtpClient {
         };
         stream.set_nonblocking(false).ok();
         stream.set_read_timeout(Some(self.timeout)).ok();
-        // 审查 §4.4-F7：控制通道也设写超时——发送缓冲满且对端不读时
-        // 写阻塞无界（TCP 发送缓冲满的场景）。
         stream.set_write_timeout(Some(self.timeout)).ok();
 
         // Correctly detect IPv6 address:
@@ -297,10 +281,6 @@ impl FtpClient {
             self.is_ipv6 = true;
         }
 
-        // 协议审查 F3：EPSV/PASV 的选择依据应是控制套接字的实际地址族
-        // （wget 按控制连接族选 EPSV，ftp-basic.c）——仅凭主机字面量判断
-        // 时，AAAA-only 域名解析到 IPv6 仍走 PASV，IPv6-only 客户端的
-        // 数据连接不可达。以连接后的本地地址族为准。
         if let Ok(local) = stream.local_addr() {
             self.is_ipv6 = local.is_ipv6();
         }
@@ -357,8 +337,6 @@ impl FtpClient {
             )));
         }
 
-        // 协议审查 F3：与 connect() 一致——按控制套接字的实际地址族
-        // 判定 EPSV/PASV，覆盖 FTPS 预建连接等路径。
         if let Some(local) = transport.local_addr() {
             self.is_ipv6 = local.is_ipv6();
         }
@@ -399,12 +377,6 @@ impl FtpClient {
         }
 
         if resp.is_positive_intermediate {
-            // 审查 §4.4-F6：OPIE/SKEY 一次性密码质询检测——331 响应
-            // 带 "otp-md4/otp-md5/opiekey/s/key" 字样时，服务器期待
-            // 一次性口令应答，发送静态密码必然失败（GNU
-            // ftp-basic.c:201-238 ENABLE_OPIE 计算一次性口令；utwget
-            // 暂不支持，fail-closed 给出明确错误而非误导性的
-            // "530 login incorrect"）。完整 OPIE 支持见审查报告。
             let challenge = resp.text.to_ascii_lowercase();
             if challenge.contains("otp-md5")
                 || challenge.contains("otp-md4")
@@ -605,8 +577,6 @@ impl FtpClient {
             })
         } else if resp.text.starts_with("550") {
             // 550 = 文件不存在（与 RETR 的 FileNotFound→exit 8 映射一致）。
-            // 审查 §4.4：此前与"不支持 SIZE"混为 Ok(None)，-N 会把
-            // 文件缺失误当"远端不新"跳过下载。
             Err(FtpError::FileNotFound(format!("SIZE {}", filename)))
         } else {
             // 502（SIZE 未实现）等：None 表示"服务器不支持"，调用方
@@ -646,7 +616,6 @@ impl FtpClient {
                 .map(Some)
                 .ok_or_else(|| FtpError::ParseError(format!("cannot parse MDTM response: {}", ts)))
         } else if resp.text.starts_with("550") {
-            // 审查 §4.4：同 SIZE——文件不存在不能与"不支持 MDTM"混谈。
             Err(FtpError::FileNotFound(format!("MDTM {}", filename)))
         } else {
             Ok(None)
@@ -900,10 +869,6 @@ impl FtpClient {
     ///
     /// Returns `FtpError::DataConnectFailed` if the data connection fails.
     /// Returns `FtpError::TransferFailed` if the transfer fails.
-    /// 审查 §4.4 低危：目录/文本传输五段管线（开数据连接 → 发命令 →
-    /// 1xx 校验 → 读循环+64MB 上限 → 226 完成确认）此前在
-    /// list/list_raw/nlst 三处逐行复制（FTPS 侧已有 dir_transfer 对应
-    /// 物）。收敛为单一实现，`cmd` 由调用方构造。
     fn dir_transfer(&mut self, cmd: &str, label: &str) -> Result<Vec<u8>, FtpError> {
         let mut data_conn = self.open_data_connection()?;
         self.send_cmd(cmd)?;
@@ -964,7 +929,7 @@ impl FtpClient {
         Ok(entries)
     }
 
-    /// LIST with the RAW server output preserved (架构 F11)：wget 的
+    /// LIST with the RAW server output preserved ：wget 的
     /// .listing 写原始 LIST 文本（ftp_get_listing），解析条目用于
     /// 下载，原始输出供 --no-remove-listing 存档与时间戳解析。
     pub fn list_raw(
@@ -1052,11 +1017,6 @@ impl FtpClient {
 
         let transfer_resp = self.read_response()?;
         if !transfer_resp.is_positive_preliminary {
-            // 架构 F4/E1：RETR 被拒（典型 550 文件不存在）此前一律报
-            // DataConnectFailed → FtpIo → exit 1；wget 是 FTPNSFOD →
-            // exit 8。550 明确映射 FileNotFound，其余 5xx 映射
-            // CommandFailed（经 FtpServerError 同样到 exit 8），4xx
-            // 属临时错误走 CommandFailed 通用路径。
             if transfer_resp.code == 550 {
                 return Err(FtpError::FileNotFound(format!(
                     "RETR {}: {}",
@@ -1213,10 +1173,6 @@ impl FtpClient {
             // sent on the control connection.  This matches RFC 959 and
             // GNU wget's ftp.c:1383-1389 ordering.
             //
-            // H-7: the advertised IP is the CONTROL connection's local IP
-            // (getsockname, ftp-basic.c), not the listener's — binding to
-            // 0.0.0.0 and reading the listener's local_addr() advertises
-            // `PORT 0,0,0,0,...`, which compliant servers reject.
             let (listener, ip, port) = {
                 let ctrl_ip = self
                     .ctrl

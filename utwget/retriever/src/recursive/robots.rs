@@ -1,4 +1,4 @@
-//! 递归下载的 robots.txt 检查（审查 4.2a 拆分）。
+//! 递归下载的 robots.txt 检查。
 //!
 //! `check_robots_parallel`（统一 worker 循环的 per-host:port 检查）
 //! 与 `fetch_robots_content`（robots.txt 抓取，私有临时文件）。
@@ -47,14 +47,9 @@ pub(super) fn fetch_robots_content(retriever: &mut Retriever, robots_url: &str) 
     let result = retriever.retrieve(robots_url);
     retriever.set_output_document(saved_doc);
 
-    // 架构 C3：robots.txt 的内部抓取经 retrieve() 被注册进下载注册表
-    // （register_download），而临时文件随后即被删除——页面若显式链接
-    // robots.txt，--convert-links 会把该链接转换为指向已删除临时文件
-    // 的相对路径。这里把注册项撤掉（wget 的 robots 抓取走独立的
-    // res_fetch，从不进入 convert 流程）。
     retriever.registry().remove_download(robots_url);
 
-    // Size cap (arch L3): robots.txt is network-sourced; a hostile server
+    // Size cap : robots.txt is network-sourced; a hostile server
     // must not be able to balloon memory with an unbounded file.
     const MAX_ROBOTS_SIZE: u64 = 16 * 1024 * 1024;
     let content = match std::fs::metadata(&tmp) {
@@ -107,13 +102,6 @@ pub(super) fn check_robots_parallel(
     let host_key = format!("{}:{}", host_lc, parsed.port);
 
     // Double-checked lazy fetch: avoid the network on the hot path.
-    // 审查 §4.2-H3：needs_fetch 必须同时检查 TTL 过期——此前只查
-    // contains_key，key 一旦插入不再刷新；运行超过 ROBOTS_CACHE_TTL
-    // 的长爬取在过期后 is_allowed 恒返回 None → unwrap_or(true) →
-    // robots 限制整体失效且永不恢复。TTL 过期后重新抓取。
-    // 审查 P0-4：锁序统一为 store → parser——needs_fetch 块此前
-    // 先锁 parser 再锁 store，更新块先锁 store 再锁 parser，两并行
-    // worker 各持其一可互等（死锁窗口）。全库其余锁点无嵌套。
     let needs_fetch = {
         let s = store.lock().unwrap_or_else(|e| e.into_inner());
         let p = parser.lock().unwrap_or_else(|e| e.into_inner());
@@ -128,14 +116,6 @@ pub(super) fn check_robots_parallel(
         );
         let content = fetch_robots_content(retriever, &robots_url);
         if content.is_none() {
-            // 审查 §4.2-H3：刷新失败时显式警告（限制随之失效）。
-            // 审查 P2-3.13：文案与实现对齐——失败条目插入 None 后
-            // needs_fetch 恒为 false（contains_key 命中、is_stale 对
-            // 缺失解析器恒 false），本会话内不再重试抓取（GNU res.c
-            // 同语义：robots.txt 不可达 = 无限制且缓存空结果）；仅在
-            // ROBOTS_CACHE_TTL 过期后由 is_stale 重新触发抓取。此前
-            // 文案称 "until next successful fetch" 但实现无重取路径，
-            // 误导读者。
             warn!(
                 "robots.txt fetch failed for {}; robots restrictions lifted for this session (will retry after cache TTL expiry)",
                 host_key

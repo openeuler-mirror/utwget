@@ -99,9 +99,8 @@ impl Default for RequestOptions {
 pub struct ResponseMeta {
     /// HTTP status code (e.g., 200, 404).
     pub status_code: u16,
-    /// HTTP version of the actual response ("HTTP/1.0" / "HTTP/1.1") —
-    /// used verbatim in WARC response record status lines (report 8.1-3:
-    /// the previous hardcoded HTTP/1.1 falsified HTTP/1.0 captures).
+    /// HTTP version of the actual response ("HTTP/1.0" / "HTTP/1.1") — used verbatim in WARC response
+    /// record status lines .
     pub http_version: Option<String>,
     /// Content-Length header value, if present.
     pub content_length: Option<u64>,
@@ -121,10 +120,7 @@ pub struct ResponseMeta {
     pub document_flags: DocumentFlags,
     /// Whether the connection can be kept alive.
     pub keep_alive: bool,
-    /// 审查 §5.2-a：全部 Link 头（RFC 6249 Metalink/HTTP 的权威信号，
-    /// rel=duplicate 镜像 / rel=describedby 描述）。
     pub link_headers: Vec<String>,
-    /// 审查 §5.2-a：全部 Digest 头（RFC 3230，SHA-256=/MD5= 校验和）。
     pub digest_headers: Vec<String>,
 }
 
@@ -139,17 +135,10 @@ pub struct BodyResult {
     pub elapsed: Duration,
     /// Local file path where the content was saved, if not deleted.
     pub local_file: Option<PathBuf>,
-    /// Content-Type of the response (needed by metalink-over-http
-    /// detection and link extraction; report 8.2-2).
+    /// Content-Type of the response .
     pub content_type: Option<String>,
-    /// 审查 §5.2-a：RFC 6249 Metalink/HTTP 信号（Link/Digest 头），
-    /// 供 metalink-over-http 检测与内存 metalink 构造。
     pub link_headers: Vec<String>,
-    /// 审查 §5.2-a：RFC 3230 Digest 头。
     pub digest_headers: Vec<String>,
-    /// 审查 §4.6-M14 补完：spider 模式的文档体（内存，不入盘）——
-    /// wget --spider 会取回文档解析链接后丢弃；无此字段则 spider
-    /// 无法发现子链接，递归检查止步于种子 URL。
     pub body_mem: Option<Vec<u8>>,
 }
 
@@ -206,9 +195,7 @@ pub enum RetrieveError {
     /// I/O error (file operations, network read/write).
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
-    /// FTP error, mapped losslessly into WgetError via From<FtpError>
-    /// (arch 6.3-10: dedicated variants survive the boundary instead of
-    /// being formatted into stringly-typed carriers).
+    /// FTP error, mapped losslessly into WgetError via From<FtpError> .
     #[error(transparent)]
     Ftp(#[from] ut_ftp::FtpError),
     /// Download quota exceeded.
@@ -226,8 +213,6 @@ impl From<RetrieveError> for WgetError {
             RetrieveError::Response(w) => w,
             RetrieveError::Io(io_err) => WgetError::SocketError(io_err),
             RetrieveError::Ftp(e) => WgetError::from(e),
-            // 架构 F7：映射到 QuotaExceeded（此前经 Other 兜底，
-            // exit_status 表中的 QuotaExceeded 分支从未触发）。
             RetrieveError::Quota => WgetError::QuotaExceeded {
                 downloaded: 0,
                 quota: 0,
@@ -415,8 +400,6 @@ pub fn determine_document_flags(ct: Option<&str>, status_code: u16) -> DocumentF
     flags
 }
 
-/// 审查 P2-3.9：`--metalink-over-http` 的 HEAD 元数据探测结果——
-/// HEAD 响应头即元数据（Content-Type/Link/Digest），无 body 下载。
 #[derive(Debug, Clone)]
 pub struct HeadProbe {
     /// HEAD 响应状态码（500/501 → 调用方回退普通 GET，GNU http.c

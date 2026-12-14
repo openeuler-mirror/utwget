@@ -1,8 +1,6 @@
 // HTTPS 协议行为兼容性测试
 
 use super::common::{CommandComparison, TestContext};
-// 审查 5-2：HTTPS 兼容性测试本地化——进程内 rustls 服务器（自签名
-// 链），两个二进制均带 --no-check-certificate（hermetic，CI 可执行）。
 
 /// 启动 HTTPS mock 并返回 URL（两个二进制共用）。
 fn start_https(path: &str) -> String {

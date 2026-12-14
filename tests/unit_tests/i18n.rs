@@ -103,6 +103,4 @@ mod tests {
     }
 }
 
-// ============================================================================
-// locales/*.yml documentation snapshot consistency (report 9.4)
-// ============================================================================
+// locales/*.yml documentation snapshot consistency

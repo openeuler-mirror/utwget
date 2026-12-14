@@ -5,9 +5,7 @@ use std::path::PathBuf;
 use ut_core::hsts::HstsStore;
 use ut_core::types::Scheme;
 
-// ============================================================================
 // HSTS Entry Tests
-// ============================================================================
 
 #[test]
 fn test_hsts_store_new() {
@@ -45,9 +43,7 @@ fn test_hsts_add_without_subdomains() {
     assert!(!result.unwrap()); // include_subdomains should be false
 }
 
-// ============================================================================
 // HSTS Lookup Tests
-// ============================================================================
 
 #[test]
 fn test_lookup_exact_match() {
@@ -93,9 +89,7 @@ fn test_lookup_no_match() {
     assert!(store.lookup("example.com", 443).is_none());
 }
 
-// ============================================================================
 // HSTS Upgrade Tests
-// ============================================================================
 
 #[test]
 fn test_should_upgrade_http_to_https() {
@@ -136,9 +130,7 @@ fn test_should_upgrade_subdomain() {
     assert_eq!(result, Scheme::Https);
 }
 
-// ============================================================================
 // HSTS Removal Tests
-// ============================================================================
 
 #[test]
 fn test_remove_entry() {
@@ -170,9 +162,7 @@ fn test_add_with_zero_max_age_removes() {
     assert!(store.is_empty());
 }
 
-// ============================================================================
 // HSTS Persistence Tests
-// ============================================================================
 
 #[test]
 fn test_save_and_load() {
@@ -228,9 +218,7 @@ fn test_merge_persisted() {
     let _ = fs::remove_file(&temp_path);
 }
 
-// ============================================================================
 // HSTS Expiration Tests
-// ============================================================================
 
 #[test]
 fn test_prune_expired() {
@@ -246,9 +234,7 @@ fn test_prune_expired() {
     assert!(store.lookup("example.com", 443).is_none());
 }
 
-// ============================================================================
 // Edge Cases
-// ============================================================================
 
 #[test]
 fn test_empty_host() {
@@ -293,9 +279,7 @@ fn test_update_existing() {
     assert!(result.unwrap()); // Should have updated include_subdomains
 }
 
-// ============================================================================
 // HSTS IP Address Rejection Tests (RFC 6797 §8.1)
-// ============================================================================
 
 #[test]
 fn test_add_rejects_ipv4_address() {

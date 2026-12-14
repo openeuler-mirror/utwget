@@ -1,4 +1,4 @@
-//! 递归下载的链接提取（审查 4.2a 拆分）。
+//! 递归下载的链接提取。
 //!
 //! 内容类型探测（spider 二段式判定）、文件版/内存版链接提取
 //! （单一实现两入口）与 `<base href>` 生效判定。
@@ -62,9 +62,8 @@ pub(super) fn detect_content_type(path: &std::path::Path) -> String {
     }
 }
 
-/// Extract links from a downloaded file — the SINGLE implementation used
-/// by both the sequential and the parallel recursive paths (审查 §3.2:
-/// the previous method/free-fn pair had drifted).
+/// Extract links from a downloaded file — the SINGLE implementation used by both the sequential and
+/// the parallel recursive paths .
 pub(super) fn extract_links_from_file(
     local_path: &std::path::Path,
     base_url: &str,
@@ -82,8 +81,6 @@ pub(super) fn extract_links_from_file(
 
     let base = parsed_url.display();
     let opts = ExtractOptions {
-        // 审查 §5.1-高2：--remote-encoding 消费（此前死配置——全库
-        // 无消费者；非 UTF-8 页面的 URL 提取损坏）。
         default_encoding: config.iri.remote_encoding.clone(),
         follow_tags: config.recursive.follow_tags.clone(),
         ignore_tags: config.recursive.ignore_tags.clone(),
@@ -119,8 +116,6 @@ pub(super) fn extract_links_from_bytes(
 
     let base = parsed_url.display();
     let opts = ExtractOptions {
-        // 审查 §5.1-高2：--remote-encoding 消费（此前死配置——全库
-        // 无消费者；非 UTF-8 页面的 URL 提取损坏）。
         default_encoding: config.iri.remote_encoding.clone(),
         follow_tags: config.recursive.follow_tags.clone(),
         ignore_tags: config.recursive.ignore_tags.clone(),

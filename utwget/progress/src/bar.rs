@@ -18,7 +18,6 @@ use unicode_width::UnicodeWidthStr;
 ///
 /// ```text
 ///  45% [######################                          ]   4.5M/10.0M   1.2M/s eta 00:04
-/// ```
 pub struct BarProgress {
     url: String,
     filename: String,
@@ -32,7 +31,7 @@ pub struct BarProgress {
     report_speed_bits: bool,
     finished: bool,
     /// Sliding-window samples (instant, cumulative_downloaded) for the
-    /// speed estimate (report 8.3-2): a whole-run average misrepresents
+    /// speed estimate : a whole-run average misrepresents
     /// throughput for slow-start/changing links.
     samples: std::collections::VecDeque<(Instant, u64)>,
     /// Bytes already present when the download began (`-c` resume).
@@ -165,7 +164,6 @@ impl BarProgress {
         let speed_str = if self.downloaded == 0 || elapsed_secs <= 0.0 {
             "  --.-KB/s".to_string()
         } else if self.report_speed_bits {
-            // 架构 P-1：bits 模式按比特显示（×8），不再是字节
             crate::format_speed_bits(speed)
         } else {
             format_speed_with_prefix(speed)
@@ -190,7 +188,6 @@ impl BarProgress {
                 label
             }
         } else if total > self.downloaded && elapsed_secs > 3.0 && speed > 1.0 {
-            // 审查 §4.6-L13：ETA 基于剩余字节（total - 已传输总量）。
             // 此前用 total - downloaded（downloaded 从 0 计），续传时
             // 剩余被多算 initial_bytes → ETA 翻倍。
             let remaining = total - (self.initial_bytes + self.downloaded);
@@ -246,8 +243,6 @@ impl BarProgress {
         };
         let bar_width = bar_width.max(5);
 
-        // 架构 P-2：填充长度与百分比用同一分子（initial+downloaded）——
-        // 此前百分比含 -c 续传起点而填充不含，二者在续传时互相矛盾。
         let effective = self.initial_bytes + self.downloaded;
         let filled = if total > 0 {
             ((effective as f64 / total as f64) * bar_width as f64).round() as usize
@@ -411,8 +406,6 @@ impl ProgressDisplay for BarProgress {
 
         // GNU REFRESH_INTERVAL 0.2s（progress.c:584）——此前 50ms 且
         // tick_count % 10 旁路使节流不彻底。
-        // 审查 §6-I7：SIGWINCH 的 resize 请求绕过节流立即重绘
-        // （终端宽度在每次重绘时重查）。
         if since_last < Duration::from_millis(200) && !crate::take_resize_request() {
             return;
         }
@@ -420,7 +413,7 @@ impl ProgressDisplay for BarProgress {
 
         // force_noscroll (non-tty output, e.g. piping to a file): GNU wget
         // does not draw the animated bar at all — printing `\r`-painted
-        // lines into a pipe produced garbage (report 8.3-2). Skip the bar
+        // lines into a pipe produced garbage . Skip the bar
         // rendering entirely; begin/finish still print their one-line
         // summaries.
         if self.force_noscroll {
@@ -453,15 +446,12 @@ impl ProgressDisplay for BarProgress {
         self.finished = true;
 
         // Terminal mechanics only; the message text is rendered by the
-        // pure functions in crate::status (架构 M6).
+        // pure functions in crate::status .
         match status {
             FinishStatus::Success {
                 downloaded,
                 elapsed,
             } => {
-                // 架构 #8（功能实测）：亚毫秒级小文件下载 elapsed 为 0，
-                // 原实现直接显示 0.00 B/s。用 1ms 下限作分母，得到
-                // 符合直觉的瞬时速率（wget 对极快下载同样显示非零）。
                 let speed = downloaded as f64 / elapsed.as_secs_f64().max(0.001);
 
                 // Update to show 100% before clearing

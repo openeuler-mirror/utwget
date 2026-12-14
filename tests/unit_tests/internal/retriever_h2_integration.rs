@@ -1,4 +1,4 @@
-//! h2_integration 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! h2_integration 的 crate 内测试。
 
 #[cfg(test)]
 mod pool_eviction_tests {
@@ -15,7 +15,7 @@ mod pool_eviction_tests {
         }
     }
 
-    /// 回归（审查 P2-3.15）：全部在途时不再驱逐——此前退回 LRU 驱逐
+    /// 回归：全部在途时不再驱逐——此前退回 LRU 驱逐
     /// 在途连接，drop 即切断其正在消费的 body 流（>8 主机并行递归
     /// 时偶发截断）；容量临时超出，在途连接完成后由后续 put 回收。
     #[test]

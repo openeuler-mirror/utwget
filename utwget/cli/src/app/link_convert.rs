@@ -1,4 +1,4 @@
-//! -k 链接改写（审查 §3.3：从 app.rs 上帝模块拆出的第三种职责）。
+//! -k 链接改写。
 //!
 //! 递归抓取完成后的 CSS/HTML 链接本地化：绝对 URL → 本地相对路径、
 //! 相对引用按 CSS 目录解析。App 的方法在此以子模块 `impl App` 形式
@@ -40,7 +40,7 @@ impl App {
             convert_to_relative: true,
             // --convert-file-only: convert only the basename portion of
             // the URL (GNU wget convert.c:142 CO_CONVERT_BASENAME_ONLY);
-            // previously hardcoded false (report 9.1-4).
+            // previously hardcoded false .
             convert_file_only: self.config.convert_file_only,
             nullify_base: true,
             backup_converted: self.config.backup_converted,
@@ -180,11 +180,6 @@ impl App {
         opts: &ut_html::ConvertOptions,
     ) -> Result<usize, std::io::Error> {
         let path = std::path::Path::new(file_path);
-        // 审查 P2-3.10：非 UTF-8 CSS（GBK/latin-1）此前 read_to_string
-        // 直接失败（HTML 侧已做字节保真，CSS 侧漏掉）。对齐 HTML 侧：
-        // @charset 检测 → 非UTF-8 编码解码为 UTF-8 处理、转换后以原
-        // 编码重编码写回（字节往返）；无 @charset 且非 UTF-8 → 跳过
-        // 转换保持原字节（宁可不转换也不损坏）。
         let content_bytes = std::fs::read(path)?;
         let css_encoding = ut_html::css_extractor::detect_css_charset(&content_bytes)
             .and_then(|label| encoding_rs::Encoding::for_label(label.as_bytes()));
@@ -229,9 +224,6 @@ impl App {
             let repl_path = relative_to(&css_dir, std::path::Path::new(local_path));
             let replacement = format!("url(\"{}\")", repl_path);
             for q in ["\"", "'"] {
-                // 审查 P2-3.10：Pass 1 的引号形式此前漏了闭合引号
-                // （"url({}{})" 只拼开引号）——`url("URL")`/`url('URL')`
-                // 从未被匹配转换（仅裸形式命中）；补齐闭合引号。
                 let quoted = format!("url({}{}{})", q, remote_url, q);
                 let quoted_repl = format!("url({}{}{})", q, repl_path, q);
                 if output.contains(&quoted) {
@@ -275,10 +267,6 @@ impl App {
                                 result.push_str(&format!("url({})", new_inner));
                                 count += 1;
                             }
-                            // 审查 P2-3.10：None 分支此前只回填 inner——
-                            // `url(` 前缀与 `)` 被丢弃（rewrite 相对引用
-                            // 要求本地文件存在，不存在/不改写时整个
-                            // url() 构造被破坏）。原样保留构造。
                             None => result.push_str(&format!("url({})", inner)),
                         }
                         rest = &after[close + 1..];
@@ -319,8 +307,6 @@ impl App {
         output = result;
 
         if count > 0 {
-            // 审查 P2-3.10：@charset 声明的非 UTF-8 编码 → 转换后以
-            // 原编码重编码写回（字节往返保真）。
             match css_encoding {
                 Some(enc) => {
                     let (bytes, _, _) = enc.encode(&output);

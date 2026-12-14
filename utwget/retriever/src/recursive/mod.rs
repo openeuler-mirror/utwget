@@ -8,9 +8,6 @@
 //! - URL filtering (accept/reject patterns)
 //! - Page requisites (images, stylesheets, etc.)
 //!
-//! 审查 4.2a：调度（ActiveGuard/WorkerShared/run_worker_loop）、
-//! robots 检查、过滤器应用与链接提取拆分至子模块——本文件保留
-//! 编排（RecursiveRetriever/树遍历/入队）。
 
 pub mod extract;
 pub mod filters;
@@ -44,7 +41,7 @@ use crate::url_queue::{QueueEntry, UrlQueue};
 ///
 /// Distinct from `utwget_cli::app::RecursiveExitStatus` (the process-wide exit
 /// code enum) to avoid the name collision flagged in the architecture
-/// review (arch 6.3-6).
+/// review .
 ///
 /// Indicates the overall result of a recursive download session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +80,6 @@ pub enum RecursiveExitStatus {
 /// let progress = Box::new(ut_retriever::progress_port::NoopProgress);
 /// let mut retriever = RecursiveRetriever::new(config, progress);
 /// let result = retriever.retrieve_tree("http://example.com/");
-/// ```
 pub struct RecursiveRetriever {
     /// Core retriever for individual downloads.
     retriever: Retriever,
@@ -91,20 +87,14 @@ pub struct RecursiveRetriever {
     html_extractor: HtmlExtractor,
     /// CSS URL extractor.
     css_extractor: CssExtractor,
-    /// 架构 #7（功能实测）：递归下载统计（字节数/文件数），串行与并行
-    /// 路径共用，供 CLI 最终汇总打印。
     stats_bytes: std::sync::Arc<std::sync::atomic::AtomicU64>,
     stats_files: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// The parsed start URL, used as the --no-parent reference point.
     /// `None` before `retrieve_tree` is first called.
     start_url: Option<ParsedUrl>,
-    /// Spider 结果回调（审查 §4.6-M14）。由 [`Spider::spider`] 安装，
+    /// Spider 结果回调。由 [`Spider::spider`] 安装，
     /// worker 循环每次检索后回报 outcome。
     spider_callback: Option<SpiderOutcomeCallback>,
-    /// 审查 P1-2.2：检索间全局节流器（--wait/--random-wait）。默认由
-    /// config 构建；CLI 可经 `set_throttle` 注入进程级共享实例——
-    /// 并行 worker 共享同一节流器 → 聚合请求率 = 1/wait（此前
-    /// per-worker sleep 是 N/wait）。
     throttle: Arc<crate::throttle::RetrievalThrottle>,
 }
 
@@ -137,26 +127,17 @@ impl RecursiveRetriever {
         }
     }
 
-    /// Install/clear the spider outcome callback（审查 §4.6-M14）。
+    /// Install/clear the spider outcome callback。
     pub fn set_spider_callback(&mut self, cb: Option<SpiderOutcomeCallback>) {
         self.spider_callback = cb;
     }
 
-    /// 审查 P1-2.2：注入进程级共享节流器——CLI 层把同一实例共享到
-    /// 串行多 URL 循环 / 递归引擎 / `-j` 并发 worker（GNU
-    /// first_retrieval 是进程级静态标志；per-URL 重建会让每个起始
-    /// URL 的首个检索都免睡）。
     pub fn set_throttle(&mut self, throttle: Arc<crate::throttle::RetrievalThrottle>) {
         self.throttle = throttle;
     }
 
     /// Recursive download of an entire URL tree — the SERIAL entry point.
     ///
-    /// 审查 §3.2 完全合一：串行路径不再有独立的循环实现——它与并行
-    /// 路径共用 [`run_worker_loop`]（同一套 pop/守卫/Condvar 语义、
-    /// robots/acc-rej 豁免规则、quota/重定向/304 处理与 --wait 语义），
-    /// 区别仅在 `num_workers == 1` 时于当前线程内联执行，从而保留
-    /// CLI 配置的进度显示。两路行为分叉从机制上不可能再出现。
     ///
     /// # Arguments
     ///
@@ -203,8 +184,6 @@ impl RecursiveRetriever {
         self.retrieve_tree_internal(start_url, num_workers.max(1))
     }
 
-    /// 审查 §3.2 完全合一的公共骨架：构建共享状态，`num_workers == 1`
-    /// 时内联执行 worker 循环（串行），否则起 N 个 worker 线程（并行）。
     fn retrieve_tree_internal(
         &mut self,
         start_url: &str,
@@ -217,16 +196,9 @@ impl RecursiveRetriever {
         let error_flag = Arc::new(AtomicBool::new(false));
         let any_downloaded = Arc::new(AtomicBool::new(false));
         let active_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        // 审查 §3.2：Condvar 替换 10ms 忙轮询——队列空且仍有活跃 worker
-        // 的 worker 在条件变量上等待 push/减员通知；250ms 超时兜底防漏
-        // 通知。push 点与 ActiveGuard::drop 均会 notify_all。
         let queue_cv = Arc::new(Condvar::new());
 
         // Seed the queue with the start URL.
-        // 审查 §4.6-L32：种子恒 expect_html:true 使非 HTML 起始文件
-        // （PNG 等）被强行走 HTML 提取。按扩展名判定（与响应后的
-        // detect_content_type 一致）；无扩展名/常见文档后缀仍视为 HTML
-        //（wget 对起始 URL 默认按 HTML 处理）。
         {
             let seed_path = parsed.file.to_ascii_lowercase();
             let seed_is_html = !seed_path.contains('.')
@@ -272,18 +244,12 @@ impl RecursiveRetriever {
 
         // Get config and TLS pool for cloning to each worker
         let config = self.retriever.config_arc_clone();
-        // H-6: share ONE download registry across all workers
-        // (cross-worker dedupe + conversion).
         let shared_registry: Arc<std::sync::Mutex<DownloadRegistry>> =
             self.retriever.registry_arc_clone();
 
         // Build start_url for each worker to use as --no-parent reference
         let start_url_parsed = Arc::new(parsed);
 
-        // Review bug#2: one shared bytes counter so --quota is enforced
-        // against the SESSION total. Previously each worker compared its
-        // own `total_downloaded` against the quota, so N workers could
-        // collectively download N×quota.
         let shared_bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
         // 串行内联路径同样挂接共享计数（携带既有本地字节，配额口径不变）。
         self.retriever.set_shared_downloaded(shared_bytes.clone());
@@ -316,16 +282,11 @@ impl RecursiveRetriever {
                 self.spider_callback.as_mut(),
             );
         } else {
-            // Review bug#4: all workers adopt the parent retriever's session
-            // state (cookie jar / netrc / HSTS). Previously each worker
-            // loaded its own copies from disk: cookies received by one
-            // worker were invisible to the others, and worker cookies were
-            // never persisted (only the parent's save_state ran at exit).
             let session_ctx = self.retriever.session_context();
             let tls_pool = self.retriever.connection_pool_clone();
 
             // Spawn workers, DEGRADING gracefully when the thread limit is
-            // hit (arch 4.2): the previous .expect() aborted the entire
+            // hit : the previous .expect() aborted the entire
             // crawl on ResourceUnavailable (ulimit), even though one
             // successful worker is strictly better than none.
             let worker_handles: Vec<_> = (0..num_workers)
@@ -361,17 +322,8 @@ impl RecursiveRetriever {
                             let mut retriever = Retriever::with_connection_pool(
                                 shared.config.clone(), progress, tls_pool,
                             );
-                            // H-6: share ONE download registry across all
-                            // workers (see above).
                             retriever.set_shared_registry(shared_registry.clone());
-                            // Review bug#2: enforce --quota against the
-                            // session-wide byte total, not this worker's
-                            // count.
                             retriever.set_shared_downloaded(shared_bytes.clone());
-                            // Review bug#4: adopt the parent's cookie/netrc/
-                            // HSTS session so Set-Cookie received by any
-                            // worker is visible everywhere and persisted on
-                            // exit.
                             retriever.adopt_session_context(session_ctx.clone());
 
                             run_worker_loop(
@@ -427,7 +379,7 @@ impl RecursiveRetriever {
     /// # Returns
     ///
     /// A mutable reference to the `Retriever` used for individual downloads.
-    /// 递归下载统计：(总字节数, 文件数)（架构 #7）。
+    /// 递归下载统计：(总字节数, 文件数)。
     pub fn stats(&self) -> (u64, u64) {
         (
             self.stats_bytes.load(std::sync::atomic::Ordering::Relaxed),
@@ -460,9 +412,6 @@ fn has_html_suffix_p(file: &str) -> bool {
     lower.ends_with(".html") || lower.ends_with(".htm")
 }
 
-/// 审查 §3.2：Success/NotModified 之后的"下钻"单一实现。串行/并行两路
-/// 此前各有两份复制的 dash_p_leaf 判定 + 提取 + 入队逻辑（共 4 份），
-/// 全部收敛到这里。
 ///
 /// GNU wget (recur.c:390-408) allows -p to exceed the maximum depth by up
 /// to 2 pseudo-levels for inline links (dash_p_leaf_HTML); at the leaf
@@ -546,10 +495,9 @@ pub(super) fn log_rejected_url_static(config: &Config, url: &str, reason: &str) 
     }
 }
 
-/// Enqueue a child URL for recursive download — the SINGLE implementation
-/// used by both the sequential and the parallel recursive paths (审查
-/// §3.2: the previous method/free-fn pair had drifted). Applies wget's
-/// download_child gates: span-hosts (rule 7), --relative, --no-parent,
+/// Enqueue a child URL for recursive download — the SINGLE implementation used by both the
+/// sequential and the parallel recursive paths . Applies wget's download_child gates: span-hosts
+/// (rule 7), --relative, --no-parent,
 /// --https-only, --follow-ftp, convert_only.
 fn enqueue_child(
     link: &UrlPosition,
@@ -598,7 +546,6 @@ fn enqueue_child(
         Err(_) => return,
     };
 
-    // Span hosts check（架构 R4：同串行——仅 scheme 相似时比较 host，
     // wget recur.c:724-732 rule 7）
     if schemes_are_similar(child_parsed.scheme, parent_parsed.scheme)
         && !config.recursive.span_hosts
@@ -654,7 +601,6 @@ fn enqueue_child(
         return;
     }
 
-    // 架构 H-tag2：同上——convert_only（form[action]）不入队下载。
     if link.convert_only {
         return;
     }
@@ -674,11 +620,10 @@ fn enqueue_child(
 }
 
 // ─────────────────────────────────────────────────────────────────
-// 审查 §3.2 完全合一：串行与并行共用同一个 worker 循环。
 // ─────────────────────────────────────────────────────────────────
 
 /// Worker 循环的全部共享状态（串行内联与并行线程共用同一结构）。
-/// Spider 结果回调（审查 §4.6-M14）：Spider::spider() 此前只跑
+/// Spider 结果回调：Spider::spider() 此前只跑
 /// retrieve_tree 后克隆空统计——record_* 全工程无调用点，
 /// broken-link 报告名存实亡。现在 worker 循环把 outcome 回报给回调。
 pub type SpiderOutcomeCallback = Box<dyn FnMut(&str, &OutcomeSnapshot) + Send + 'static>;

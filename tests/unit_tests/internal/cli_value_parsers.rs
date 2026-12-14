@@ -1,4 +1,4 @@
-//! cli value_parsers 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! cli value_parsers 的 crate 内测试。
 
 #[cfg(test)]
 mod tests {

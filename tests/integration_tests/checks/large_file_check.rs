@@ -1,4 +1,3 @@
-//! 审查 5-4 回归：大文件流式路径（OOM/截断）。
 //!
 //! 此前仅 1MB 用例（且 ignored）；WARC 流式 64KB 分块路径
 //! （write_response_streaming 的 digest/分块计账）无大文件测试。

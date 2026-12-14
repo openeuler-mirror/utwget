@@ -1,8 +1,4 @@
-//! 基础下载端到端测试（审查 5-5：名实相符——此前本目录的
-//! basic_download.rs 是 1450 行 URL/CLI 解析断言单测堆（已迁移至
-//! unit_tests/core_semantics.rs），recursive.rs 全是 UrlQueue 单测
-//! （已迁移至 unit_tests/recursive_queue.rs）；本文件用 MockServer
-//! 驱动**真实** Retriever 管线的端到端场景）。
+//! 基础下载端到端测试。
 
 use std::sync::Arc;
 

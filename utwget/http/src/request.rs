@@ -161,18 +161,9 @@ impl HttpRequest {
         write!(buf, "{} {} {}\r\n", self.method, safe_path, self.version)?;
 
         for (key, value) in &self.headers {
-            // 审查 §4.3 低危：含 CR/LF 的头名/值此前"剥除后继续"——
-            // `X-Injected\r\nHost: evil` 变成 X-InjectedHost，注入被
-            // 阻止但语义被静默损毁（测试还断言了畸形结果）。内部
-            // API 应拒绝非法输入：剥除仅保留为最后一道防线，拒绝
-            // 才是主防线。
             let safe_key: String = key.chars().filter(|&c| c != '\r' && c != '\n').collect();
             let safe_value: String = value.chars().filter(|&c| c != '\r' && c != '\n').collect();
             if safe_key.len() != key.len() || safe_value.len() != value.len() {
-                // 审查 §4.6-S3：丢弃 + warn 即序列化行为——此前的
-                // debug_assert!(false) 与丢弃行为、与断言丢弃语义的
-                // 测试（header_name_crlf_is_dropped_not_merged 等）
-                // 自相矛盾，debug 构建下测试必失败。
                 log::warn!("dropping header with CR/LF in name/value: {:?}", key);
                 continue;
             }
@@ -227,7 +218,7 @@ pub use ut_core::types::HttpMethod;
 ///
 /// A complete `HttpRequest` ready to send.
 // 参数面镜像 GNU wget http.c 的请求构建输入（11 项，1:1 对应选项），
-// 结构体化属于 API 重构，超出 clippy 清理范围（架构 M10）。
+// 结构体化属于 API 重构，超出 clippy 清理范围。
 #[allow(clippy::too_many_arguments)]
 pub fn build_request(
     url: &ut_core::url::ParsedUrl,
@@ -240,7 +231,7 @@ pub fn build_request(
     if_none_match: Option<&str>,
     cookies: Option<&str>,
     authorization: Option<&str>,
-    // Per-request Referer（审查 §4.3-M5）：递归爬取传入父页面 URL，
+    // Per-request Referer：递归爬取传入父页面 URL，
     // 优先于 config 的 --referer（GNU set_referer 每请求覆写语义）。
     referer: Option<&str>,
     // Whether the request goes through an HTTP proxy (adds
@@ -360,13 +351,9 @@ pub fn build_request(
         ut_core::types::HttpMethod::Post
             | ut_core::types::HttpMethod::Put
             | ut_core::types::HttpMethod::Patch
-    ) {
-        // 架构 H-2：无 body 的 POST/PUT/PATCH 显式发送
-        // Content-Length: 0（wget http.c:2010-2015）。缺省时部分服务器
-        // 挂起等待请求体，请求永不完成。
-        if req.get_header("Content-Length").is_none() {
-            req.header(crate::headers::CONTENT_LENGTH, "0");
-        }
+    ) && req.get_header("Content-Length").is_none()
+    {
+        req.header(crate::headers::CONTENT_LENGTH, "0");
     }
 
     for (key, value) in extra_headers {

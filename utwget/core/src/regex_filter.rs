@@ -124,7 +124,6 @@ impl PatternAcceptFilter {
     ///
     /// * `patterns` - Glob patterns to accept (e.g., "*.html").
     /// * `ignore_case` - Case-insensitive matching (--ignore-case)。
-    ///   GNU wget 默认大小写**敏感**（审查 §4.1：此前硬编码不敏感，
     ///   默认行为与 wget 相反）。
     pub fn new(patterns: Vec<String>, ignore_case: bool) -> Self {
         // 预折小写避免每次匹配的重复分配（仅 ignore_case 路径使用）。
@@ -251,11 +250,6 @@ impl RegexAcceptFilter {
 }
 
 impl UrlFilter for RegexAcceptFilter {
-    // 审查 §4.3-M2：--accept-regex 匹配**完整 URL**（GNU accept_url
-    // utils.c:1076-1084 对整个 URL 串做 regexec，与 -A glob 的
-    // basename 匹配 acceptable() 不同）——此前只匹配 filename，
-    // `--accept-regex '^https://.*\.css$'` 这类按 URL 结构写的
-    // 正则全部失配。
     fn is_accepted(&self, url: &str, _filename: &str) -> bool {
         match &self.regex {
             Some(re) => re.is_match(url),
@@ -295,7 +289,6 @@ impl RegexRejectFilter {
 }
 
 impl UrlFilter for RegexRejectFilter {
-    // 审查 §4.3-M2：--reject-regex 匹配完整 URL（同 accept 一侧）。
     fn is_accepted(&self, url: &str, _filename: &str) -> bool {
         match &self.regex {
             Some(re) => !re.is_match(url),
@@ -392,7 +385,6 @@ fn subdir_p(d1: &str, d2: &str) -> bool {
 }
 
 /// GNU has_wildcards_p（utils.c:1238-1241）：模式含 `* ? [ ]` 之一即
-/// 视为通配符模式——-A/-R 模式与目录模式共用同一判据（审查 P0-2
 /// 补齐 `]`：`dir[1]` 这类含 `]` 的目录模式此前走前缀匹配而非 glob）。
 fn has_wildcards(p: &str) -> bool {
     p.contains('*') || p.contains('?') || p.contains('[') || p.contains(']')

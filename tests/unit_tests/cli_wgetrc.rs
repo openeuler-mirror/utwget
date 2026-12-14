@@ -11,9 +11,7 @@ use std::time::Duration;
 use ut_core::Config;
 use utwget_cli::wgetrc::{WgetrcCommand, WgetrcParser};
 
-// ============================================================================
 // Helper Functions
-// ============================================================================
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -40,9 +38,7 @@ fn cleanup_temp_file(path: &PathBuf) {
     let _ = fs::remove_file(path);
 }
 
-// ============================================================================
 // File Parsing Tests
-// ============================================================================
 
 #[test]
 fn test_parse_empty_file() {
@@ -258,8 +254,6 @@ fn test_parse_nonexistent_file() {
     assert!(result.is_err());
 }
 
-// 审查 §4.2-H5 回归：GNU 语义——逐行收集错误并继续应用其余行
-// （此前 ? 首错即停，其后合法配置全部丢失），错误携带行号。
 #[test]
 fn test_apply_continues_after_error_line() {
     let numbered = vec![
@@ -294,9 +288,7 @@ fn test_parse_numbered_carries_line_numbers() {
     );
 }
 
-// ============================================================================
 // Command Application Tests (On/Off)
-// ============================================================================
 
 #[test]
 fn test_apply_quiet_on() {
@@ -452,9 +444,7 @@ fn test_apply_span_hosts() {
     assert!(config.recursive.span_hosts);
 }
 
-// ============================================================================
 // Configuration Setting Tests
-// ============================================================================
 
 #[test]
 fn test_apply_dir_prefix() {
@@ -711,9 +701,6 @@ fn test_apply_secure_protocol() {
 fn test_apply_prefer_family() {
     use ut_core::AddressFamily;
 
-    // 审查 §3.2 单源化后 GNU 语义：prefer-family 的 "ipv4"/"ipv6" 是
-    // *优先*（PreferIpv4/PreferIpv6）而非仅 IPv4/IPv6（原实现映射
-    // Ipv4/Ipv6 是与 CLI 路径漂移的 bug）。
     // Test IPv4
     let commands = vec![WgetrcCommand::Set(
         "prefer_family".to_string(),
@@ -788,9 +775,7 @@ fn test_apply_load_save_cookies() {
     );
 }
 
-// ============================================================================
 // Error Handling Tests
-// ============================================================================
 
 #[test]
 fn test_error_invalid_tries() {
@@ -847,9 +832,7 @@ fn test_error_invalid_max_redirect() {
     assert!(result.is_err());
 }
 
-// ============================================================================
 // Case Insensitivity Tests
-// ============================================================================
 
 #[test]
 fn test_case_insensitive_keys() {
@@ -888,9 +871,7 @@ verbose = oFf
     );
 }
 
-// ============================================================================
 // Key Alias Tests
-// ============================================================================
 
 #[test]
 fn test_key_aliases() {
@@ -913,9 +894,7 @@ fn test_key_aliases() {
     assert!(config.continue_download);
 }
 
-// ============================================================================
 // Override Tests
-// ============================================================================
 
 #[test]
 fn test_later_commands_override_earlier() {
@@ -942,9 +921,7 @@ fn test_multiple_onoff_same_key() {
     assert!(config.quiet);
 }
 
-// ============================================================================
 // Integration Tests
-// ============================================================================
 
 #[test]
 fn test_full_wgetrc_file() {
@@ -1080,11 +1057,8 @@ fn test_wgetrc_command_debug() {
     assert!(debug_str.contains("true"));
 }
 
-// ============================================================================
-// wgetrc 短名/弃用别名（审查功能完整性：dnscache/passiveftp/
 // httpkeepalive/logfile 等此前被拒收，根因是 normalize_wgetrc_key
 // 不认连字符短名）
-// ============================================================================
 
 #[test]
 fn wgetrc_dnscache_short_name_is_accepted() {
@@ -1161,9 +1135,7 @@ fn wgetrc_preferredlocation_and_protocols() {
     assert_eq!(config.metalink.preferred_protocols, vec!["https", "ftp"]);
 }
 
-// ============================================================================
-// wgetrc 静默失效族修复（审查 §3.4-A6）
-// ============================================================================
+// wgetrc 静默失效族修复
 
 fn apply_wgetrc_str(content: &str) -> ut_core::Config {
     use utwget_cli::wgetrc::WgetrcParser;
@@ -1178,7 +1150,6 @@ fn apply_wgetrc_str(content: &str) -> ut_core::Config {
 
 #[test]
 fn wgetrc_restrict_file_names_actually_restricts() {
-    // 回归（M4）：wgetrc 路径此前只存原始字符串，retriever 以字符串
     // is_some() 判定激活却使用默认值结构体——windows 模式被静默忽略。
     // 现在与 CLI 共用单一解析器填充 filename_restrictions。
     let config = apply_wgetrc_str("restrict-file-names = windows\n");
@@ -1190,7 +1161,6 @@ fn wgetrc_restrict_file_names_actually_restricts() {
 
 #[test]
 fn wgetrc_trust_server_names_and_iri_apply() {
-    // 回归（M5）：trust_server_names / iri 此前为空实现，值被静默丢弃。
     let config = apply_wgetrc_str("trust-server-names = on\niri = off\n");
     assert!(config.trust_server_names);
     assert!(!config.iri.enabled);
@@ -1198,7 +1168,6 @@ fn wgetrc_trust_server_names_and_iri_apply() {
 
 #[test]
 fn wgetrc_empty_header_resets_list() {
-    // 回归（M6）：空 header 此前压入空串；GNU wget 语义是清空列表。
     let config = apply_wgetrc_str("header = X-A: 1\nheader = X-B: 2\n");
     assert_eq!(config.http.headers.len(), 2);
     let config2 = apply_wgetrc_str("header = X-A: 1\nheader =\nheader = X-C: 3\n");
@@ -1207,7 +1176,6 @@ fn wgetrc_empty_header_resets_list() {
 
 #[test]
 fn wgetrc_warc_max_size_normalized_spelling_applies() {
-    // 回归（M5）：normalize 表把 warcmaxsize 映射为 warc-max-size，
     // 但 handler 无该拼写——三种写法全部 UnknownOption。
     let config = apply_wgetrc_str("warc-max-size = 100M\n");
     assert_eq!(config.warc.max_size, Some(100 * 1024 * 1024));
@@ -1215,15 +1183,10 @@ fn wgetrc_warc_max_size_normalized_spelling_applies() {
 
 #[test]
 fn wgetrc_accept_multi_arg_command_applies() {
-    // 回归（M5）：`accept *.html *.css` 命令式多参数此前静默丢弃；
     // GNU wget 以逗号拼接后应用。
     let config = apply_wgetrc_str("accept = *.html,*.css\n");
     assert_eq!(config.recursive.accept_patterns.len(), 2);
 }
-
-// ============================================================================
-// 审查 §5.7：wgetrc 未接线变量（此前 UnknownOption → exit 2）
-// ============================================================================
 
 #[test]
 fn test_warc_family_variables_wired() {
@@ -1278,10 +1241,6 @@ fn test_known_gnu_variable_accept_ignored_not_fatal() {
         result
     );
 }
-
-// ============================================================================
-// 审查 P1-2.4：GNU 合法变量 fatal / CLI-wgetrc 生死不一致修复
-// ============================================================================
 
 /// GNU init.c:141 "alwaysrest"（deprecated，即 --continue）——normalize
 /// 映射此前无 apply 分支，wgetrc 写该变量 fatal exit 2。

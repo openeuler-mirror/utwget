@@ -121,9 +121,7 @@ fn test_eta_calculation() {
     assert_eq!(calc_eta(0, 1000, 0), 0);
 }
 
-// ============================================================================
-// Dot mode remainder retention (report 8.3-1)
-// ============================================================================
+// Dot mode remainder retention
 
 #[test]
 fn dot_progress_counts_partial_dots_across_updates() {
@@ -145,20 +143,11 @@ fn dot_progress_counts_partial_dots_across_updates() {
     );
 }
 
-// ============================================================================
-// 审查 §5.4-高1 之二：dot 输出格式对齐 wget（行首 %6sK、行末百分比/
-// 速率、finish 补空格）——解析 wget dot 输出的脚本依赖该契约。
-// ============================================================================
-
 #[test]
 fn dot_output_matches_wget_format() {
     use ut_progress::dot::DotProgress;
     use ut_progress::ProgressDisplay as _;
 
-    // 审查 5-3：重写伪覆盖——真实捕获 stderr 字节并断言 GNU 契约
-    // （"%6sK" 行首 + 点 + 空格分隔 + 行末统计），此前不验证任何
-    // 输出字节。dup2 是进程级的——contains 断言对并发测试的其他
-    // 输出不敏感（可并行）。
     let captured = capture_stderr(|| {
         let mut dot = DotProgress::with_defaults();
         dot.begin("http://x/", Some(1024 * 100), None);

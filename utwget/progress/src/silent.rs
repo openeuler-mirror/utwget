@@ -23,14 +23,12 @@ use std::time::Duration;
 ///
 /// # Example
 ///
-/// ```
 /// use ut_progress::SilentProgress;
 /// use ut_progress::ProgressDisplay;
 ///
 /// let mut progress = SilentProgress;
 /// progress.begin("http://example.com", Some(1000), None);
 /// // No output is produced
-/// ```
 pub struct SilentProgress;
 
 impl ProgressDisplay for SilentProgress {

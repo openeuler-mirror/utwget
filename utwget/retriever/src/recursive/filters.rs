@@ -1,4 +1,4 @@
-//! 递归下载的过滤器应用（审查 4.2a 拆分）。
+//! 递归下载的过滤器应用。
 //!
 //! `is_subdir`（GNU subdir_p）与 `passes_acc_rej_rules`（-A/-R 规则
 //! 的 GNU download_child rule 6 语义）。
@@ -65,11 +65,6 @@ pub(super) fn passes_acc_rej_rules(
     }
     let non_leaf_html = has_html_suffix_p(&file)
         && (config.recursive.max_level.is_none()
-            // 审查 §3.2-M8：wget（recur.c:703-713）的 non-leaf 豁免按
-            // 子深度为 child_depth ≤ reclevel-1，即 entry_depth <
-            // max_level。旧实现写成 entry_depth+1 < max_level（等价
-            // entry_depth ≤ max_level-2），在 depth==reclevel-1 这一层
-            // 错误地施加了 -A/-R 过滤。
             || entry_depth < config.recursive.max_level.unwrap()
             || config.page_requisites);
     filter.is_accepted_html_exempt(url, &file, non_leaf_html)

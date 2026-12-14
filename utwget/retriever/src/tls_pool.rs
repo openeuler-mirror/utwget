@@ -4,7 +4,7 @@
 //! and TLS connections, allowing reuse of established connections to
 //! improve performance for multiple requests to the same host.
 //!
-//! # 与 H2 连接池的分工（审查 §3.5）
+//! # 与 H2 连接池的分工
 //!
 //! 同一"连接复用"关注点在本 crate 有两套实现——本模块（HTTP/1.1
 //! keep-alive）与 `h2_integration.rs::ConnectionPool<H2Client>`（HTTP/2
@@ -19,7 +19,7 @@
 //! | 存活判定 | MSG_PEEK 探活（take 时） | has_inflight_work（驱逐时） |
 //!
 //! 强行合并需要策略对象参数化驱逐/探活/容量三轴，复杂度超过它消除
-//! 的重复（~百行 map+cap+evict）。合并路径见审查报告 §3.5；在 H2
+//! 的重复（~百行 map+cap+evict）。在 H2
 //! 使用面扩大前维持两套，各自有单测锚定语义。
 
 use std::collections::HashMap;
@@ -43,17 +43,7 @@ impl PooledConnection {
     /// Check if the connection is still alive.
     fn is_alive(&self) -> bool {
         match self {
-            // 架构 H-6：`peer_addr().is_ok()` 只读本地元数据，永远成功，
-            // 探测不到半关闭/RST——死连接被复用后"写入看似成功"，直到
-            // 读取才失败且（P0-4 修复前）不可重试。改为与 TLS 路径
-            // （rustls_impl.rs is_alive）相同的 MSG_PEEK 探测：对端已关
-            // 闭返回 0、连接被重置返回错，都判死；EAGAIN/EWOULDBLOCK
-            // 表示无数据但连接存活。
             PooledConnection::Tcp(stream) => {
-                // 审查 §4.2：三处 MSG_PEEK 探测收敛于 net 层
-                // probe_socket_alive（MSG_DONTWAIT 无副作用）。此前
-                // stream.peek() 在阻塞 socket 上会真阻塞——空闲存活
-                // 连接让池探测挂死（WouldBlock 分支永不触发）。
                 use std::os::unix::io::AsRawFd;
                 tls_pool_probe(stream.as_raw_fd())
             }

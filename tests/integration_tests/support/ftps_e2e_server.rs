@@ -1,5 +1,4 @@
-//! FTPS 服务器 fixture（审查 5-6：两个测试目标共享——compatibility 目标
-//! 只用 TLS 片段，FTPS 专属函数在该目标为死代码，整文件 allow）。
+//! FTPS 服务器 fixture。
 #![allow(dead_code)]
 
 //! In-process FTPS server fixture (from ftps_e2e.rs) for proxy e2e tests.
@@ -91,9 +90,6 @@ J/xaV/Mpb1Mu8pS17tW3k9jZ1gXGwp9jNsDfyMw1gHRQMeB8mf00KXkBcT4GdYMV
 \
 -----END CERTIFICATE-----";
 
-// 审查 5-1：服务器呈现完整链（叶子在前、CA 在后）——客户端信任
-// CA 即可校验叶子。
-
 pub const KEY_PEM: &str = "-----BEGIN PRIVATE KEY-----
 \
 MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC4owgSLs1i5mHy
@@ -151,8 +147,6 @@ apxnGXI9JE6RGs/ip9RoohbB
 -----END PRIVATE KEY-----";
 
 pub fn server_tls_config() -> Arc<ServerConfig> {
-    // 审查 5-1：证书链（叶子在前、CA 在后）——此前单张自签名 CA 证书
-    // 被当作终端实体呈现（CaUsedAsEndEntity 被拒）。
     let certs: Vec<CertificateDer<'static>> = vec![
         CertificateDer::from_pem_slice(CERT_PEM.as_bytes()).expect("parse leaf cert pem"),
         CertificateDer::from_pem_slice(CA_CERT_PEM.as_bytes()).expect("parse ca cert pem"),

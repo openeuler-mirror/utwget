@@ -1,5 +1,3 @@
-//! 审查高危#7 回归：-F/--force-html 从命令行 HTML 文件提取的 URL 必须
-//! 作为独立元素进入下载列表。
 //!
 //! 旧实现 `all_urls[idx] = replacements.join("\n")` 把全部提取 URL 拼成
 //! 单个含换行的 String 元素，后续单发/并发/metalink 路径均按单 URL 处理，

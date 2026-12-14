@@ -5,11 +5,6 @@ static CURRENT_LOCALE: OnceLock<String> = OnceLock::new();
 const DEFAULT_LOCALE: &str = "en";
 pub const SUPPORTED_LOCALES: &[&str] = &["en", "zh-CN"];
 
-/// 审查 §3.4-A5：locale 归一化/回退的单点实现。此前 init_locale /
-/// set_locale / current_locale 三处各自复制同一套归一化逻辑，且
-/// `LANGUAGE=zh_CN.UTF-8:en`（gettext 语义中 LANGUAGE 优先级最高）
-/// 会被归一成 `zh-CN.UTF-8` 而无法命中 `zh-CN`——中文用户在常见
-/// 环境变量形态下静默回退英文。
 ///
 /// 归一化链：剥 codeset（.UTF-8 等）→ `zh_CN` → `zh-CN` → 语言主部
 /// `zh` → 支持列表精确匹配；语言主部回退模拟 gettext 的二级回退
@@ -77,11 +72,6 @@ pub fn translate_with_args(key: &str, args: &[(&str, String)]) -> String {
     result
 }
 
-/// 审查 §4.9（gettext 迁移）：翻译从内嵌表迁移到 `locales/` 下的
-/// 标准 gettext 工具链产物——`xgettext` 可扩展提取、`.po` 供翻译者
-/// 编辑（POEdit/Weblate 等标准工具）、`msgfmt` 编译为 `.mo`。运行时
-/// 内嵌解析 `.mo`（GNU gettext 二进制格式，见 [`parse_mo`]），无外部
-/// 依赖、无运行时文件查找。
 ///
 /// msgid 采用**稳定 key**（如 `utwget.error_no_url`），en 的 msgstr 即
 /// 英文文案；`.po` 中的 `#:` 参考注释标明逻辑来源，供翻译者定位。

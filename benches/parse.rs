@@ -1,4 +1,4 @@
-//! 热路径基准（审查 §6-I6）：URL 解析 / HTTP 响应头解析 / wgetrc
+//! 热路径基准：URL 解析 / HTTP 响应头解析 / wgetrc
 //! 解析——下载主循环与递归爬取的每请求开销。
 //!
 //! 运行：`cargo bench`（criterion，stable 可用）。

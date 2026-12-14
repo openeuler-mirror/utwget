@@ -16,7 +16,6 @@
 //! --2026-06-17 10:30:05--  finished
 //! `http://example.com/file.tar.gz' saved [12345678]
 //! Downloaded: 12345678 in 5s (2469135.60 B/s)
-//! ```
 
 use crate::{FinishStatus, ProgressDisplay};
 use chrono::Local;
@@ -41,14 +40,12 @@ use std::time::{Duration, Instant};
 ///
 /// # Example
 ///
-/// ```
 /// use ut_progress::VerboseProgress;
 /// use ut_progress::ProgressDisplay;
 ///
 /// let mut progress = VerboseProgress::new();
 /// progress.set_content_type("application/octet-stream");
 /// progress.begin("http://example.com/file", Some(1000), None);
-/// ```
 pub struct VerboseProgress {
     url: String,
     total_size: Option<u64>,
@@ -77,10 +74,8 @@ impl VerboseProgress {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_progress::VerboseProgress;
     /// let progress = VerboseProgress::new();
-    /// ```
     pub fn new() -> Self {
         VerboseProgress {
             url: String::new(),
@@ -104,11 +99,9 @@ impl VerboseProgress {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_progress::VerboseProgress;
     /// let mut progress = VerboseProgress::new();
     /// progress.set_content_type("application/json");
-    /// ```
     pub fn set_content_type(&mut self, ct: &str) {
         self.content_type = Some(ct.to_string());
     }
@@ -261,8 +254,6 @@ impl ProgressDisplay for VerboseProgress {
                     format!("--{}--  error: {}\n", Self::timestamp_str(), err).as_bytes(),
                 );
             }
-            // 审查 §4.6-M8：两条文案此前互换——AlreadyExists（--no-clobber）
-            // 应为「文件已存在」，NotModified（304）应为「已完整获取」。
             // 与 bar.rs/dot.rs 的 status::already_exists_line /
             // not_modified_line 对齐。
             FinishStatus::AlreadyExists => {

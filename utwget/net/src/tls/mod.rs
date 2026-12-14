@@ -22,7 +22,6 @@
 //!
 //! // Connect with TLS
 //! let tls_transport = connector.connect(tcp_transport, "example.com", 443, &config)?;
-//! ```
 
 use std::path::PathBuf;
 
@@ -132,9 +131,7 @@ pub struct TlsConfig {
     pub cert_type: ut_core::types::KeyFileType,
     pub private_key_type: ut_core::types::KeyFileType,
 
-    /// 握手超时上界（审查 §4.5-A5：同步 TLS 握手此前靠 socket
-    /// SO_RCVTIMEO 兜底——read-timeout 默认 900s，慢服务器/代理场景
-    /// 握手挂 900s；H2 路径已套 connect_timeout，两路径语义不一致）。
+    /// 握手超时上界。
     pub connect_timeout: Option<std::time::Duration>,
 }
 

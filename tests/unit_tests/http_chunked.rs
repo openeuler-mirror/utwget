@@ -1,6 +1,5 @@
 //! Chunked 传输编码单元测试（ut_http::chunked::ChunkedReader）。
 //!
-//! 协议审查 C1/C2：chunk-size 严格校验（1*HEXDIG）与裸 LF 帧容忍。
 
 use std::io::Cursor;
 
@@ -13,10 +12,6 @@ fn read_all(data: &[u8]) -> Result<Vec<u8>, std::io::Error> {
     reader.read_to_end(&mut out)?;
     Ok(out)
 }
-
-// =============================================================================
-// 协议审查 C1：chunk-size 按 RFC 1*HEXDIG 严格校验
-// =============================================================================
 
 #[test]
 fn test_plus_signed_chunk_size_is_rejected() {
@@ -63,10 +58,6 @@ fn test_valid_hex_sizes_still_accepted() {
         b"hello"
     );
 }
-
-// =============================================================================
-// 协议审查 C2：裸 LF chunk 帧容忍（对齐 wget fd_read_line）
-// =============================================================================
 
 #[test]
 fn test_bare_lf_chunk_frames_are_tolerated() {

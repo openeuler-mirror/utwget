@@ -1,8 +1,8 @@
-//! 检索间全局节流器（--wait / --random-wait，审查 P1-2.1/2.2）。
+//! 检索间全局节流器。
 //!
 //! 串行与并行下载路径共用的"检索间等待"单点实现：CLI 串行多 URL
-//! 循环此前完全没有 --wait（审查 P1-2.1），并行 worker 的等待是
-//! per-worker sleep（聚合请求率 ≈ N/wait，审查 P1-2.2）。
+//! 循环此前完全没有 --wait，并行 worker 的等待是
+//! per-worker sleep。
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 /// 间隔（必要时阻塞至该时刻），保证检索开始时刻 ≥ 前一检索开始
 /// 时刻 + 间隔。串行路径与 GNU 行为一致（下载时长 < wait 时逐次
 /// 推迟 wait）；并行路径跨 worker 共享同一实例 → **聚合请求率 =
-/// 1/wait**（此前 per-worker sleep 的聚合率是 N/wait，审查 P1-2.2）。
+/// 1/wait**。
 /// 与 GNU 的唯一偏差：单次下载时长超过 wait 时，GNU 在其结束后仍
 /// 睡 wait，槽位模型不再追加——该下载的聚合速率已低于 1/wait，
 /// 追加等待无节流意义。
@@ -75,8 +75,6 @@ impl RetrievalThrottle {
         drop(st);
         let sleep_for = start.saturating_duration_since(now);
         if !sleep_for.is_zero() {
-            // 审查 P2-3.20：节流等待可被停机请求打断（Ctrl-C 即时
-            // 响应；打断后调用方的停机检查接管，节拍已预留无副作用）。
             crate::stop::interruptible_sleep(sleep_for);
         }
     }

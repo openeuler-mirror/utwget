@@ -6,8 +6,6 @@
 
 use std::io;
 
-/// 审查 4.3b：FTP 应答码分类（1xx/2xx/3xx/4xx/5xx）——唯一实现
-/// （command.rs 方法与 ftps.rs 两处闭包此前各有一份拷贝）。
 pub(crate) fn classify_ftp_code(code: u16) -> (bool, bool, bool, bool, bool) {
     (
         (100..200).contains(&code),
@@ -18,18 +16,10 @@ pub(crate) fn classify_ftp_code(code: u16) -> (bool, bool, bool, bool, bool) {
     )
 }
 
-/// 审查 P1-2.5：FTP/FTPS 共享的 DoS 防护上限——单行 8KB、多行应答
-/// 总量 64KB（此前为 command.rs 内的局部常量，FTPS 两条读取路径
-/// 完全没有上限：恶意/被劫持的 FTPS 服务器发送无限长行耗尽内存）。
 pub const MAX_FTP_LINE_LEN: usize = 8 * 1024;
 /// 多行应答总量上限（DoS 防护，command.rs 与 ftps.rs 共享）。
 pub const MAX_FTP_RESPONSE_SIZE: usize = 64 * 1024;
 
-/// 审查 §4.4-F2：多行应答终行判定——RFC 959 要求 `NNN<SP>text`，
-/// 但现实服务器存在裸码终行（"226\r\n" 无尾随空格+文本）。两种
-/// 形态都识别；此前三处实现（command.rs / ftps.rs ×2）只认 "NNN "，
-/// 裸码终行导致解析循环挂起至超时（wget 按"行首 code+空格或 EOL"
-/// 判定）。
 ///
 /// 返回 `Some(rest)` = 终行（rest 为 code 之后的文本）；
 /// `None` = 继续行。
@@ -49,8 +39,6 @@ pub(crate) fn is_multiline_terminal(line: &str, code: u16) -> Option<&str> {
 /// This abstraction allows the FTP client to work with different
 /// transport types such as plain TCP connections or TLS-wrapped
 /// connections for FTPS.
-// 审查 P2-3.5：Send 上界——FtpClient（ctrl: Box<dyn Transport>）进入
-// Retriever 的会话缓存后，Retriever 必须保持 Send（并行 worker）。
 // 全部实现（TcpStream/BufferedTransport/LazyActiveTransport/
 // TcpTransport/TlsTransport）实际均为 Send。
 pub trait Transport: Send {
@@ -82,11 +70,6 @@ pub trait Transport: Send {
     /// Read a complete line (up to and including `\n`), returning the raw
     /// bytes including the terminator.
     ///
-    /// 审查 §3.4-A2：provided method 取代 `as_any_mut` + downcast——
-    /// 行读取成为 Transport 的能力而非类型反射。`BufferedTransport`
-    /// 覆写以保留行尾之后的缓冲字节；默认实现逐字节读取（遗留路径，
-    /// 多行应答中 `\n` 之后的字节会随 read 缓冲丢失——仅供测试的
-    /// 非缓冲 Transport 使用）。
     fn read_line(&mut self) -> Result<Vec<u8>, FtpCommandError> {
         let mut line_bytes = Vec::new();
         let mut buf = [0u8; 256];
@@ -320,7 +303,6 @@ impl FtpResponse {
     /// - 4xx: Transient negative
     /// - 5xx: Permanent negative
     fn classify(code: u16) -> (bool, bool, bool, bool, bool) {
-        // 审查 4.3b：单一实现（此前 ftps.rs 两处闭包拷贝同一逻辑）。
         classify_ftp_code(code)
     }
 
@@ -340,9 +322,6 @@ impl FtpResponse {
     ///
     /// Returns `FtpCommandError::Io` on read failure or unexpected EOF.
     pub fn read_line_from(transport: &mut dyn Transport) -> Result<String, FtpCommandError> {
-        // 审查 §3.4-A2：行读取经由 Transport::read_line 的动态分派——
-        // BufferedTransport 覆写保留 leftover 字节，默认实现为遗留的
-        // 逐字节读取（非缓冲 Transport，仅测试路径）。
         let line_bytes = transport.read_line()?;
         String::from_utf8(line_bytes).map_err(|e| {
             FtpCommandError::Io(io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
@@ -393,7 +372,6 @@ impl FtpResponse {
                     )));
                 }
                 let t = line.trim_end();
-                // 审查 §4.4-F2：裸码终行（"226"）与 "NNN " 两种形态。
                 if let Some(rest) = is_multiline_terminal(t, code) {
                     all_lines.push(rest.to_string());
                     break;

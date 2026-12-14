@@ -1,5 +1,5 @@
 //! FTPS (FTP over TLS/SSL) implementation
-//! TLS 管道架构决策（架构 M5，2026-09-17 复核）：
+//! TLS 管道架构决策：
 //! workspace 存在三处 rustls 封装——ut-net（同步 + Transport 抽象，支持
 //! poll 超时/peek/is_alive）、ut-ftp/ftps（同步 + 直连 TcpStream，需要
 //! conn.reader()/writer() 的字节级精确控制以满足 FTP 控制通道"逐字节
@@ -153,7 +153,6 @@ pub fn parse_complete_response(data: &[u8]) -> Option<(FtpResponse, usize)> {
         let line_end = rest.find('\n')?;
         let line = rest[..line_end].trim_end_matches('\r');
         pos += line_end + 1;
-        // 审查 §4.4-F2：裸码终行（"226"）与 "NNN " 两种形态。
         if let Some(rest) = crate::command::is_multiline_terminal(line, code) {
             lines.push(rest.to_string());
             break;
@@ -201,8 +200,6 @@ pub fn validate_pasv_ip(
 
 /// Injected TCP connector for direct connections: shared DNS-cache /
 /// family-filter / SSRF pipeline provided by the retriever.
-// 审查 4.3a：TcpConnector 类型定义归位 client.rs（plain FTP 的
-// connector 字段在此；FTPS 同享，re-export 保持既有路径稳定）。
 pub use crate::client::TcpConnector;
 
 /// FTPS client supporting FTP over TLS/SSL
@@ -239,8 +236,6 @@ pub struct FtpsClient {
     /// `with_timeout` from --timeout/--read-timeout (M14: was hardcoded
     /// 60s regardless of configuration).
     data_timeout: Duration,
-    /// 审查 §4.4-F3：控制通道超时（此前硬编码 30s，--timeout/
-    /// --read-timeout 对控制连接无效；慢服务器/代理场景 30s 即断）。
     control_timeout: Duration,
 }
 
@@ -390,23 +385,18 @@ impl FtpsClient {
 
     /// Inject a TCP connector for DIRECT (non-proxy) connections.
     ///
-    /// 审查（架构详评 1）：FTPS 直连此前走裸 `TcpStream::connect`，
-    /// 绕过 retriever 的 DNS 缓存 / --force-ipv4v6 / 连接期 SSRF 检查。
     /// retriever 注入其共享连接管线后，FTPS 与 HTTP/plain-FTP 同源。
     pub fn with_tcp_connector(mut self, connector: TcpConnector) -> Self {
         self.tcp_connector = Some(connector);
         self
     }
 
-    /// Establish a TCP connection to `host:port`, going through the HTTP
-    /// CONNECT proxy when one is configured.
+    /// Establish a TCP connection to `host:port`, going through the HTTP CONNECT proxy when one is
+    /// configured.
     ///
-    /// The CONNECT response head is consumed by `connect_via_proxy` with
-    /// byte-level reads; any bytes the proxy pushed PAST the head
-    /// terminator are returned and treated as a protocol violation here —
-    /// starting the TLS/FTP session out of sync would corrupt the whole
-    /// transfer (review bug#11: the old BufReader implementation silently
-    /// DROPPED those bytes instead, desyncing the TLS handshake).
+    /// The CONNECT response head is consumed by `connect_via_proxy` with byte-level reads; any bytes
+    /// the proxy pushed PAST the head terminator are returned and treated as a protocol violation here
+    /// — starting the TLS/FTP session out of sync would corrupt the whole transfer .
     fn open_tcp(&self, host: &str, port: u16, timeout: Duration) -> Result<TcpStream, FtpError> {
         if let Some(p) = &self.http_proxy {
             let (stream, leftover) = ut_net::proxy::connect_via_proxy(
@@ -434,7 +424,7 @@ impl FtpsClient {
             connector(host, port).map_err(|e| FtpError::Connect(e.to_string()))
         } else {
             // Fallback: honor `timeout` — the previous code ignored the
-            // parameter entirely here (审查架构1：直连分支 timeout 失效).
+            // parameter entirely here .
             use std::net::ToSocketAddrs;
             let addrs: Vec<std::net::SocketAddr> = (host, port)
                 .to_socket_addrs()
@@ -487,8 +477,7 @@ impl FtpsClient {
         self
     }
 
-    /// Set the CONTROL-channel timeout（审查 §4.4-F3：--timeout/
-    /// --read-timeout 覆盖此前硬编码的 30s）。
+    /// Set the CONTROL-channel timeout。
     pub fn with_control_timeout(mut self, timeout: Duration) -> Self {
         self.control_timeout = timeout;
         self
@@ -496,7 +485,6 @@ impl FtpsClient {
 
     /// Connect using implicit FTPS (direct TLS to port 990)
     pub fn connect_implicit(&mut self, host: &str, port: u16) -> Result<FtpResponse, FtpError> {
-        // 审查 §4.4-F3：控制通道超时来自 --timeout/--read-timeout。
         let stream = self.open_tcp(host, port, self.control_timeout)?;
         stream.set_read_timeout(Some(self.control_timeout)).ok();
 
@@ -517,7 +505,6 @@ impl FtpsClient {
     /// Connect using explicit FTPS (connect to port 21, then upgrade with AUTH TLS)
     pub fn connect_explicit(&mut self, host: &str, port: u16) -> Result<FtpResponse, FtpError> {
         // First connect as plain FTP
-        // 审查 §4.4-F3：控制通道超时来自 --timeout/--read-timeout。
         let mut stream = self.open_tcp(host, port, self.control_timeout)?;
         stream.set_read_timeout(Some(self.control_timeout)).ok();
 
@@ -550,8 +537,6 @@ impl FtpsClient {
     fn read_response_from_stream(&self, stream: &mut TcpStream) -> Result<FtpResponse, FtpError> {
         // Helper: read one line (terminated by \n) from the TCP stream byte-by-byte
         // to avoid buffering data that belongs to the next response.
-        // 审查 P1-2.5：补齐与 plain FTP 相同的 8KB 单行上限——此前
-        // 1 字节循环读无 cap，恶意服务器发送无限长行耗尽内存。
         fn read_line(stream: &mut TcpStream) -> Result<String, FtpError> {
             let mut bytes = Vec::new();
             let mut buf = [0u8; 1];
@@ -599,7 +584,6 @@ impl FtpsClient {
                 let line = read_line(stream)?;
                 let t = line.trim_end_matches(['\r', '\n']);
                 log::debug!("FTPS < {}", t);
-                // 审查 §4.4-F2：裸码终行（"226"）与 "NNN " 两种形态。
                 if let Some(rest) = crate::command::is_multiline_terminal(t, code) {
                     lines.push(rest.to_string());
                     break;
@@ -877,9 +861,6 @@ impl FtpsClient {
             }
 
             // Try to parse a complete FTP response from the accumulated bytes.
-            // 审查 P1-2.5：补齐与 plain FTP 相同的 64KB 多行应答总量
-            // 上限——此前等待完整应答时无限累积解密明文（恶意服务器
-            // 持续发送无换行明文耗尽内存）。
             if data.len() > crate::command::MAX_FTP_RESPONSE_SIZE {
                 return Err(FtpError::ParseError(format!(
                     "FTP multi-line response too large (exceeds {} bytes)",
@@ -968,8 +949,6 @@ impl FtpsClient {
     /// # Errors
     ///
     /// Returns `FtpError::CommandFailed` if the command fails.
-    /// 审查 P2-3.5：NOOP 探活——控制连接复用的存活检查（FtpClient
-    /// 同名方法语义）。
     pub fn noop(&mut self) -> Result<FtpResponse, FtpError> {
         self.send_cmd("NOOP")?;
         self.read_response()
@@ -1037,7 +1016,7 @@ impl FtpsClient {
             })
         } else if resp.text.starts_with("550") {
             // 550 = 文件不存在（与 RETR 的 FileNotFound→exit 8 映射
-            // 一致）。审查 §4.4-F1：FTPS 侧此前未同步 plain FTP 已修
+            // 一致）。
             // 的 550→FileNotFound 修复（client.rs），-N 会把文件缺失
             // 误当"服务器不支持"静默跳过下载。
             Err(FtpError::FileNotFound(format!("SIZE {}", filename)))
@@ -1090,8 +1069,6 @@ impl FtpsClient {
                 None => Ok(None),
             }
         } else if resp.text.starts_with("550") {
-            // 审查 §4.4-F1：同 SIZE——文件不存在不能与"不支持 MDTM"
-            // 混谈（未同步 plain FTP 已修的 550→FileNotFound）。
             Err(FtpError::FileNotFound(format!("MDTM {}", filename)))
         } else {
             Ok(None)
@@ -1100,11 +1077,9 @@ impl FtpsClient {
 
     /// Enter passive mode and return the data connection address.
     ///
-    /// EPSV (RFC 2428) is tried first: it is scheme-independent and the
-    /// only passive mode that works over IPv6 control connections — PASV
-    /// advertises a dotted-quad IPv4 address, which made FTPS over IPv6
-    /// unusable. Any non-2xx EPSV reply falls back to PASV（审查
-    /// §4.4-F5：GNU ftp_epsv 对非 2xx 一律 FTPNOPASV → 调用方回退）.
+    /// EPSV (RFC 2428) is tried first: it is scheme-independent and the only passive mode that works
+    /// over IPv6 control connections — PASV advertises a dotted-quad IPv4 address, which made FTPS over
+    /// IPv6 unusable. Any non-2xx EPSV reply falls back to PASV.
     fn enter_passive(&mut self) -> Result<(String, u16), FtpError> {
         if self.send_cmd("EPSV").is_ok() {
             let resp = self.read_response()?;
@@ -1124,9 +1099,6 @@ impl FtpsClient {
                 log::debug!("FTPS EPSV data port {}", port);
                 return Ok((host, port));
             }
-            // 审查 §4.4-F5：EPSV 任何非 2xx 都回退 PASV（GNU
-            // ftp-basic.c ftp_epsv 对非 2xx 一律返回 FTPNOPASV、调用方
-            // 回退）——此前仅 500-504 回退，425/421 等瞬态码直接报错。
             log::debug!("FTPS EPSV rejected ({}), falling back to PASV", resp.code);
         }
 
@@ -1142,7 +1114,7 @@ impl FtpsClient {
 
         // Parse PASV response via the SHARED parser (data_conn.rs): paren +
         // parenless forms, strict 6-number check — previously FTPS kept a
-        // second, paren-only copy (审查架构1：PASV/EPSV 双实现).
+        // second, paren-only copy .
         let text = resp.text.trim();
         let addr = crate::data_conn::parse_pasv_response(text)
             .map_err(|e| FtpError::ParseError(e.to_string()))?;
@@ -1218,12 +1190,6 @@ impl FtpsClient {
                     .into(),
             ));
         }
-        // H-7: advertise the CONTROL connection's local IP (GNU wget uses
-        // getsockname, ftp-basic.c), not the listener's — binding to
-        // 0.0.0.0 and reading the listener's local_addr() advertises
-        // `PORT 0,0,0,0,...`, which compliant servers reject. The helper
-        // also picks the listener family to match the control connection
-        // (IPv6 control connection → IPv6 listener, so EPRT is usable).
         let (listener, ip, port) = {
             let ctrl_ip = self.control_peer_ip();
             crate::data_conn::bind_active_listener(ctrl_ip)
@@ -1309,8 +1275,6 @@ impl FtpsClient {
         let transfer_resp = self.read_response()?;
 
         if !transfer_resp.is_positive_preliminary {
-            // 架构 F4/E1：同 client.rs——550 → FileNotFound（exit 8），
-            // 其余 5xx → CommandFailed（FtpServerError → exit 8）。
             if transfer_resp.code == 550 {
                 return Err(FtpError::FileNotFound(format!(
                     "RETR {}: {}",
@@ -1543,8 +1507,7 @@ impl FtpsClient {
         Ok(crate::listing::parse_listing(&text))
     }
 
-    /// LIST with the RAW server output preserved（架构 F11，见
-    /// `FtpClient::list_raw`）。
+    /// LIST with the RAW server output preserved。
     pub fn list_raw(
         &mut self,
         directory: Option<&str>,

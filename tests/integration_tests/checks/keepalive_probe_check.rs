@@ -1,4 +1,3 @@
-//! 审查 §4.2-H1 回归：CL 读满后的超发探测必须非阻塞。
 //!
 //! 此前"非阻塞多读一字节"实际是阻塞 read（落在 SO_RCVTIMEO 的
 //! socket 上）——keep-alive 服务器发完恰好 Content-Length 字节后

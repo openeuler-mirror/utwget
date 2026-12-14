@@ -20,7 +20,6 @@ pub struct NetrcEntry {
     /// Login username.
     pub login: Option<String>,
     /// Login password（zeroize on drop——与全 crate 凭据策略一致；
-    /// 审查 §4.1：此前裸 String 常驻内存，是凭据清零策略的漏网点）。
     pub password: Option<zeroize::Zeroizing<String>>,
     /// Macro definitions for FTP.
     pub macros: HashMap<String, String>,
@@ -67,7 +66,7 @@ impl NetrcDb {
         // Security: warn (and skip) when .netrc is readable by group or others.
         // .netrc may contain plaintext passwords; a loose permission indicates
         // the file may have been tampered with or is inadvertently exposed.
-        // 使用 File::open + fstat 模式消除 TOCTOU 窗口（代码审查 S7）。
+        // 使用 File::open + fstat 模式消除 TOCTOU 窗口。
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
@@ -189,7 +188,7 @@ impl NetrcDb {
                             i += 1;
                             let macro_name = tokens[i].clone();
                             i += 1;
-                            // netrc 语义（审查 §4.1）：宏体到**空行**为止，
+                            // netrc 语义：宏体到**空行**为止，
                             // 其后的 machine/login 条目照常解析。此前宏体
                             // 吞掉文件所有剩余 token——macdef 之后的
                             // machine 条目全部丢失。tokenize 在每个空行
@@ -234,13 +233,11 @@ impl NetrcDb {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_core::netrc::NetrcDb;
     ///
     /// let mut db = NetrcDb::new();
     /// db.load_from_str("machine example.com\nlogin user\npassword pass");
     /// let creds = db.lookup("example.com");
-    /// ```
     pub fn lookup(&self, host: &str) -> Option<Credentials> {
         let host_lc = host.to_ascii_lowercase();
 
@@ -310,8 +307,6 @@ fn tokenize(content: &str) -> Vec<String> {
                     in_single_quote = !in_single_quote;
                 }
                 '"' => {
-                    // 审查 §4.1 低危：双引号 token（常见 netrc 实现支持
-                    // `password "my pass"`）此前被原样收入 token。
                     in_double_quote = !in_double_quote;
                 }
                 ' ' | '\t' if !in_single_quote && !in_double_quote => {

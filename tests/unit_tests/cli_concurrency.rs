@@ -1,4 +1,4 @@
-//! Tests for CLI concurrency configuration (arch 6.4).
+//! Tests for CLI concurrency configuration .
 
 #[cfg(test)]
 mod tests {

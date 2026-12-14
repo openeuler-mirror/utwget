@@ -1,4 +1,4 @@
-//! 可复用的测试 HTTP mock 服务器（审查 §6-I3）。
+//! 可复用的测试 HTTP mock 服务器。
 //!
 //! 等价于 GNU wget testenv/server.py 的设施：此前每场景各写一次性
 //! TcpListener（每处 30-60 行重复、行为各异）——P0（spider HEAD）与
@@ -58,7 +58,7 @@ pub enum ConnectionMode {
     /// 响应后关闭（EOF 定界；默认）。
     Close,
     /// 响应后保持打开一段时间且不发数据——正是触发"客户端在
-    /// CL 定界读满后阻塞等待"的服务器形态（审查 §4.2-H1 回归）。
+    /// CL 定界读满后阻塞等待"的服务器形态。
     KeepOpen(Duration),
 }
 
@@ -73,10 +73,10 @@ pub struct Route {
     /// 响应前的延迟（并发/线程池测试用）。
     pub delay: Option<Duration>,
     pub connection: ConnectionMode,
-    /// Location 头（302 重定向路由，审查 5-2：兼容性测试本地化）。
+    /// Location 头。
     pub location: Option<String>,
     /// Basic 认证要求（user, password）——不匹配/缺失回 401 +
-    /// WWW-Authenticate（审查 5-2：认证失败语义的兼容性测试）。
+    /// WWW-Authenticate。
     pub require_basic: Option<(String, String)>,
 }
 
@@ -95,7 +95,7 @@ impl Route {
         }
     }
 
-    /// Basic 认证路由（审查 5-2）：凭据正确 → 200；否则 401 +
+    /// Basic 认证路由：凭据正确 → 200；否则 401 +
     /// WWW-Authenticate（GNU wget 收到 401 后重发 Basic）。
     pub fn basic_auth(path: &str, user: &str, password: &str, body: &[u8]) -> Route {
         Route {
@@ -111,7 +111,6 @@ impl Route {
         }
     }
 
-    /// 审查 5-2：302 重定向路由（Location → target）。
     pub fn redirect(path: &str, target: &str) -> Route {
         Route {
             path: path.to_string(),
@@ -215,7 +214,7 @@ impl MockServer {
                         ),
                         None => (404, "text/plain".to_string(), b"not found".to_vec(), None, None, ConnectionMode::Close, None, None),
                     };
-                    // Basic 认证检查（审查 5-2）：凭据不匹配 → 401 +
+                    // Basic 认证检查：凭据不匹配 → 401 +
                     // WWW-Authenticate（wget 重发凭据；错误密码 → 401
                     // 循环至 --tries 耗尽）。
                     let (status, body) = match require_basic {

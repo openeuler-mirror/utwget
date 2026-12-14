@@ -1,8 +1,7 @@
-//! net TLS 策略的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! net TLS 策略的 crate 内测试。
 
 #[cfg(test)]
 mod cipher_parse_tests {
-    // Inline coverage for --ciphers parsing (arch 4.4: net crate had zero
     // tests; rustls_impl's 1,395 lines were only exercised end-to-end).
     // parse_cipher_list 是 pub(super)，端到端行为由 tests/tls_config_check.rs 覆盖。
     use ut_net::tls::parse_cipher_list;

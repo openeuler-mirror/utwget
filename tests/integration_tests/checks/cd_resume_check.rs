@@ -1,4 +1,3 @@
-//! 审查 P0-3 回归：--content-disposition × -c 处理顺序。
 //!
 //! 此前 CD 改名发生在 resume 位置计算（按 URL 派生旧路径的文件大小）
 //! 之后——Range 头按旧偏移发出，落盘却是 CD 新文件，按旧偏移 append

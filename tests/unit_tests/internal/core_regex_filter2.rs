@@ -1,4 +1,4 @@
-//! regex_filter 的剩余 crate 内测试（审查 5 章收尾）。
+//! regex_filter 的剩余 crate 内测试。
 
 #[cfg(test)]
 mod glob_match_tests {

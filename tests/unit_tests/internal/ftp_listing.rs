@@ -1,10 +1,9 @@
-//! ftp listing 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! ftp listing 的 crate 内测试。
 
 #[cfg(test)]
 mod perm_string_tests {
     use ut_ftp::*;
 
-    // F12：LIST 权限串 → mode bits
     #[test]
     fn parses_common_permission_strings() {
         assert_eq!(parse_permission_string("-rw-r--r--"), Some(0o644));

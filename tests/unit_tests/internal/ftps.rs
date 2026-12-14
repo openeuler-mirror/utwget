@@ -1,11 +1,11 @@
-//! ftps 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! ftps 的 crate 内测试。
 
 #[cfg(test)]
 mod read_line_cap_tests {
     use std::io::Write as _;
     use ut_ftp::FtpsClient;
 
-    /// 回归（审查 P1-2.5）：FTPS 明文阶段 read_line 补齐 8KB 单行
+    /// 回归：FTPS 明文阶段 read_line 补齐 8KB 单行
     /// 上限——恶意服务器发送超长欢迎行必须 ParseError 而非无限
     /// 累积耗尽内存（plain FTP 路径有 8KB cap，此前 FTPS 两条读取
     /// 路径都没有）。

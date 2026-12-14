@@ -2,7 +2,7 @@
 //! with `--bind-address` support (libc syscalls), pooled TCP acquisition,
 //! HTTP CONNECT tunneling, and response-body source adapters.
 //!
-//! Split from the monolithic `retriever.rs` (arch review 3.2). Declared as
+//! Split from the monolithic `retriever.rs` . Declared as
 //! a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
@@ -16,9 +16,9 @@ use ut_core::WgetError;
 impl Retriever {
     /// Create a TCP connection with optional timeout, bind address, and address family restrictions.
     ///
-    /// Resolves the hostname (with optional DNS timeout), filters addresses by
-    /// IPv4/IPv6 preferences (`--inet4-only`, `--inet6-only`, `--prefer-family`),
-    /// and attempts to connect to each resolved address until one succeeds.
+    /// Resolves the hostname (with optional DNS timeout), filters addresses by IPv4/IPv6 preferences
+    /// (`--inet4-only`, `--inet6-only`, `--prefer-family`), and attempts to connect to each resolved
+    /// address until one succeeds.
     ///
     /// # Arguments
     ///
@@ -31,14 +31,11 @@ impl Retriever {
     ///
     /// # Errors
     ///
-    /// Returns `RetrieveError` if DNS resolution fails, no suitable address is found,
-    /// or all connection attempts fail.
-    /// Connect to a remote address with an optional local bind.
+    /// Returns `RetrieveError` if DNS resolution fails, no suitable address is found, or all connection
+    /// attempts fail. Connect to a remote address with an optional local bind.
     ///
-    /// Delegates to `ut_net::tcp::connect_with_bind` — the single
-    /// socket-level bind+connect implementation for the workspace
-    /// (架构 M2：此前本文件保留了一份约 200 行的裸 libc 复制实现，
-    /// 与 net 层的 stub 行为分叉)。
+    /// Delegates to `ut_net::tcp::connect_with_bind` — the single socket-level bind+connect
+    /// implementation for the workspace 。
     fn connect_with_bind(
         remote: &std::net::SocketAddr,
         bind_addr: &str,
@@ -47,12 +44,6 @@ impl Retriever {
         ut_net::tcp::connect_with_bind(remote, bind_addr, timeout)
     }
 
-    /// 审查 P2-3.3：RFC 8305 Happy Eyeballs 并行建连——多地址主机
-    /// 此前顺序逐地址尝试，双栈站点 IPv6 不可达时每个地址都等满
-    /// 完整超时（`--prefer-family` 仅重排地址）。并行建连：首选族
-    /// 地址立即发起，次优地址按 250ms Connection Attempt Delay 交错
-    /// （RFC 8305 §5，首选族有 head start），首个成功者胜出，其余
-    /// 连接在通道 drop 后由线程内 drop 关闭。
     ///
     /// 返回：
     /// - `Ok((stream, addr))` = 首个成功连接（addr 供 WARC-IP-Address）；
@@ -134,10 +125,6 @@ impl Retriever {
         // A process-wide DNS cache (TTL 60s) avoids repeated lookups for the
         // same host. Disabled when --no-dns-cache is set.
         let addresses: Vec<std::net::SocketAddr> = {
-            // 审查 §3.4-A8：缓存查找与超时解析此前在此整段复制 dns.rs 的
-            // 实现（DRY 违例，改一处漏一处）——改调 dns::cache_lookup /
-            // dns::resolve_with_timeout 单点实现（后者含 resolver 线程
-            // 并发上限）。
             let cached = if !self.config.no_dns_cache {
                 crate::dns::cache_lookup(host, port)
             } else {
@@ -228,7 +215,7 @@ impl Retriever {
         // the redirect handler — here the hostname has become a concrete
         // socket address, so this is the single choke point that catches
         // all connection targets (initial URL, redirects, recursive).
-        // Pin 语义（架构 SS-2）：下面的私网校验与本次连接遍历的是同一
+        // Pin 语义：下面的私网校验与本次连接遍历的是同一
         // `sorted_addresses` 列表——"校验过的地址即连接的地址"，解析
         // 结果不存在二次重解析窗口。
         if self.config.block_private_redirects {
@@ -259,8 +246,6 @@ impl Retriever {
         let connect_timeout = self.config.connect_timeout.or(self.config.timeout);
         let mut last_error = None;
 
-        // 审查 P2-3.3：Happy Eyeballs 并行建连（≥2 地址时）。单地址或
-        // 线程 spawn 失败（Err(None)）退回顺序路径。
         if sorted_addresses.len() > 1 {
             match Self::connect_happy_eyeballs(
                 &sorted_addresses,
@@ -370,10 +355,6 @@ impl Retriever {
         proxy_user: Option<&str>,
         proxy_password: Option<&str>,
     ) -> Result<(std::net::TcpStream, Vec<u8>), RetrieveError> {
-        // 审查 §3.4-A4：CONNECT 握手下沉 net::proxy 单一实现（与 H2、
-        // FTPS 路径共享读取/校验/leftover 语义）。凭据优先级保持：
-        // --proxy-user/--proxy-password 先、URL 内嵌代理 userinfo 兜底
-        // （wget initialize_proxy_configuration, http.c:2021-2052）。
         let leftover = ut_net::proxy::establish_tunnel_on_stream(
             stream,
             host,
@@ -383,8 +364,6 @@ impl Retriever {
         )
         .map_err(|e| RetrieveError::Protocol(WgetError::Other(format!("proxy CONNECT: {}", e))))?;
 
-        // 审查 §4.6-L23：恶意代理在 CONNECT 响应头后注入的字节若继续
-        // 送入 TLS 握手，握手输入被污染——fail-closed（与 H2 路径一致）。
         if !leftover.is_empty() {
             return Err(RetrieveError::Protocol(WgetError::Other(format!(
                 "proxy CONNECT response contained {} unexpected bytes after header; \
@@ -483,7 +462,7 @@ impl Read for BodySource {
 }
 
 impl BodySource {
-    /// CL 读满后的超发探测（审查 §4.2-H1/S4）：socket 级 MSG_PEEK
+    /// CL 读满后的超发探测：socket 级 MSG_PEEK
     /// 非阻塞、不消费数据。
     ///
     /// 返回 `Some(true)` = 干净可回池；`Some(false)` = 超发或对端

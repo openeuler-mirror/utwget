@@ -1,11 +1,11 @@
-//! retriever dns 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! retriever dns 的 crate 内测试。
 
 #[cfg(test)]
 mod resolver_cap_tests {
     use std::time::Duration;
     use ut_retriever::dns::*;
 
-    /// 回归（审查 §3.4-A8）：resolve_with_timeout 的缓存查找/解析此前
+    /// 回归：resolve_with_timeout 的缓存查找/解析此前
     /// 在 connect.rs 整段复制（DRY 违例），且 detach 的 resolver 线程
     /// 无并发上限。此测试验证内联回退路径在正常解析下行为一致。
     #[test]

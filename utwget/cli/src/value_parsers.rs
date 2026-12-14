@@ -1,4 +1,4 @@
-//! 共享 value-parser（审查 §3.2）。
+//! 共享 value-parser。
 //!
 //! 单一真相源：wgetrc.rs 与 config_mapping.rs 曾对同一选项各自手写
 //! 一份取值解析，语义在漂移中分叉——例如 `"pfs"` 一处映射 `Pfs`、
@@ -8,8 +8,7 @@
 
 /// 解析 `--secure-protocol` 取值（GNU wget cmd_spec_secure_protocol）。
 ///
-/// 拒绝 TLS 1.0/1.1 与 SSLv2/v3 且不静默升级（审查安全2：不支持
-/// 即报错，避免"请求 TLSv1 却按 TLSv1.2 发出"的静默降级）。
+/// 拒绝 TLS 1.0/1.1 与 SSLv2/v3 且不静默升级。
 ///
 /// # Errors
 ///
@@ -92,7 +91,7 @@ pub fn parse_warc_maxsize(s: &str) -> Option<u64> {
 }
 
 /// Parse `--progress` values including the colon-parameter forms GNU wget
-/// supports (report 8.3-4):
+/// supports :
 ///
 /// - `bar[:[force|noscroll]]`
 /// - `dot[:default|binary|mega|bytes=N[,spacing[,lines]]]`
@@ -100,8 +99,6 @@ pub fn parse_warc_maxsize(s: &str) -> Option<u64> {
 /// Returns the style plus a `force_noscroll` override (`None` = leave the
 /// tty-based default).
 ///
-/// 审查 §4.3-M9：非法类型报错（GNU cmd_spec_progress init.c:1628
-/// "Invalid progress type" → exit 2）——此前未知值静默回落 Bar。
 pub fn parse_progress_style(s: &str) -> Result<(ut_core::ProgressStyle, Option<bool>), String> {
     let lowered = s.to_ascii_lowercase();
     let (kind, params) = match lowered.split_once(':') {
@@ -136,7 +133,6 @@ pub fn parse_progress_style(s: &str) -> Result<(ut_core::ProgressStyle, Option<b
                         };
                     }
                 } else if p.contains("binary") {
-                    // 审查 §5.4-高1：GNU progress.c:516-522——8192/16/48。
                     style = ut_core::ProgressStyle::Dot {
                         bytes_per_dot: 8192,
                         dots_per_line: 48,
@@ -150,8 +146,6 @@ pub fn parse_progress_style(s: &str) -> Result<(ut_core::ProgressStyle, Option<b
                         spacing: 8,
                     };
                 } else if p.contains("giga") {
-                    // 审查 §5.4-高1：dot:giga 此前完全未实现——GNU
-                    // progress.c:532-537——1M/8/32。
                     style = ut_core::ProgressStyle::Dot {
                         bytes_per_dot: 1 << 20,
                         dots_per_line: 32,
@@ -169,7 +163,7 @@ pub fn parse_progress_style(s: &str) -> Result<(ut_core::ProgressStyle, Option<b
 }
 
 /// 解析 `--certificate-type`/`--private-key-type` 取值（pem/asn1/der；
-/// GNU init.c cmd_file_type）。审查 4.1b：此前 config_mapping 与
+/// GNU init.c cmd_file_type）。
 /// wgetrc 两侧手写同一 match——分叉风险，收敛到本单源。
 ///
 /// # Errors

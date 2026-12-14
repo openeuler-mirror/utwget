@@ -1,8 +1,5 @@
 //! FTP 瞬时（4yz）错误映射单元测试。
 //!
-//! 协议审查 F1：RFC 959 4yz 是瞬时负完成，wget 映射 FTPRETRINT 并按
-//! --tries 重试（ftp.c:1627-1664）；此前 4yz 落入 FtpProtocol 且不可
-//! 重试，瞬时数据连接失败没有第二次机会。
 
 use ut_core::WgetError;
 use ut_ftp::command::FtpCommandError;

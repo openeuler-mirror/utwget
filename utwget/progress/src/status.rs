@@ -4,12 +4,12 @@
 //! mechanics (clearing the in-progress bar/dot line, newlines, flushing)
 //! stay with the display impls in `bar.rs` / `dot.rs`; this module never
 //! touches `io::stderr` itself, so every line format is unit-testable
-//! (架构 M6: 业务状态渲染与终端操作解耦).
+//! .
 
 use std::time::Duration;
 
 /// Filter C0/C1 control characters out of a server-controlled string
-/// before it reaches the terminal (架构 SS-7：ESC/CSI 可污染终端标题
+/// before it reaches the terminal (ESC/CSI 可污染终端标题
 /// 或伪造输出；URL/reason 等不可信输入统一经此净化)。
 #[doc(hidden)]
 pub fn sanitize_terminal(s: &str) -> String {
@@ -27,7 +27,6 @@ pub fn bar_success_line(
     report_speed_bits: bool,
 ) -> String {
     let speed_str = if report_speed_bits {
-        // 架构 P-1：bits 模式按比特显示（×8）
         crate::format_speed_bits(speed)
     } else {
         crate::format_speed(speed)
@@ -63,9 +62,9 @@ pub fn not_modified_line() -> String {
     ut_core::i18n::translate("utwget.status_fully_retrieved")
 }
 
-/// -N 时间戳跳过文案（架构 #11）——生产路径唯一实现是引擎侧
+/// -N 时间戳跳过文案——生产路径唯一实现是引擎侧
 /// `ut_retriever::progress_port::timestamp_skip_line`（引擎是唯一
-/// 生产者）；此处 re-export 保持既有路径稳定（审查 P2-3.18 去重）。
+/// 生产者）；此处 re-export 保持既有路径稳定。
 pub use ut_retriever::progress_port::timestamp_skip_line;
 
 /// The "redirected to" note printed when a download follows a redirect.

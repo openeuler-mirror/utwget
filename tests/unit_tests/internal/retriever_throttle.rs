@@ -1,11 +1,11 @@
-//! throttle 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! throttle 的 crate 内测试。
 
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
     use ut_retriever::throttle::RetrievalThrottle;
 
-    /// 回归（审查 P1-2.1）：首次检索不睡，后续每次推迟至少一个 wait。
+    /// 回归：首次检索不睡，后续每次推迟至少一个 wait。
     #[test]
     fn first_acquire_is_free_subsequent_slots_wait() {
         let t = RetrievalThrottle::new(Some(Duration::from_millis(120)), false);
@@ -60,7 +60,7 @@ mod tests {
         );
     }
 
-    /// 回归（审查 P1-2.2）：并行 worker 共享同一实例 → 聚合请求率
+    /// 回归：并行 worker 共享同一实例 → 聚合请求率
     /// = 1/wait。4 个 worker 各 2 次获取，8 次获取必须跨越 ≥7 个
     /// 间隔（槽位预留的聚合节流）。持 stop 测试锁——interruptible_
     /// sleep 的全局停机旗标被并行测试置位时本测试的等待会被打断。

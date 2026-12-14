@@ -1,4 +1,4 @@
-//! 代理域（审查 §3.6 拆分）：代理解析/决策/CONNECT 请求构造。
+//! 代理域：代理解析/决策/CONNECT 请求构造。
 //!
 //! 从 utils.rs 大杂烩按域拆出；`crate::utils::*` 路径经根模块
 //! re-export 保持稳定。
@@ -16,7 +16,7 @@ pub struct ProxyInfo {
     pub port: u16,
     /// Credentials extracted from the proxy URL (user:pass@host:port), if any.
     ///
-    /// Zeroized on drop (审查安全6)：ProxyInfo 存活于整个下载过程，明文
+    /// Zeroized on drop ：ProxyInfo 存活于整个下载过程，明文
     /// String 会在释放后把代理凭据残留进已回收的堆内存；其余凭据路径
     /// （URL userinfo、wgetrc、Credentials）均已 Zeroizing，此处对齐。
     pub user: Option<zeroize::Zeroizing<String>>,
@@ -25,7 +25,7 @@ pub struct ProxyInfo {
 
 impl std::fmt::Debug for ProxyInfo {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // 凭据脱敏（对齐审查安全6）：zeroize::Zeroizing 不做 Debug
+        // 凭据脱敏：zeroize::Zeroizing 不做 Debug
         // 掩码，直接 derive 会把代理凭据泄进 Debug 输出。
         f.debug_struct("ProxyInfo")
             .field("host", &self.host)
@@ -55,9 +55,6 @@ fn parse_proxy_url(
     Option<zeroize::Zeroizing<String>>,
 ) {
     // Remove scheme prefix if present.
-    // 审查 P1-2.3：socks5:// 此前仅被剥掉前缀后按 HTTP CONNECT 处理
-    // （错误语义）——SOCKS 前缀的检测已上移到 resolve_proxy（显式
-    // 报错），此处不再剥离。
     let addr = proxy
         .strip_prefix("http://")
         .or_else(|| proxy.strip_prefix("https://"))
@@ -87,7 +84,6 @@ fn parse_proxy_url(
         (None, None, addr)
     };
 
-    // Parse host:port. 协议审查 X3：此前无差别 rsplit_once(':')——
     // 无端口的 IPv6 字面量（如 "http://::1" 或 "[2001:db8::1]"）被劈成
     // host=":" port=1。方括号形式按 ']' 边界解析；裸 IPv6
     // （多个冒号且无方括号）整体视为主机名并取默认端口。
@@ -140,9 +136,6 @@ fn parse_proxy_url(
     }
 }
 
-/// 审查 P1-2.3：SOCKS 代理 scheme 检测（socks4/4a/5/5h，GNU
-/// 旧版 --socks 家族）。utwget 无 SOCKS 实现——此前 socks5:// 前缀
-/// 仅被剥掉后按 HTTP CONNECT 处理（静默错误语义），现在显式拒绝。
 fn is_socks_proxy(proxy: &str) -> bool {
     let p = proxy.to_ascii_lowercase();
     [
@@ -161,10 +154,6 @@ fn is_socks_proxy(proxy: &str) -> bool {
 ///
 /// # Errors
 ///
-/// 审查 P1-2.3：代理配置为 SOCKS scheme（socks4/socks5）时返回错误
-/// ——utwget 无 SOCKS 实现，静默按 HTTP CONNECT 处理是完全错误的
-/// 语义（用户得到错误且无解释的行为）；显式拒绝让用户立即改用
-/// HTTP 代理。
 #[doc(hidden)]
 pub fn resolve_proxy(url: &ParsedUrl, config: &Config) -> Result<ProxyInfo, WgetError> {
     let (proxy_str, scheme_label) = match url.scheme {
@@ -253,9 +242,6 @@ pub fn build_proxy_request(
     proxy_password: Option<&str>,
 ) -> HttpRequest {
     let mut proxy_req = request.clone();
-    // 架构 H-10：IPv6 字面量目标必须加方括号（RFC 3986 §3.2.2）——
-    // 裸 `http://::1:8080/...` 是非法请求行（CONNECT 路径
-    // net/proxy.rs::build_connect_request 已正确处理，此处是缺口）。
     let host_for_uri = if target_host.contains(':') {
         format!("[{}]", target_host)
     } else {
@@ -264,9 +250,6 @@ pub fn build_proxy_request(
     proxy_req.path = format!("http://{}:{}{}", host_for_uri, target_port, request.path);
 
     // Add Proxy-Authorization header if credentials are provided.
-    // 协议审查 X2：仅有用户名、无密码时也要发 Basic（密码按空处理）——
-    // 此前直接不发 Proxy-Authorization，代理认证静默失效；wget 在此
-    // 场景会（提示并）发送凭据。
     if let Some(user) = proxy_user {
         let credentials = format!("{}:{}", user, proxy_password.unwrap_or(""));
         let encoded = crate::utils::base64_encode(&credentials);

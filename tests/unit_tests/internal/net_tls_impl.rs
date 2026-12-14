@@ -1,4 +1,4 @@
-//! net TLS 实现的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! net TLS 实现的 crate 内测试。
 
 #[cfg(test)]
 mod config_signature_tests {
@@ -8,7 +8,7 @@ mod config_signature_tests {
         TlsConfig::from_core(&ut_core::Config::default().tls)
     }
 
-    /// 回归（审查 §3.4-A3）：cert_type / private_key_type 决定证书与
+    /// 回归：cert_type / private_key_type 决定证书与
     /// 私钥的解析格式（PEM vs DER），此前遗漏于缓存键——两个仅密钥
     /// 格式不同的 TlsConfig 命中同一条缓存，mTLS 静默错配。
     #[test]

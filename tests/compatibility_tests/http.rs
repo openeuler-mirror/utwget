@@ -3,8 +3,6 @@
 // 测试 utwget 与原 wget 在 HTTP 协议处理上的一致性
 
 use super::common::{CommandComparison, TestContext};
-// 审查 5-2：兼容性测试本地化——httpbin.org 真网替换为进程内 mock
-// 服务器（hermetic，CI 可执行；固定内容使 same_content 断言成为可能）。
 
 /// 启动覆盖本文件全部路由的 mock 服务器（固定内容，held 至测试结束）。
 fn start_mock() -> super::http_server::MockServer {

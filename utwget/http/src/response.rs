@@ -21,7 +21,6 @@ use crate::headers;
 ///     "OK".to_string()
 /// );
 /// assert!(resp.is_success());
-/// ```
 #[derive(Debug, Clone)]
 pub struct HttpResponse {
     /// The HTTP version string (e.g., "HTTP/1.1").
@@ -83,9 +82,6 @@ impl HttpResponse {
     /// `true` if the status code is one wget follows (300/301/302/303/
     /// 307/308, http.c:103-107,3847).
     ///
-    /// 架构 H-4：此前覆盖整个 3xx——异常服务器在 304/305/306 中携带
-    /// Location 时会被当作重定向跟随（304 的缓存语义、305 的代理语义
-    /// 被无视）。
     pub fn is_redirect(&self) -> bool {
         matches!(self.status_code, 300 | 301 | 302 | 303 | 307 | 308)
     }
@@ -200,7 +196,6 @@ impl HttpResponse {
                 .any(|x| x),
             None => {
                 // RFC 7230 §A.1.2：HTTP/1.0 默认 close，需显式
-                // keep-alive token 才可复用（审查 §4.3：此前对
                 // "Connection: foo" 的 1.0 响应也判可复用，靠
                 // StaleConnection 重试兜底）。
                 if self.version == "HTTP/1.1" {
@@ -331,9 +326,6 @@ impl HeaderMap {
 
     /// Returns whether the Transfer-Encoding header includes "chunked".
     ///
-    /// 协议审查 H5：TE 可能拆成多个头字段（`Transfer-Encoding: gzip` +
-    /// `Transfer-Encoding: chunked`），`get` 只取第一个会漏判 chunked，
-    /// keep-alive 下帧边界失步。必须检查所有 TE 头的所有令牌。
     ///
     /// # Returns
     ///
@@ -544,17 +536,13 @@ impl From<Vec<(String, String)>> for HeaderMap {
 ///
 /// # Example
 ///
-/// ```
 /// use ut_http::response::parse_response_head;
 ///
 /// let raw = b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n";
 /// let resp = parse_response_head(raw).unwrap();
 /// assert_eq!(resp.status_code, 200);
-/// ```
 pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
     let mut lines = data.split(|b| *b == b'\n');
-    // 审查 §4.3：状态行宽容度与头部对齐——(a) lossy UTF-8（此前状态行
-    // 任何一个非 UTF-8 字节让整个响应解析失败，而头部却是 lossy）；
     // (b) 跳过前导空行（RFC 9110 §2.2 允许、wget 容忍）；(c) 前导
     // 空白容忍（parse_status_line 已处理行内空白）。
     let status_line = loop {
@@ -569,10 +557,6 @@ pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
     };
 
     let (version, status_code, reason) = headers::parse_status_line(&status_line)?;
-    // 架构 SS-7：reason phrase 是服务器可控字符串，会流入 --debug、
-    // --server-response、错误消息与进度条等多个终端输出点（对比
-    // curl CVE-2017-7407）。在解析层统一过滤 C0/C1 控制字符（含
-    // ESC/CSI 序列），下游无需各自设防。
     let reason: String = reason
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -592,11 +576,6 @@ pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
         if line.is_empty() {
             break;
         }
-        // 协议审查 H4：obs-fold 续行处理（RFC 9110 §5.2）。以 SP/HTAB
-        // 开头的行是上一头字段值的折行。此前无冒号续行被 parse_header_line
-        // 静默丢弃（折起的 Content-Disposition / Set-Cookie 丢数据），
-        // 含冒号续行被误解析为独立头。现按 RFC 语义把折行展开为 SP 追加
-        // 到上一头的值上；首头即折行（无上一头可挂）时按非法输入丢弃。
         if line.starts_with(' ') || line.starts_with('\t') {
             if let Some((_, prev_value)) = resp.headers.last_mut() {
                 let continuation = line.trim();
@@ -612,10 +591,6 @@ pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
         }
     }
 
-    // 协议审查 H5：RFC 9112 §6.3 要求多个 Content-Length 字段值完全
-    // 一致，否则存在请求走私/帧错位风险。审查 §4.3：值冲突此前仅
-    // warn 后继续（静默失步是 keep-alive 复用下最危险的故障）——
-    // 与走私防护的严格化方向（C1/X2）对齐，冲突按解析失败处理。
     {
         let lengths: Vec<&str> = resp.headers.get_all(headers::CONTENT_LENGTH);
         let distinct: std::collections::HashSet<&str> = lengths.iter().map(|v| v.trim()).collect();
@@ -657,19 +632,11 @@ pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
 ///
 /// # Example
 ///
-/// ```
 /// use ut_http::response::find_header_end;
 ///
 /// let data = b"HTTP/1.1 200 OK\r\n\r\nbody";
 /// assert_eq!(find_header_end(data), Some(19));
-/// ```
 pub fn find_header_end(data: &[u8]) -> Option<usize> {
-    // 审查 §4.6-S3：前导空行与 parse_response_head 的宽容度对齐——
-    // parse_response_head 跳过前导空行（RFC 9110 §2.2 允许、wget
-    // 容忍），而本函数此前不跳过：服务器在状态行前预置 CRLF 空行
-    // （部分代理）时首个 \r\n\r\n 命中前导空行本身 →
-    // parse_response_head 收到纯空行片段返回 None → MalformedResponse
-    // （两处语义矛盾）。
     let lead = data
         .iter()
         .take_while(|&&b| b == b'\r' || b == b'\n')

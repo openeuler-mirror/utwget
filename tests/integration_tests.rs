@@ -1,24 +1,19 @@
-#[path = "integration_tests/support/ftps_e2e_server.rs"]
-pub(crate) mod ftps_e2e_server;
-#[path = "support/http_server.rs"]
-pub(crate) mod http_server;
-#[path = "support/https_server.rs"]
-pub(crate) mod https_server;
-// 审查 5-6：*_check.rs 专项回归收敛为集成目标的模块（此前每个都是
-// 独立测试二进制——16 个编译/链接目标拖慢 cargo test；duplicate_mod
-// 由上方单次声明消除）。例外：concurrent_thread_bound_check 保持
-// 独立目标——它测量本进程线程数（≤ 并发 + 开销），并行测试的
-// 线程会污染测量（进程隔离是测量的前提）。
 #[path = "integration_tests/checks/cd_resume_check.rs"]
 mod cd_resume_check;
 #[path = "integration_tests/checks/force_html_expansion_check.rs"]
 mod force_html_expansion_check;
+#[path = "integration_tests/support/ftps_e2e_server.rs"]
+pub(crate) mod ftps_e2e_server;
 #[path = "integration_tests/checks/gzip_trailer_check.rs"]
 mod gzip_trailer_check;
 #[path = "integration_tests/checks/hsts_check.rs"]
 mod hsts_check;
+#[path = "support/http_server.rs"]
+pub(crate) mod http_server;
 #[path = "integration_tests/checks/https_handshake_check.rs"]
 mod https_handshake_check;
+#[path = "support/https_server.rs"]
+pub(crate) mod https_server;
 #[path = "integration_tests/checks/keepalive_probe_check.rs"]
 mod keepalive_probe_check;
 #[path = "integration_tests/checks/large_file_check.rs"]
@@ -41,7 +36,6 @@ mod tls_config_check;
 mod warc_request_record_check;
 // 集成测试模块
 //
-// Cargo 自动发现的 `--test integration_tests` 入口（审查 5-6：此前
 // 注释自称被 tests/integration.rs 引用——该文件不存在）。
 
 #[path = "integration_tests/auth.rs"]

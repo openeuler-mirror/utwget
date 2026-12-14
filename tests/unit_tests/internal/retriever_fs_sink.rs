@@ -1,4 +1,4 @@
-//! retriever fs_sink 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! retriever fs_sink 的 crate 内测试。
 
 #[cfg(test)]
 mod default_page_tests {
@@ -14,7 +14,7 @@ mod default_page_tests {
         Retriever::new(std::sync::Arc::new(config), progress)
     }
 
-    /// 回归（审查 P2-3.6）：--default-page 接线（GNU url.c:1738-1749
+    /// 回归：--default-page 接线（GNU url.c:1738-1749
     /// index_filename 默认 "index.html"，opt.default_page 覆盖）——
     /// 此前硬编码，config 值无消费者。
     #[test]
@@ -56,7 +56,7 @@ mod iri_local_filename_tests {
         Retriever::new(std::sync::Arc::new(config), progress)
     }
 
-    /// 回归（审查 P2-3.7）：--local-encoding 接线（GNU IRI
+    /// 回归：--local-encoding 接线（GNU IRI
     /// do_conversion）——远端编码解码 → 本地编码重编码文件名。GBK
     /// 编码的 UTF-8 文件名以 remote=gbk → local=gbk 原样保留；以
     /// remote=utf-8 → local=gbk 转码为 GBK 字节。

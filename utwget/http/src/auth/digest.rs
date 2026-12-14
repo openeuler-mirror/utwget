@@ -73,7 +73,6 @@ impl DigestAlgorithm {
 ///
 /// A 32-character hex-encoded MD5 digest.
 /// Escape a value for inclusion in a Digest quoted-string (RFC 7616
-/// quoted-pair: `\` escapes DQUOTE and backslash). 审查 §4.3。
 fn escape_quoted(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -133,7 +132,6 @@ fn sha256_hex(data: &[u8]) -> Result<String, AuthError> {
 /// let mut auth = DigestAuthenticator::new();
 /// // After receiving a 401 with WWW-Authenticate: Digest ...
 /// let header = auth.authenticate(&challenge, &creds, "GET", "/path", None);
-/// ```
 pub struct DigestAuthenticator {
     /// Request counter for the CURRENT nonce — sent as the `nc` directive.
     /// Reset to 0 whenever the server issues a new nonce: RFC 7616 §3.4
@@ -227,7 +225,7 @@ impl DigestAuthenticator {
     ///
     /// The hex-encoded response digest.
     // 参数面与 RFC 7616 响应计算输入一一对应（10 项），结构体化属于
-    // API 重构，超出 clippy 清理范围（架构 M10）。
+    // API 重构，超出 clippy 清理范围。
     #[allow(clippy::too_many_arguments)]
     fn compute_response(
         &self,
@@ -361,9 +359,6 @@ impl Authenticator for DigestAuthenticator {
                 )
                 .as_bytes(),
             )?;
-            // 审查 §4.3：回显的 username/realm/nonce/opaque 均为服务器
-            // challenge 提供值，引号/反斜杠必须转义（quoted-pair）——
-            // 否则可伪造额外 Digest 参数（如 value 内嵌 ", nonce="）。
             // CR/LF 已在上层拦截，引号注入是剩余通道。
 
             // MD5 truncates to 32 chars, SHA-256 uses full 64 chars
@@ -384,9 +379,6 @@ impl Authenticator for DigestAuthenticator {
         }
 
         parts.push(format!("nonce=\"{}\"", escape_quoted(nonce)));
-        // 审查 §4.5-A3：uri 值同样做 quoted-pair 转义——URL 合法含 `"`
-        // 时此前未转义会破坏 Authorization 头结构（与 realm/nonce 的
-        // escape_quoted 防线不对称的残余通道）。
         parts.push(format!("uri=\"{}\"", escape_quoted(request_uri)));
         parts.push(format!("response=\"{}\"", response));
         parts.push(format!("algorithm={}", algorithm_str));

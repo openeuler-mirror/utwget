@@ -1,4 +1,4 @@
-//! utils/retry 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! utils/retry 的 crate 内测试。
 
 #[cfg(test)]
 mod gateway_timeout_tests {

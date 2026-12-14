@@ -1,9 +1,5 @@
 //! 回归：--tries=0 必须表示无限重试（wget 语义），而不是零次尝试。
 //!
-//! 审查 P0-5：retry_loop 用 `for attempt in 0..max_tries`，tries=0 时
-//! 0..0 一次都不下载，立即报 "unknown error"。本测试让本地服务器
-//! 在第一次尝试即返回 200：tries=0 时应成功下载（至少发生一次
-//! 尝试）；旧代码零次尝试、必然失败。
 
 use std::io::{Read, Write};
 use std::net::TcpListener;

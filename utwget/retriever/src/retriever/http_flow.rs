@@ -2,7 +2,7 @@
 //! （输出路径 → 存在检查 → 续传 → 请求 → 认证协商/重定向 → 正文消费
 //! → finalize）、会话状态更新（cookie/HSTS/凭据解析）。
 //!
-//! Split from the monolithic `retriever.rs` (arch review §3.1). Declared
+//! Split from the monolithic `retriever.rs` . Declared
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility. 上游：wire.rs（请求发送）、
 //! fs_sink.rs（落盘）、ui.rs（日志/输出）、body.rs（InFlightResponse）。
@@ -22,7 +22,6 @@ use crate::types::{
 use crate::utils::resolve_proxy;
 use crate::FinishStatus;
 
-/// 审查 4.2b 的处置枚举：见 [`Self::validate_range_response`]。
 #[allow(dead_code)]
 enum RangeDisposition {
     /// 继续正文流式（pos = 校准后的续传位置）。
@@ -120,8 +119,6 @@ impl Retriever {
         req.header("Accept", "*/*");
         req.header("Connection", "close");
         // Proxy authentication (Basic), distinct from the FTP target's creds.
-        // 协议审查 X2：仅有用户名时也发 Basic（密码按空处理），此前
-        // 缺密码即静默不发。
         if let Some(ref user) = proxy.user {
             let pass = proxy.password.as_ref().map(|p| p.as_str()).unwrap_or("");
             let creds = crate::utils::base64_encode(&format!("{}:{}", user.as_str(), pass));
@@ -233,7 +230,7 @@ impl Retriever {
         self.update_session_state(url, &response);
 
         // 304 Not Modified：无论 spider 与否都是"文件未变"（wget 的
-        // 304 处理先于 spider 分支；架构 H-4 后 304 不再被 is_redirect
+        // 304 处理先于 spider 分支；
         // 吞掉，需在此显式处理）。304 body 实际为 header-only，按
         // keep-alive 纪律小 body 排空后连接可复用。
         if response.not_modified() {
@@ -242,7 +239,6 @@ impl Retriever {
             return Ok(RetrieveOutcome::NotModified);
         }
 
-        // 审查 4.2b：spider 二段式拆为阶段函数（可独立测试）。
         if let Some(outcome) = self.handle_spider_phase(url, opts, state, &response, start) {
             return outcome;
         }
@@ -261,9 +257,6 @@ impl Retriever {
         let ct = response.headers.content_type().map(|s| s.to_string());
         let resp_meta = self.http_response_to_meta(&response, ct.as_deref());
 
-        // 架构 H-4：仅在有 Location 时才进入重定向处理——wget 对无
-        // Location 的 3xx 按普通响应继续（http.c），原实现会构造
-        // Redirected(原 URL) 触发同一 URL 循环重取直至 max-redirect。
         if response.is_redirect() && response.location().is_some() {
             return self.handle_redirect(url, opts, state, &response);
         }
@@ -296,7 +289,6 @@ impl Retriever {
                             output_path.display()
                         );
                         self.discard_pending_body(&response, 64 * 1024);
-                        // 架构 #11：-N 跳过用 wget 专属文案（含本地路径）
                         self.progress.finish(FinishStatus::NotModified(Some(
                             crate::progress_port::timestamp_skip_line(output_path),
                         )));
@@ -306,21 +298,13 @@ impl Retriever {
             }
         }
 
-        // 审查 4.2b：错误响应检查拆为阶段函数。
         self.check_error_response(&response, opts)?;
 
-        // 架构 #4（功能实测）：长度/保存行移到错误与重定向分流**之后**——
-        // 404 等错误响应不会先打印"长度/正在保存至"再报错（输出流
-        // 自相矛盾）；wget 仅在真正要保存时打印（http.c）。
         self.log_transfer_plan(&response, output_path, state.resume_position);
 
-        // 审查 4.2b + P0-3：输出路径与续传位置解析拆为阶段函数
-        // （CD 改名 + start-pos + 按最终文件重算）。
         let (output_path, effective_resume_pos) =
             self.resolve_output_and_resume(&response, output_path, state)?;
         state.resume_position = effective_resume_pos;
-        // 审查 4.2b：续传偏移校验（416/200-忽略-Range/206）拆为阶段
-        // 函数，返回处置（继续/已完整/失配）。
         let disposition = self.validate_range_response(
             &response,
             state,
@@ -391,8 +375,6 @@ impl Retriever {
         }
 
         let mut body_bytes_read = 0u64;
-        // 审查 §3.1：整体 take() InFlightResponse——move 语义保证本阶段
-        // 之后不会残留半消费的 wire 状态。
         if let Some(mut inflight) = self.inflight.take() {
             let Some((leftover, mut source)) = inflight.body.take() else {
                 return self.finalize_success(
@@ -420,17 +402,13 @@ impl Retriever {
                 // bytes read from the transport are decompressed before hitting disk.
                 // This must happen AFTER de-chunking (handled inside stream_response_body),
                 // since Content-Encoding applies to the entity body, not the transfer.
-                // 决策三重门控见 should_decompress_gzip（架构 H-5）。
-                // 审查 §4.2-H2：sink 收敛为枚举持有（原 Box<dyn Write> 无法
-                // 回调 GzDecoder::finish——CRC/ISIZE 尾部校验只在 finish 时
-                // 发生，截断/损坏的 gzip 正文此前静默落盘被当成功下载）。
+                // 决策三重门控见 should_decompress_gzip。
                 enum BodySink {
                     Plain(Box<dyn io::Write>),
                     #[cfg(feature = "compression")]
                     Gzip(flate2::write::GzDecoder<Box<dyn io::Write>>),
                 }
                 let encoding = response.headers.get("Content-Encoding");
-                // 审查 §4.3-M1：记录本次传输是否解压（重试续传的门控）。
                 #[cfg(feature = "compression")]
                 {
                     self.transfer_was_decompressed = matches!(encoding, Some(e)
@@ -464,15 +442,13 @@ impl Retriever {
                     BodySink::Gzip(d) => d,
                 };
 
-                // 限速（审查 §4.6-M15）：包在**读侧**（socket/source 外），
+                // 限速：包在**读侧**（socket/source 外），
                 // 限制网络字节；写侧解压后限速的旧实现限制的是解压后
                 // 字节，gzip 时网络侧实际不限。
                 let mut chained = io::Cursor::new(leftover).chain(&mut source);
                 let mut rate_reader =
                     crate::protocol::RateLimitedReader::new(&mut chained, self.config.limit_rate);
 
-                // 审查 P2-3.4：传输中的配额检查闭包——会话总量实时读
-                // 共享计数（其他 worker 随时累加）+ 本次传输已接收字节；
                 // 超限在读循环中中止（GNU wget 语义），部分文件保留，
                 // 此前单个超大下载可整体超出 --quota（完成后才检查）。
                 let quota = self.config.quota;
@@ -507,9 +483,6 @@ impl Retriever {
                     // 取走的 inflight 直接丢弃：连接不回池（状态不可信）。
                     return Err(RetrieveError::Io(e));
                 }
-                // 审查 §4.2-H2：gzip 终态校验——flate2 GzDecoder 的 CRC/ISIZE
-                // 尾部校验只在 finish() 时发生，drop 时忽略；不调用 finish
-                // 会让截断/损坏的 gzip 正文静默落盘被当成功下载。
                 #[cfg(feature = "compression")]
                 if let BodySink::Gzip(d) = sink {
                     if let Err(e) = d.finish() {
@@ -527,9 +500,6 @@ impl Retriever {
                         // or truncated bodies mean the server closed the connection;
                         // attempting to reuse it would yield stale bytes or immediate EOF.
                         if result.connection_reusable {
-                            // 审查 §4.2-H1/S4：CL 分支的超发探测移到这里——
-                            // socket 级 MSG_PEEK 非阻塞（旧实现是阻塞 read，
-                            // keep-alive 下载尾部挂起至 read-timeout）。
                             let clean = if result.over_send_unverified {
                                 match source.probe_over_send() {
                                     Some(true) => true,
@@ -570,8 +540,6 @@ impl Retriever {
     }
 
     #[allow(clippy::too_many_arguments)]
-    /// 审查 4.2b：续传偏移与实际响应的校验（416/200-忽略-Range/206）
-    /// ——原 ~500 行 `retrieve_http` 的阶段函数拆分（可独立测试）。
     ///
     /// 返回处置：
     /// - `Proceed(pos)`：继续正文流式（pos 为校准后的续传位置，200
@@ -612,10 +580,6 @@ impl Retriever {
         //   If the local file already has that many bytes it is complete;
         //   otherwise restart from scratch instead of appending the full
         //   body to the partial file (which would corrupt it).
-        //   架构 H-12：完整性判定用 wget 的 `restval >= contlen` 语义
-        //   （http.c:4030——本地文件不小于远端即视为已完整）；此前用
-        //   严格相等，本地文件比远端大时（远端文件被截断/替换为更小
-        //   版本）会重启下载而非判定完整。
         else if effective_resume_pos > 0 && response.status_code == 200 {
             let remote_len = response.content_length();
             let complete = remote_len
@@ -653,10 +617,6 @@ impl Retriever {
         //   existing file and replace it with that fragment (P0-5). GNU wget
         //   quits with RANGEERR and leaves the local file untouched
         //   (http.c:4056-4063).
-        //   审查 P0-3：校验不再以 effective_resume_pos > 0 为前提——
-        //   CD 改名后重算的续传位置可为 0（新文件不存在），此时收到的
-        //   旧 Range 部分体若被整体写入新文件则内容残缺；任何
-        //   server_start 与落盘偏移的失配一律 RangeMismatch。
         else if response.status_code == 206 {
             let server_start = response.content_range_start();
             if server_start != Some(effective_resume_pos) {
@@ -675,7 +635,6 @@ impl Retriever {
         Ok(RangeDisposition::Proceed(effective_resume_pos))
     }
 
-    /// 审查 4.2b：4xx/5xx 错误响应检查（错误 body 不落盘，GNU 语义；
     /// --content-on-error 保留错误 body）——命中返回 Err。
     fn check_error_response(
         &mut self,
@@ -705,9 +664,6 @@ impl Retriever {
         Ok(())
     }
 
-    /// 审查 4.2b + P0-3：输出路径与续传位置解析——Content-Disposition
-    /// 文件名、目录创建、--unlink、--start-pos 与 CD 改名后按最终文件
-    /// 重算（原 ~500 行 `retrieve_http` 的阶段函数拆分）。
     fn resolve_output_and_resume(
         &mut self,
         response: &HttpResponse,
@@ -715,25 +671,13 @@ impl Retriever {
         state: &mut ProtocolState,
     ) -> Result<(PathBuf, u64), RetrieveError> {
         // Content-Disposition 文件名、目录创建（--no/--force-directories）
-        // 与 --unlink：见 resolve_output_location（架构 M3）。
+        // 与 --unlink：见 resolve_output_location。
         let url_derived_path = output_path.to_path_buf();
         let output_path = self.resolve_output_location(response, output_path)?;
 
         // Handle --start-pos: use configured start position or computed resume position
         let mut effective_resume_pos = self.config.start_position.unwrap_or(state.resume_position);
 
-        // 审查 P0-3：--content-disposition 改名发生在 resume 位置计算
-        // （retrieve_inner 的 compute_resume_position / 重试续传均按
-        // URL 派生的旧路径大小）**之后**——Range 头按旧文件偏移发出、
-        // 落盘却是 CD 新文件，按旧偏移 append 会损坏新文件内容。GNU
-        // 在发送 Range GET 前即确定文件名（CD + -c 走 preliminary
-        // HEAD，http.c:4304-4308），restval 按最终文件计算
-        // （http.c:4383-4400）。此处对齐"最终文件"语义：改名后按新
-        // 路径重算续传位置，并把链级输出路径同步为新文件（GNU
-        // hstat.local_file 跨重试循环复用；重试续传 retry.rs 按
-        // chain_output_path 大小计算，随之对齐）。已发出的旧 Range 与
-        // 重算偏移失配时，由下方 206 Content-Range 校验兜底——
-        // RangeMismatch 退出且本地文件不动，绝不 append。
         if output_path != url_derived_path
             && effective_resume_pos > 0
             && self.config.start_position.is_none()
@@ -749,8 +693,6 @@ impl Retriever {
         Ok((output_path, effective_resume_pos))
     }
 
-    /// 审查 4.2b：spider 二段式（HEAD 探测 + HTML/CSS 文档再 GET）——
-    /// 原 ~500 行 `retrieve_http` 的阶段函数拆分（可独立测试）。
     /// 返回 `None` = 非 spider 模式（继续主流程）。
     fn handle_spider_phase(
         &mut self,
@@ -779,12 +721,6 @@ impl Retriever {
         // "Remote file exists.").
         eprintln!("{}", ut_core::i18n::translate("utwget.spider_exists"));
 
-        // 审查 §4.1（P0）：RFC 9110 服务器对 HEAD 不返回 body——
-        // 此前直接从 HEAD 响应读 body，符合 RFC 的服务器上恒为空
-        // → 递归 spider 提取 0 链接、止步于种子 URL。GNU wget 的
-        // 递归 spider 在文档可能含链接（TEXTHTML/TEXTCSS）时落到
-        // 完整 GET 检索（http.c:4665-4680 "Remote file exists and
-        // could contain links to other resources -- retrieving"）。
         let ct = response.headers.content_type().map(|s| s.to_string());
         let doc_may_contain_links =
             content_type_is_html(ct.as_deref()) || content_type_is_css(ct.as_deref());
@@ -879,8 +815,6 @@ impl Retriever {
             if www_auth.is_empty() {
                 break;
             }
-            // 架构 H-8：逐头解析——拼接会破坏 quoted-string 内含逗号的
-            // realm（`Basic realm="a, b"`）。
             let mut challenges = AuthChallenge::from_www_authenticate_headers(&www_auth);
             // Try the strongest challenge first: NTLM > Digest > Basic
             // (GNU wget http.c:2407-2445 stops scanning at NTLM as "the
@@ -1099,12 +1033,6 @@ impl Retriever {
                 redirect_url.display_with_credentials(),
             ));
         }
-        // 协议审查 R2：3xx 但无 Location——此前返回 Redirected(原
-        // URL)，一旦未来调用点漏掉 location().is_some() 前置检查就会
-        // 同 URL 循环重取直至 max-redirect（潜在死循环）。wget 的行为
-        // 是报 "ERROR: Redirection (%d) without location." 并按
-        // WRONGCODE 终态处理（http.c:4502-4505，exit 8）。对齐：
-        // 返回带状态码的 Http 错误，不再构造自引用重定向。
         Err(RetrieveError::Response(WgetError::Http {
             status: response.status_code,
             message: format!("redirection ({}) without location", response.status_code),
@@ -1199,13 +1127,6 @@ impl Retriever {
     /// # Returns
     ///
     /// A `ResponseMeta` with parsed metadata.
-    /// 审查 P2-3.9：`--metalink-over-http` 的 HEAD 元数据探测（GNU
-    /// texi:524-527 "Issues HTTP HEAD request instead of GET"、http.c
-    /// send_head_first + METALINK_METADATA）——此前全量 GET 后才嗅探，
-    /// 存在元数据时白白下载整个文件。HEAD 响应头即元数据（无 body
-    /// 下载）；Cookie/HSTS 处理与主路径一致。重定向/非 2xx 响应的
-    /// 头部原样返回，由调用方判定（重定向场景回退普通 GET，其重定向
-    /// 处理与主路径一致）。
     ///
     /// # Errors
     ///
@@ -1244,7 +1165,6 @@ impl Retriever {
         response: &HttpResponse,
         ct: Option<&str>,
     ) -> ResponseMeta {
-        // 审查 §5.2-a：RFC 6249/3230 信号头采集。
         let link_headers: Vec<String> = response
             .headers
             .get_all("Link")
@@ -1322,14 +1242,6 @@ impl Retriever {
 }
 
 impl Retriever {
-    /// 审查 §4.1：spider 模式把响应 body 读入内存（上限 32MB 防御
-    /// 异常大页面），读完按 keep-alive 纪律归还连接。
-    ///
-    /// 审查 §4.2-H1：改走 stream_response_body 的定界管线——旧的手写
-    /// 循环读至 EOF/n==0，keep-alive 的 CL 响应读满后下一次 read 阻塞
-    /// 至 read-timeout（与主路径 H1 同类）；chunked 响应也未经去块
-    /// （spider 解析到的是原始分块 wire 字节）。CappedBodyWriter 在
-    /// 32MB 防御上限处静默截断（保留旧语义：解析已有内容）。
     fn read_spider_body(&mut self, response: &HttpResponse) -> Result<Vec<u8>, RetrieveError> {
         const MAX_SPIDER_BODY: usize = 32 * 1024 * 1024;
         let mut body_mem: Vec<u8> = Vec::new();
@@ -1349,7 +1261,6 @@ impl Retriever {
                 ) {
                     Ok(result) => {
                         if result.connection_reusable {
-                            // 审查 §4.2-H1/S4：超发探测 socket 级非阻塞。
                             let clean = if result.over_send_unverified {
                                 matches!(source.probe_over_send(), Some(true) | None)
                             } else {

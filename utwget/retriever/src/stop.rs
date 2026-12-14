@@ -1,4 +1,4 @@
-//! 进程级停机旗标与可中断 sleep（审查 P2-3.20）。
+//! 进程级停机旗标与可中断 sleep。
 //!
 //! cli 的信号处理器（async-signal-safe，仅原子操作）经
 //! `request_stop()` 设置本旗标；retriever 的长退避/节流 sleep 以
@@ -41,9 +41,6 @@ pub fn interruptible_sleep(total: Duration) -> bool {
     true
 }
 
-/// 审查 5-3 补：测试锁——进程级旗标的测试互斥（stop/throttle 的
-/// 测试并行运行时互扰）。#[doc(hidden)] pub：迁移后的外部测试目标
-/// 也使用（cfg(test) 门控在库 crate 不编译，测试不可见）。
 #[doc(hidden)]
 pub fn test_flag_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

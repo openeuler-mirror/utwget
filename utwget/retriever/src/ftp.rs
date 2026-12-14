@@ -1,6 +1,6 @@
 //! FTP/FTPS download implementation for [`Retriever`].
 //!
-//! Extracted from the monolithic `retriever.rs` (arch 6.3-12): the FTP
+//! Extracted from the monolithic `retriever.rs` : the FTP
 //! paths (plain FTP + FTPS, glob expansion) are self-contained protocol
 //! logic using only the Retriever's config/progress/registry surface.
 //! Provided as an inherent `impl Retriever` block so call sites are
@@ -23,12 +23,6 @@ use crate::retriever::{filter_glob_entries, Retriever};
 use crate::types::{BodyResult, ProtocolState, RequestOptions, RetrieveError, RetrieveOutcome};
 use crate::utils::{apply_file_timestamp, enforce_connect_ssrf, ssrf_pinned_host};
 
-/// 审查 P2-3.5：FTP 控制连接会话缓存（GNU ccon 复用语义）——递归
-/// FTP 下载此前每条目新建控制连接（connect+login+type），大目录下
-/// 慢且对服务器不友好；wget 亦逐文件但复用连接。按
-/// (ftps, host, port, user, password) 键匹配复用；`noop` 探活失败
-/// → 丢弃重建；任何检索错误路径的客户端 drop 后缓存自然失效
-/// （保守重建）。
 #[allow(clippy::large_enum_variant)]
 pub(crate) enum FtpSession {
     Plain {
@@ -76,9 +70,6 @@ impl FtpSession {
 }
 
 impl Retriever {
-    /// 审查 P2-3.5：取走匹配的缓存会话（NOOP 探活失败 → 丢弃返回
-    /// None，调用方新建）。`take` 语义：取走后缓存为空，调用方在
-    /// 检索成功路径存回、错误路径任其 drop（保守重建）。
     pub(crate) fn take_ftp_session(
         &mut self,
         ftps: bool,
@@ -95,7 +86,6 @@ impl Retriever {
         }
     }
 
-    /// 审查 P2-3.5：存回缓存会话（连接保持打开，GNU ccon 语义）。
     pub(crate) fn store_ftp_session(&mut self, session: crate::ftp::FtpSession) {
         self.ftp_session = Some(session);
     }
@@ -121,12 +111,6 @@ impl Retriever {
     ) -> Result<u64, RetrieveError> {
         let listing_path = local_dir.join(".listing");
         {
-            // 架构 F11：.listing 写原始 LIST 输出（wget ftp_get_listing
-            // 写 LIST 原文）——条目名拼接丢失权限/时间戳/链接目标信息，
-            // 与 wget 的存档格式不兼容。
-            // 审查安全5：.listing 经 O_NOFOLLOW 打开——预埋的
-            // `.listing -> ~/.bashrc` 符号链接直接 fail-closed，不再
-            // 跟随写穿（与 HTTP 输出路径的加固语义对齐）。
             let mut f =
                 crate::utils::open_output_file(&listing_path, true, false).map_err(|e| {
                     RetrieveError::Io(crate::utils::map_nofollow_error(e, &listing_path))
@@ -153,7 +137,6 @@ impl Retriever {
             // and other raw bytes (M15). Directories get a trailing slash
             // so the child retrieval takes the listing path.
             let encoded = ut_core::url::encode_request_target(&child_path);
-            // 架构 F3：子 URL 保留父 URL 内嵌凭据（ftp_child_authority）
             let child_url = format!(
                 "{}{}{}",
                 ftp_child_authority(url),
@@ -162,17 +145,8 @@ impl Retriever {
             );
             let outcome: Result<(u64, Option<std::path::PathBuf>), RetrieveError> =
                 if e.is_symlink && !self.config.ftp.retrieve_symlinks {
-                    // 架构 F1：--retr-symlinks 此前从未被读取（no-op）。默认
-                    // 行为对齐 wget ftp.c:2319-2338——在本地创建指向目标的
-                    // 符号链接（不下载目标内容）；显式 --retr-symlinks 时
-                    // 落入下方分支按普通文件下载。
                     match &e.linkto {
                         Some(linkto) => {
-                            // 审查 P1：LIST 条目名是服务器控制的，直接 join
-                            // 会路径穿越（如条目名 "../../foo" 可在输出树外
-                            // 创建符号链接）。与文件下载分支一致（URL 解析后
-                            // 逐组件 safe_filename），先净化再落盘：
-                            // "/" "\" → "_"，控制字符转义，"." ".." → "_"。
                             let safe_name = ut_core::utils::safe_filename(&e.name);
                             let link_path = local_dir.join(&safe_name);
                             let _ = fs::remove_file(&link_path);
@@ -198,9 +172,6 @@ impl Retriever {
                     }
                     Ok((0, None))
                 } else if e.is_dir {
-                    // 架构 F2：子目录下钻前应用 --include-directories /
-                    // --exclude-directories（wget 的 accdir 过滤，
-                    // ftp_retrieve_list 经 download_child 检查）。
                     {
                         let inc = ut_core::regex_filter::IncludeDirectoryFilter::new(
                             self.config.recursive.include_directories.clone(),
@@ -236,9 +207,6 @@ impl Retriever {
             match outcome {
                 Ok((bytes, local_file)) => {
                     total += bytes;
-                    // 架构 F12：--preserve-permissions 使用 LIST 解析出的
-                    // 权限串（wget ftp.c:2441-2450 用 f->perms chmod），
-                    // 此前用 default 权限。
                     if self.config.preserve_permissions {
                         if let (Some(lf), Some(perms_str)) =
                             (local_file.as_ref(), e.perms.as_deref())
@@ -301,7 +269,7 @@ impl Retriever {
     /// # Errors
     ///
     /// Returns `RetrieveError` if connection, login, transfer, or post-processing fails.
-    /// --ftps-fallback-to-ftp（架构 F5）：FTPS 控制通道建立/登录失败时，
+    /// --ftps-fallback-to-ftp：FTPS 控制通道建立/登录失败时，
     /// 将整次检索以 plain ftp:// 重试（端口 990→21，凭据保留）。
     /// 仅覆盖建立阶段——传输中途失败不回退（wget 语义一致）。
     fn ftps_fallback_to_plain(
@@ -370,20 +338,15 @@ impl Retriever {
             // from the TLS config so FTPS honors them like the HTTPS path.
             let verify = self.config.tls.check_certificate != ut_core::types::CheckCertMode::Off;
             if !verify {
-                // 代码审查 P1 #2.4：FTPS 路径也打 warning（之前只 HTTPS 路径 build_config 有）
                 warn!(
                     "FTPS certificate verification is DISABLED (--no-check-certificate). \
                        This makes the FTPS connection vulnerable to MITM attacks."
                 );
             }
-            // Connect-time SSRF enforcement (架构 SS-1)：FTPS 控制连接
+            // Connect-time SSRF enforcement ：FTPS 控制连接
             // 不经过 create_tcp_stream，需在连接前补检查。
-            // 协议审查 F6：此前仅隐式 FTPS 分支有此检查——显式 FTPS
-            // （AUTH TLS）与 glob 路径绕过连接期 SSRF 检查。
             enforce_connect_ssrf(&self.config, &url.host, port)?;
 
-            // 审查 P2-3.5：控制连接复用（GNU ccon）——匹配缓存会话
-            // 复用（NOOP 探活），否则新建并缓存。
             let pinned_host = ssrf_pinned_host(&self.config, &url.host, port)?;
             let mut ftps_client =
                 match self.take_ftp_session(true, &pinned_host, port, &user, &password) {
@@ -392,8 +355,6 @@ impl Retriever {
                         client
                     }
                     _ => {
-                        // 审查 P2-3.5：ftps_cfg 仅在新建时构造（复用路径
-                        // 不需要 TLS 配置）。
                         let ftps_cfg = ut_ftp::FtpsConfig {
                             verify_certificate: verify,
                             ca_cert: self.config.tls.ca_cert.clone(),
@@ -404,7 +365,6 @@ impl Retriever {
                             clear_data_connection: self.config.ftp.ftps_clear_data,
                             resume_ssl: self.config.ftp.ftps_resume_ssl,
                             active_mode: !self.config.ftp.passive,
-                            // M20: FTPS now honors the same TLS policy as HTTPS.
                             crl_file: self.config.tls.crl_file.clone(),
                             pinned_pubkey: self.config.tls.pinned_pubkey.clone(),
                             ciphers: self.config.tls.ciphers.clone(),
@@ -472,9 +432,6 @@ impl Retriever {
                 .map(ut_core::url::decode_iri)
                 .collect();
             if path_segments.len() > 1 {
-                // 审查 P2-3.5：CWD 绝对路径——复用会话的登录目录未知
-                // （此前相对 CWD 依赖登录目录为 /）；绝对 CWD 对新建与
-                // 复用连接都正确（导航失败致命语义不变）。
                 let dir = format!("/{}", path_segments[..path_segments.len() - 1].join("/"));
                 if let Err(e) = ftps_client.cwd(&dir) {
                     return Err(RetrieveError::Ftp(e));
@@ -492,12 +449,6 @@ impl Retriever {
             // with 550. CWD into the FINAL segment too: the earlier loop
             // only navigated to the parent.
             if url.file.is_empty() || url.path.ends_with('/') {
-                // 架构 F2：非递归模式跳过目录（wget ftp.c "Skipping
-                // directory"，仅记录不下载）；递归时继续 LIST+下钻。
-                // 审查 P1-2.7：GNU ftp.c:2780-2830——非递归裸目录 URL
-                // 抓取 LIST 并由 ftp_index 写 HTML 索引（htmlify 默认
-                // true，init.c:412；spider 跳过）。此前静默跳过，
-                // htmlify 字段无消费者，离线浏览 FTP 目录树断档。
                 if !self.config.recursive.enabled {
                     if self.config.ftp.htmlify && !self.config.recursive.spider {
                         let (_raw_listing, entries) = ftps_client.list_raw(None).map_err(|e| {
@@ -540,7 +491,6 @@ impl Retriever {
                 if let Some(last) = path_segments.last() {
                     ftps_client.cwd(last).map_err(RetrieveError::Ftp)?;
                 }
-                // 架构 F11：保留原始 LIST 输出供 .listing 写入。
                 let (raw_listing, entries) = ftps_client.list_raw(None).map_err(|e| {
                     RetrieveError::Protocol(WgetError::FtpIo(format!("FTP LIST error: {}", e)))
                 })?;
@@ -567,7 +517,6 @@ impl Retriever {
 
             let file_size = ftps_client.size(filename).ok().flatten();
 
-            // 审查 4.2c：目录创建/--unlink 共享助手（此前复制两份）。
             self.apply_ftp_dir_structure(output_path)?;
 
             let file = crate::utils::open_output_file(
@@ -577,10 +526,6 @@ impl Retriever {
             )
             .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
 
-            // Review bug#8: reset BEFORE begin — the previous order wiped
-            // the filename/total_size begin() had just set, degrading every
-            // FTP/FTPS download to unknown-size rendering (no percentage/
-            // ETA) in bar mode. Mirrors the HTTP path (retriever.rs).
             self.progress.reset();
             self.progress.begin_with_output_path(
                 &url.display(),
@@ -589,16 +534,11 @@ impl Retriever {
                 Some(state.resume_position),
             );
 
-            // 架构 F6（补 FTPS，审查架构1）：-N/--timestamping 的 MDTM
-            // 比较此前只在 plain FTP 分支实现，FTPS 缺失 → --mirror over
-            // FTPS 全量重下。逻辑与 plain FTP 分支一致（MDTM 不新于本地
-            // 则跳过）。
             if self.config.timestamping
                 && self.config.if_modified_since
                 && state.resume_position == 0
             {
                 if let Some(lm) = ftps_client.mdtm(filename).ok().flatten() {
-                    // 审查 4.2c：MDTM 比较共享助手（此前复制两份）。
                     if local_mtime_not_older(output_path, lm) {
                         info!(
                             "remote file {} is not newer than local copy; not retrieving",
@@ -612,7 +552,6 @@ impl Retriever {
             }
 
             let rate_writer = apply_rate_limit(file, self.config.limit_rate);
-            // 架构 F8：FTPS 传输中途更新进度条（同 plain FTP）。
             let mut progress_writer = crate::protocol::FtpProgressWriter::new(
                 rate_writer,
                 &mut *self.progress,
@@ -637,7 +576,6 @@ impl Retriever {
                 apply_file_timestamp(output_path, mdtm);
             }
 
-            // 审查 P2-3.5：连接不关闭，存回会话缓存（GNU ccon 语义）；
             // 此前 quit 的错误还会把成功传输变成失败。
             self.store_ftp_session(FtpSession::Tls {
                 client: ftps_client,
@@ -654,7 +592,6 @@ impl Retriever {
             });
 
             self.add_downloaded(total_bytes);
-            // 审查 4.2c：配额中止共享助手（此前复制两份）。
             if let Some(err) = self.quota_exceeded_after_transfer() {
                 return Err(err);
             }
@@ -682,9 +619,6 @@ impl Retriever {
             .read_timeout
             .or(self.config.timeout)
             .unwrap_or(std::time::Duration::from_secs(30));
-        // 审查 P2-3.5：控制连接复用（GNU ccon）——匹配缓存会话复用
-        // （NOOP 探活），否则新建并缓存；递归 FTP 每条目不再新建
-        // 控制连接。会话先 take 出来避免与 self 的后续读借用冲突。
         let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
         let mut ftp_client =
             match self.take_ftp_session(false, &pinned_host, url.port, &user, &password) {
@@ -720,9 +654,6 @@ impl Retriever {
             .map(ut_core::url::decode_iri)
             .collect();
         if path_segments.len() > 1 {
-            // 审查 P2-3.5：CWD 绝对路径——复用会话的登录目录未知
-            // （此前相对 CWD 依赖登录目录为 /）；绝对 CWD 对新建与
-            // 复用连接都正确（GNU ftp.c:880-940 导航失败致命语义不变）。
             let dir = format!("/{}", path_segments[..path_segments.len() - 1].join("/"));
             if let Err(e) = ftp_client.cwd(&dir) {
                 return Err(RetrieveError::Ftp(e));
@@ -738,8 +669,6 @@ impl Retriever {
         // branch above; GNU wget ftp_retrieve_list). CWD into the FINAL
         // segment too — the earlier loop only navigated to the parent.
         if url.file.is_empty() || url.path.ends_with('/') {
-            // 架构 F2：非递归跳过目录（同 FTPS 分支）。
-            // 审查 P1-2.7：htmlify 索引（同 FTPS 分支）。
             if !self.config.recursive.enabled {
                 if self.config.ftp.htmlify && !self.config.recursive.spider {
                     let (_raw_listing, entries) =
@@ -777,7 +706,6 @@ impl Retriever {
             if let Some(last) = path_segments.last() {
                 ftp_client.cwd(last).map_err(RetrieveError::Ftp)?;
             }
-            // 架构 F11：同上。
             let (raw_listing, entries) = ftp_client.list_raw(None).map_err(RetrieveError::Ftp)?;
             let _ = ftp_client.quit();
             let local_dir = output_path
@@ -802,7 +730,6 @@ impl Retriever {
 
         let file_size = ftp_client.size(filename).ok().flatten();
 
-        // 审查 4.2c：目录创建/--unlink 共享助手（此前复制两份）。
         self.apply_ftp_dir_structure(output_path)?;
 
         let file = crate::utils::open_output_file(
@@ -812,7 +739,6 @@ impl Retriever {
         )
         .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, output_path)))?;
 
-        // Review bug#8: reset BEFORE begin（同上，plain FTP 分支）。
         self.progress.reset();
         self.progress.begin_with_output_path(
             &url.display(),
@@ -821,12 +747,8 @@ impl Retriever {
             Some(state.resume_position),
         );
 
-        // 架构 F6：FTP 的 -N/--timestamping（wget ftp.c 用 MDTM 比较
-        // 远端修改时间——不新于本地则跳过）。此前 FTP 完全不支持 -N，
-        // --mirror 隐含 -N 导致 FTP 镜像每次全量重下。
         if self.config.timestamping && self.config.if_modified_since && state.resume_position == 0 {
             if let Some(lm) = ftp_client.mdtm(filename).ok().flatten() {
-                // 审查 4.2c：MDTM 比较共享助手（此前复制两份）。
                 if local_mtime_not_older(output_path, lm) {
                     info!(
                         "remote file {} is not newer than local copy; not retrieving",
@@ -840,7 +762,6 @@ impl Retriever {
         }
 
         let rate_writer = apply_rate_limit(file, self.config.limit_rate);
-        // 架构 F8：传输中途更新进度条（对齐 HTTP 路径）。
         let mut progress_writer = crate::protocol::FtpProgressWriter::new(
             rate_writer,
             &mut *self.progress,
@@ -853,7 +774,7 @@ impl Retriever {
             None
         };
         // From<FtpError> preserves FileNotFound/CommandFailed/ServerError
-        // variants (arch 6.3-10) instead of collapsing into FtpIo("...").
+        // variants  instead of collapsing into FtpIo("...").
         let total_bytes = ftp_client
             .retr(filename, &mut progress_writer, resume_arg)
             .map_err(RetrieveError::Ftp)?;
@@ -861,9 +782,6 @@ impl Retriever {
         // Get server timestamp before closing connection
         let mdtm = ftp_client.mdtm(filename).ok().flatten();
 
-        // 审查 P2-3.5：连接不关闭，存回会话缓存（GNU ccon 语义）——
-        // 递归 FTP 的下一条目复用；此前 quit 的错误还会把成功传输
-        // 变成失败（quit 失败随会话关闭自然处理）。
         self.store_ftp_session(FtpSession::Plain {
             client: ftp_client,
             host: pinned_host,
@@ -879,7 +797,6 @@ impl Retriever {
         });
 
         self.add_downloaded(total_bytes);
-        // 审查 4.2c：配额中止共享助手（此前复制两份）。
         if let Some(err) = self.quota_exceeded_after_transfer() {
             return Err(err);
         }
@@ -904,7 +821,7 @@ impl Retriever {
             }
         }
 
-        // Preserve permissions if enabled（审查 §4.4 低危）：单文件
+        // Preserve permissions if enabled：单文件
         // RETR 路径没有 LIST 权限串，此前写死 RemotePermissions::default()
         //（0644）——umask 077 建出的 0600 文件被静默放宽。默认模式
         // 没有信息量，应用（放宽）只会破坏用户 umask；目录递归路径
@@ -1000,7 +917,6 @@ impl Retriever {
                 clear_data_connection: self.config.ftp.ftps_clear_data,
                 resume_ssl: self.config.ftp.ftps_resume_ssl,
                 active_mode: !self.config.ftp.passive,
-                // M20: FTPS now honors the same TLS policy as HTTPS.
                 crl_file: self.config.tls.crl_file.clone(),
                 pinned_pubkey: self.config.tls.pinned_pubkey.clone(),
                 ciphers: self.config.tls.ciphers.clone(),
@@ -1012,8 +928,6 @@ impl Retriever {
                         .or(self.config.timeout)
                         .unwrap_or(std::time::Duration::from_secs(60)),
                 )
-                // 审查 §4.4-F3：控制通道超时（--timeout/--read-timeout
-                // 覆盖此前硬编码的 30s）。
                 .with_control_timeout(
                     self.config
                         .read_timeout
@@ -1021,8 +935,6 @@ impl Retriever {
                         .unwrap_or(std::time::Duration::from_secs(30)),
                 )
                 .with_tcp_connector(build_ftps_connector(&self.config));
-            // 协议审查 F6：glob 的 FTPS 分支此前完全绕过连接期 SSRF
-            // 检查（明文分支有 ssrf_pinned_host），此处补齐。
             enforce_connect_ssrf(&self.config, &url.host, port)?;
             if self.config.ftp.ftps_implicit {
                 ftps.connect_implicit(&url.host, port).map_err(|e| {
@@ -1049,8 +961,6 @@ impl Retriever {
             let _ = ftps.quit();
             filter_glob_entries(&listing, glob_pattern, self.config.ignore_case)
         } else {
-            // 架构 F10：glob 路径此前漏掉 with_timeout——固定 30s，
-            // 不随 --timeout/--read-timeout 变化（单文件路径一致）。
             let glob_ftp_timeout = self
                 .config
                 .read_timeout
@@ -1103,7 +1013,6 @@ impl Retriever {
         for entry in matches {
             if entry.is_symlink && !self.config.ftp.retrieve_symlinks {
                 // Symlink targets are untrustworthy; wget follows only with
-                // --retr-symlinks. 协议审查 F5：显式 --retr-symlinks 时与
                 // download_ftp_listing（条目下载分支）保持一致——按普通
                 // 文件下载链接目标，而不是无视该选项一律跳过。
                 debug!("skipping FTP symlink {} (no --retr-symlinks)", entry.name);
@@ -1119,7 +1028,6 @@ impl Retriever {
             // was silently skipped). encode_request_target escapes
             // control/space/high bytes while keeping '/' and '?' intact.
             let encoded_name = ut_core::url::encode_request_target(&entry.name);
-            // 架构 F3：glob 展开的子 URL 同样保留内嵌凭据
             let concrete = format!(
                 "{}{}{}{}",
                 ftp_child_authority(url),
@@ -1143,7 +1051,7 @@ impl Retriever {
 }
 
 /// Builds the `scheme://[user[:password]@]host:port` prefix for child
-/// FTP URLs, preserving URL-embedded credentials (架构 F3)：此前子
+/// FTP URLs, preserving URL-embedded credentials ：此前子
 /// URL 只拼 host:port，父 URL 内嵌凭据在递归/glob 的每个子项上丢失，
 /// 子项重新匿名登录导致 530。凭据经 percent-encoding 处理特殊字符
 /// （与原始 URL 中的转义形态一致——ParsedUrl 保存的是解码值，此处
@@ -1153,10 +1061,6 @@ pub fn ftp_child_authority(url: &ParsedUrl) -> String {
     let mut auth = String::from(url.scheme.as_str());
     auth.push_str("://");
     if let Some(ref user) = url.user {
-        // 协议审查 U2 配套：ParsedUrl 保存的是解码后的凭据，重建 URL
-        // 必须用 userinfo 级转义（'@' ':' '/' 等定界字符转 %HH）——
-        // 此前的 encode_request_target 不转 '@'，密码含 '@' 的解码值
-        // 会撑破 userinfo/host 边界。
         auth.push_str(&ut_core::url::encode_userinfo(user));
         if let Some(ref pass) = url.password {
             auth.push(':');
@@ -1169,7 +1073,6 @@ pub fn ftp_child_authority(url: &ParsedUrl) -> String {
     auth
 }
 
-/// 审查 4.2c：FTPS/plain 两分支的共享助手（此前三块逻辑各复制两份）。
 impl Retriever {
     /// 目录创建（--no-directories/默认逐级）+ --unlink 预删除——
     /// FTPS/plain 两分支共享（此前复制两份）。
@@ -1210,8 +1113,6 @@ impl Retriever {
     }
 }
 
-/// 审查 4.2c：本地 mtime 是否不早于远端（GNU -N 的 MDTM 比较，
-/// wget ftp.c "not newer than local copy"）——FTPS/plain 两分支共享。
 #[doc(hidden)]
 pub fn local_mtime_not_older(output_path: &Path, remote_lm: chrono::DateTime<chrono::Utc>) -> bool {
     let local_newer = fs::metadata(output_path)
@@ -1228,7 +1129,6 @@ pub fn local_mtime_not_older(output_path: &Path, remote_lm: chrono::DateTime<chr
     }
 }
 
-/// 审查 P1-2.7：FTP 目录 HTML 索引（GNU ftp_index，ftp-ls.c:1057-1183）。
 ///
 /// `htmlify` 默认 true（GNU init.c:412）；非递归裸目录 URL 抓取 LIST
 /// 后写 HTML 索引（此前静默跳过，wgetrc/CLI 的 htmlify 值无消费者）。
@@ -1258,7 +1158,7 @@ pub fn write_ftp_index(
         out
     }
 
-    // O_NOFOLLOW 打开（与 .listing 同型，审查安全5）。
+    // O_NOFOLLOW 打开。
     let mut f = crate::utils::open_output_file(path, true, false)
         .map_err(|e| RetrieveError::Io(crate::utils::map_nofollow_error(e, path)))?;
 
@@ -1342,7 +1242,7 @@ pub fn write_ftp_index(
     Ok(())
 }
 
-/// Injected TCP connector for FtpsClient direct connections (审查架构1).
+/// Injected TCP connector for FtpsClient direct connections .
 ///
 /// FtpsClient 直连此前走裸 `TcpStream::connect`，绕过 DNS 缓存、
 /// --force-ipv4v6 / prefer-family、连接期 SSRF 检查与 connect 超时。

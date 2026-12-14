@@ -6,7 +6,6 @@
 //! 走 `log` crate：cli 的 env_logger 格式化钩子对每条已输出的记录调用
 //! [`append`]，`WarcWriterImpl::close` 时把累积缓冲归档为同名 metadata
 //! 记录。eprintln! 风格的 UI 状态行不属于 log 输出，不在捕获范围
-//! （审查功能6：此前 --warc-keep-log 只写 MANIFEST+args，不含日志）。
 
 use std::sync::{Mutex, OnceLock};
 

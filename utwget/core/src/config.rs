@@ -19,16 +19,13 @@ use std::time::Duration;
 ///
 /// # Example
 ///
-/// ```
 /// use ut_core::Config;
 ///
 /// let config = Config::default();
 /// assert_eq!(config.tries, 20);
-/// ```
 /// Default `User-Agent` value (GNU wget identity). Single source of truth:
 /// the config default and every `.unwrap_or(...)` fallback derive from this
 /// const so the version string cannot drift between call sites
-/// （审查架构5：此前 4 处硬编码 + config 默认值各写一份）。
 pub const DEFAULT_USER_AGENT: &str = "Wget/1.21.4";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -306,8 +303,8 @@ pub struct HttpConfig {
     /// HTTP authentication username (--http-user)
     pub user: Option<String>,
     /// HTTP authentication password (--http-password). Zeroized on drop
-    /// (arch L1) — the config struct is cloned freely. Debug is redacted
-    /// and serialization skipped (review bug#9).
+    ///  — the config struct is cloned freely. Debug is redacted
+    /// and serialization skipped .
     #[serde(skip_serializing)]
     pub password: Option<crate::types::Secret>,
     /// Additional HTTP headers to send (--header)
@@ -382,8 +379,7 @@ pub struct FtpConfig {
     /// FTP authentication username (--ftp-user)
     pub user: Option<String>,
     /// FTP authentication password (--ftp-password). Zeroized on drop
-    /// (arch L1). Debug is redacted and serialization skipped (review
-    /// bug#9).
+    /// . Debug is redacted and serialization skipped (review
     #[serde(skip_serializing)]
     pub password: Option<crate::types::Secret>,
     /// Use passive FTP mode (--passive-ftp)
@@ -396,7 +392,7 @@ pub struct FtpConfig {
     /// 本地符号链接会受恶意 FTP 服务器的 .listing 符号链接攻击
     /// （攻击者可在目标系统创建任意文件/目录/符号链接甚至设置权限），
     /// 故默认检索指向的文件、不在本地创建符号链接。关闭（wgetrc
-    /// `retr-symlinks = off`）才恢复本地 symlink 行为。审查 §4.3-M7：
+    /// `retr-symlinks = off`）才恢复本地 symlink 行为。
     /// 此前默认 false 是 2014 年前的不安全默认。
     pub retrieve_symlinks: bool,
     /// Follow FTP links from HTML documents (--follow-ftp)
@@ -463,9 +459,7 @@ pub struct TlsConfig {
     pub pinned_pubkey: Option<String>,
     /// Cipher suite specification (--ciphers)
     pub ciphers: Option<String>,
-    /// TLS 握手超时上界（审查 §4.5-A5：--connect-timeout 传播到同步
-    /// TLS 握手——此前握手靠 socket SO_RCVTIMEO 兜底，read-timeout
-    /// 默认 900s；H2 路径已套 connect_timeout，两路径语义不一致）。
+    /// TLS 握手超时上界。
     pub connect_timeout: Option<std::time::Duration>,
 }
 
@@ -518,11 +512,9 @@ pub struct RecursiveConfig {
     pub reject_patterns: Vec<String>,
     /// Regex pattern to accept URLs (--accept-regex)
     pub accept_regex: Option<String>,
-    /// Regex flavor for --accept-regex/--reject-regex (--regex-type).
-    /// Only "posix" (the `regex` crate, Rust default) is supported;
-    /// "pcre" is rejected at startup with a clear error because adding a
-    /// PCRE2 dependency for a niche flag is not justified (report 9.1-2:
-    /// the flag was previously accepted and ignored entirely).
+    /// Regex flavor for --accept-regex/--reject-regex (--regex-type). Only "posix" (the `regex` crate,
+    /// Rust default) is supported; "pcre" is rejected at startup with a clear error because adding a
+    /// PCRE2 dependency for a niche flag is not justified .
     pub regex_type: Option<String>,
     /// Regex pattern to reject URLs (--reject-regex)
     pub reject_regex: Option<String>,
@@ -657,8 +649,6 @@ pub struct MetalinkConfig {
     pub preferred_location: Option<String>,
     /// Allowed mirror protocols in priority order (--preferred-protocols)
     pub preferred_protocols: Vec<String>,
-    /// 审查 §5.2-a：--metalink-index（GNU cmd_number_inf init.c:259）——
-    /// None/0 = 处理全部文件；N = 第 N 个（1-based）。
     pub index: Option<i32>,
     /// Keep bad-hash files（--keep-badhash，GNU init.c "keepbadhash"）：
     /// 校验失败的下载保留为 `<name>.badhash`（唯一化），否则删除。
@@ -737,7 +727,7 @@ pub struct ProxyConfig {
     /// Proxy authentication username (--proxy-user)
     pub proxy_user: Option<String>,
     /// Proxy authentication password (--proxy-password). Debug is redacted
-    /// and serialization skipped (review bug#9).
+    /// and serialization skipped .
     #[serde(skip_serializing)]
     pub proxy_password: Option<crate::types::Secret>,
 }
@@ -767,8 +757,6 @@ pub struct ProgressConfig {
     pub style: ProgressStyle,
     /// Force non-scrolling progress display (--no-scroll)
     pub force_noscroll: bool,
-    /// 审查 §5.4-中1：--show-progress——quiet 模式下也显示进度条
-    /// （GNU main.c:1633-1646 明确支持 -q --show-progress）。
     pub show_progress: bool,
 }
 

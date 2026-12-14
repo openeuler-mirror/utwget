@@ -1,4 +1,4 @@
-//! CDX index helpers extracted from `writer.rs` (arch review 3.2):
+//! CDX index helpers extracted from `writer.rs` :
 //! dedup-table parsing (`--warc-dedup`), CDX line formatting, and CDX
 //! file writing — all mirroring GNU wget's warc.c CDX handling.
 
@@ -42,8 +42,6 @@ pub(crate) fn parse_cdx_dedup(path: &Path) -> Result<CdxDedupMaps> {
             continue;
         }
         // Re-add the sha1: prefix stripped when the CDX was written.
-        // 审查 §4.7-M5(b)：键 = URL + digest（wget
-        // warc_find_duplicate_cdx_record 按 URL+digest 匹配）。
         let key = format!("{}\nsha1:{}", url, checksum);
         table.insert(key.clone(), (uuid.to_string(), date.to_string()));
         // Keep the target URI for revisit WARC-Target-URI.

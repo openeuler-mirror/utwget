@@ -44,7 +44,6 @@ use std::time::Duration;
 /// plus any bytes the proxy sent PAST the response-head terminator. The
 /// tunnel is a raw byte pipe to the target, so leftover bytes must not be
 /// silently dropped — they desync the following TLS handshake or FTP
-/// session (review bug#11: the old `BufReader::read_line` implementation
 /// buffered such bytes internally and discarded them on drop). Callers
 /// should treat non-empty leftovers as a protocol violation and fail
 /// closed.
@@ -76,7 +75,7 @@ use std::time::Duration;
 /// assert!(leftover.is_empty());
 /// ```
 // 参数面镜像 GNU wget 的代理连接上下文（host/port/target/timeout/凭据），
-// 结构体化属于 API 重构，超出 clippy 清理范围（架构 M10）。
+// 结构体化属于 API 重构，超出 clippy 清理范围。
 #[allow(clippy::too_many_arguments)]
 pub fn connect_via_proxy(
     proxy_host: &str,
@@ -91,14 +90,10 @@ pub fn connect_via_proxy(
     let proxy_addr = format!("{}:{}", proxy_host, proxy_port);
     let mut stream = connect_with_timeout(&proxy_addr, connect_timeout)?;
 
-    // 审查 §4.5-A6：读取超时由调用方参数显式给出（connect_with_timeout
-    // 设置的 connect 超时残留此前被此处覆盖；重复调用已删除）。
     stream
         .set_read_timeout(Some(read_timeout))
         .map_err(ProxyError::Io)?;
 
-    // 审查 §3.4-A4：CONNECT 握手（发请求 + 读响应 + leftover）下沉为
-    // establish_tunnel_on_stream 单一实现——H1/H2/FTPS 三处调用方共享。
     let rest = establish_tunnel_on_stream(
         &mut stream,
         target_host,
@@ -124,8 +119,6 @@ pub fn connect_via_proxy(
 /// (byte-level reads with a 64 KB head cap), returning the target-side
 /// status plus any bytes the proxy pushed past the head terminator.
 ///
-/// 审查 §3.4-A4：单一实现供三条路径调用——`connect_via_proxy`（FTPS）、
-/// `retriever/connect.rs`（H1 HTTPS 隧道）、`h2_integration.rs`（H2 隧道）。
 /// 此前三处各自读取/校验响应，超时、错误分类与 leftover 语义互不相同。
 pub fn establish_tunnel_on_stream(
     stream: &mut TcpStream,
@@ -139,8 +132,6 @@ pub fn establish_tunnel_on_stream(
     // lines into the CONNECT request. Reject outright instead of silently
     // stripping, since legitimate hostnames/credentials never contain them.
     reject_crlf("target_host", target_host)?;
-    // 协议审查 X2：凭据校验按"用户名必查、密码可选"——仅有用户名时
-    // build_connect_request 会发空密码 Basic，此处的 CRLF 校验需对齐。
     if let Some(u) = proxy_user {
         reject_crlf("proxy_user", u)?;
     }
@@ -149,7 +140,7 @@ pub fn establish_tunnel_on_stream(
     }
 
     // Shared builder (HTTP/1.1, sanitized target, optional Basic auth) —
-    // also used by retriever.rs and h2_integration.rs (arch 6.3-9).
+    // also used by retriever.rs and h2_integration.rs .
     let request = build_connect_request(target_host, target_port, proxy_user, proxy_password);
 
     // Send CONNECT request
@@ -186,7 +177,7 @@ fn reject_crlf(label: &str, s: &str) -> Result<(), ProxyError> {
 }
 
 /// Read the CONNECT response head with BYTE-LEVEL reads and hard caps
-/// (review bug#11). Returns `(status_code, status_line, bytes_past_head)`.
+/// . Returns `(status_code, status_line, bytes_past_head)`.
 /// The previous `BufReader::read_line` loop had no line-length bound and
 /// silently dropped bytes past the head terminator; here the head is read
 /// into a bounded buffer and everything past the terminator is returned
@@ -306,8 +297,6 @@ pub fn build_connect_request(
         format!("{}:{}", clean_host, target_port)
     };
     let mut req = format!("CONNECT {} HTTP/1.1\r\nHost: {}\r\n", target, target);
-    // 协议审查 X2：仅有用户名、无密码时同样发送 Basic（密码按空处理），
-    // 此前缺密码即静默不发，代理认证失效；wget 会提示并发送凭据。
     if let Some(user) = proxy_user {
         let credentials = format!("{}:{}", user, proxy_password.unwrap_or(""));
         use base64::Engine;
@@ -357,8 +346,6 @@ fn connect_with_timeout(addr: &str, timeout: Duration) -> Result<TcpStream, Prox
     for sa in &socket_addrs {
         match TcpStream::connect_timeout(sa, timeout) {
             Ok(s) => {
-                // 审查 §4.2 + §4.5-A6：connect 阶段仅设读超时兜底
-                // CONNECT 响应读取；写超时不再设为 connect 超值残留。
                 // 调用方（connect_via_proxy）随后以 read_timeout 覆盖
                 // 读侧，数据/TLS 握手阶段的超时语义由调用方决定。
                 s.set_read_timeout(Some(timeout)).map_err(ProxyError::Io)?;

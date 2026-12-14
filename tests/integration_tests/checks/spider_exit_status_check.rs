@@ -1,7 +1,3 @@
-//! 审查 §4.6-M14 补完回归：spider 的 broken-link 统计真实生效，且
-//! `RecursiveExitStatus::Error` 不再被吞——SpiderResult 携带退出状态，
-//! 无人值守脚本可据此感知失败。
-
 use std::sync::Arc;
 
 use ut_core::Config;

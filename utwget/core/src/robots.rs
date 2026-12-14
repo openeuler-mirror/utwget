@@ -254,13 +254,6 @@ impl RobotParser {
 
         for group in &specs.groups {
             for agent in &group.user_agents {
-                // 架构 B2：UA 组匹配对齐 wget res.c:109-124——组 agent
-                // 为 "*" 恒匹配；"wget" 组恒生效（utwget 是 wget 重实现，
-                // robots 中常写的 User-agent: wget 规则是为它准备的，
-                // 此前按完整 UA 字符串等值比较导致这些组失效而过度
-                // 抓取）；其余按 token 匹配（UA 按 ' '/'/' 切分后与组
-                // agent 忽略大小写比较，如 UA "Googlebot/1.0" 匹配
-                // 组 "Googlebot"）。
                 let ua_lc = self.user_agent.to_ascii_lowercase();
                 let a_lc = agent.to_ascii_lowercase();
                 let agent_match =
@@ -285,8 +278,6 @@ impl RobotParser {
             None => return Some(true),
         };
 
-        // 架构 B1：GNU wget 的 res_match_path（res.c:461-476）按规则
-        // 文件顺序取**第一个**匹配即生效——不是 Google 风格的最长匹配。
         // 对 "Allow: /tmp" + "Disallow: /tmp/x" 这类组合，两种策略对
         // /tmp/x 的结论相反。此处对齐 wget：首条匹配决定结果。
         for rule in &group.rules {
@@ -389,9 +380,6 @@ fn path_matches_rule(path: &str, pattern: &str) -> bool {
     if path == pattern {
         return true;
     }
-    // 架构 B3：wget 的 res.c matches() 是**纯字节前缀**——
-    // `Disallow: /docu` 匹配 /document。此前要求剩余部分为空/'/'/'?'
-    // （Google 语义），导致该场景放行。
     path.starts_with(pattern)
 }
 
@@ -400,9 +388,6 @@ fn path_matches_rule(path: &str, pattern: &str) -> bool {
 /// Replaces `%XX` sequences with their corresponding characters.
 /// Non-encoded characters are passed through unchanged.
 fn percent_decode(s: &str) -> String {
-    // 架构 B5：对齐 wget 的 DECODE_MAYBE（res.c:416-425）——`%2F`
-    // 不解码为 '/'。robots 的路径前缀以 '/' 分层，若把 %2F 解开，
-    // `Disallow: /a%2Fb` 会被误当作跨层前缀 /a/b 匹配。
     let mut result = Vec::new();
     let bytes = s.as_bytes();
     let mut i = 0;

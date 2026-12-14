@@ -65,10 +65,6 @@ const SELECTOR: &str = concat![
 ///
 /// A vector of extracted URL strings.
 pub(crate) fn parse_srcset_urls(srcset: &str) -> Vec<String> {
-    // 审查 §5.1-中2：GNU html-url.c:708-763 的 srcset 语义——URL token
-    // 含逗号（`srcset="a,b.jpg 2x"` 是一个 URL），仅**尾随逗号**表示
-    // 无描述符；描述符为逗号终止、括号转义一层。此前简单 split(',')
-    // 把含逗号的 URL 错拆成两个。
     let mut urls = Vec::new();
     let bytes = srcset.as_bytes();
     let mut offset = 0usize;
@@ -157,21 +153,19 @@ fn url_attrs_for_tag(tag: &str) -> Vec<&'static str> {
 /// # Returns
 ///
 /// - `LinkType::Absolute` if the URL contains a scheme or starts with `//`
-///   (scheme-relative).
+/// (scheme-relative).
 /// - `LinkType::Relative` otherwise — including path-absolute URLs starting
-///   with `/` (e.g. `/style.css`). RFC 3986 §5: a path-absolute reference
-///   has no scheme and must be resolved against the base URL. Classifying
-///   it as Absolute made the recursive engine push `/style.css` straight
-///   into `ParsedUrl::parse`, which fails without a scheme — silently
-///   dropping every site-root-relative stylesheet/link (report 8.4-1's
-///   root cause).
-/// Test/public accessor for [`classify_link`]（§4.4 回归测试用）。
+/// with `/` (e.g. `/style.css`). RFC 3986 §5: a path-absolute reference has no scheme and must be
+/// resolved against the base URL. Classifying it as Absolute made the recursive engine push
+/// `/style.css` straight into `ParsedUrl::parse`, which fails without a scheme — silently dropping
+/// every site-root-relative stylesheet/link . Test/public accessor for [`classify_link`]（§4.4
+/// 回归测试用）。
 #[doc(hidden)]
 pub fn classify_link_public(url: &str) -> LinkType {
     classify_link(url)
 }
 
-/// GNU html-url.c 的 MHT_TRIM_VALUES 等价（审查 §5.1-低）：URL 属性
+/// GNU html-url.c 的 MHT_TRIM_VALUES 等价：URL 属性
 /// 值首尾空白裁剪 + **内嵌换行压掉**（`<img src="foo.\nhtml">` 的
 /// 生成器缺陷换行；IE/Mozilla 同样忽略）——此前只做首尾 trim，
 /// 含内嵌换行的"URL"解析失败被静默丢弃。
@@ -184,9 +178,6 @@ pub(crate) fn trim_attr_value(v: &str) -> String {
 }
 
 fn classify_link(url: &str) -> LinkType {
-    // 审查 §4.4/§3.4-M11：scheme 判定不能用 contains("://")——相对 URL
-    // 的查询串含 "://"（如 redirect?u=http://x）被误判为 Absolute，
-    // base 合并被跳过后 ParsedUrl::parse 失败 → 链接被静默丢弃。
     // 对齐 wget html-url.c url_has_scheme：前缀匹配 RFC 3986 §3.1
     // scheme 语法。
     if url_has_scheme(url) || url.starts_with("//") {
@@ -274,7 +265,6 @@ fn parse_meta_refresh_url(content: &str) -> Option<String> {
 /// let extractor = HtmlExtractor;
 /// let html = r#"<html><body><a href="page.html">Link</a></body></html>"#;
 /// let urls = extractor.extract_urls(&mut html.as_bytes(), "http://example.com/", &ExtractOptions::default())?;
-/// ```
 pub struct HtmlExtractor;
 
 impl ContentExtractor for HtmlExtractor {
@@ -318,9 +308,6 @@ impl ContentExtractor for HtmlExtractor {
         let nofollow_clone = nofollow_flag.clone();
         let nofollow_clone2 = nofollow_flag.clone();
 
-        // 审查 §5.1-高2（编码链路）：首块预扫描 meta charset（浏览器
-        // first-1024-bytes 嗅探同法）——检测需先于 rewriter 构造
-        // （Settings.encoding 固定于构造时，无 set_encoding API）；
         // ExtractOptions 的 default_encoding（--remote-encoding）作为
         // 默认，检测到的 meta charset 优先。此前原始字节以 utf-8 默认
         // 喂给 HtmlRewriter，非 UTF-8 页面（latin-1/GBK）的属性值解码
@@ -387,11 +374,6 @@ impl ContentExtractor for HtmlExtractor {
                             if let Some(name) = el.get_attribute("name") {
                                 if name.eq_ignore_ascii_case("robots") {
                                     if let Some(content) = el.get_attribute("content") {
-                                        // 审查 §5.1-低：GNU html-url.c:648-660
-                                        // 认 content="none" 且按逗号/空白
-                                        // **分词**匹配 nofollow——此前
-                                        // contains 误伤 "nofollowish" 类
-                                        // 词且漏掉 "none"。
                                         let lc = content.to_ascii_lowercase();
                                         if lc.eq_ignore_ascii_case("none")
                                             || lc
@@ -463,7 +445,7 @@ impl ContentExtractor for HtmlExtractor {
                         // silently dropped the rest.
                         for attr_name in url_attrs_for_tag(tag_str) {
                             if let Some(url) = el.get_attribute(attr_name) {
-                                // MHT_TRIM_VALUES（审查 §5.1-低）：裁剪 +
+                                // MHT_TRIM_VALUES：裁剪 +
                                 // 压掉内嵌换行。
                                 let url = trim_attr_value(&url);
                                 if url.is_empty()
@@ -474,16 +456,12 @@ impl ContentExtractor for HtmlExtractor {
                                     // Continue to check srcset/style below
                                 } else {
                                     let link_type = classify_link(&url);
-                                    // 架构 H-tag3：wget html-url.c
-                                    // tag_handle_link 对 <link>：stylesheet →
+                                    // wget html-url.c tag_handle_link 对
+                                    // <link>：stylesheet →
                                     // link_expect_css=1，否则 link_expect_html=1
                                     //（rel=next/RSS 等 <link> 指向的 HTML 页
                                     // 此前不再被递归跟随）。icon 等非样式
                                     // 表的 <link> 同样按可含 HTML 处理。
-                                    // 审查 §4.4（对照 html-url.c
-                                    // tag_handle_link，C 源 543-578）：
-                                    // (a) rel="alternate stylesheet" 也是
-                                    //     样式表（此前 eq 精确匹配漏掉）；
                                     // (b) rel=icon/shortcut icon/manifest
                                     //     是 inline 资源（-p 需下载），
                                     //     此前被标 expect_html 当页面跟随。
@@ -508,12 +486,6 @@ impl ContentExtractor for HtmlExtractor {
                                                 || r.contains("shortcut icon")
                                         })
                                         .unwrap_or(false);
-                                    // 审查 §5.1-低：rel="alternate" 的 feed
-                                    // 类型（application/rss+xml 等）——GNU
-                                    // tag_handle_link（html-url.c:564-566）
-                                    // 不标 expect_html；此前一律
-                                    // expect_html → RSS 链接被当 HTML 页面
-                                    // 递归跟随（依赖 Content-Type 兜底）。
                                     let link_is_feed = tag_str == "link"
                                         && el
                                             .get_attribute("type")
@@ -537,7 +509,7 @@ impl ContentExtractor for HtmlExtractor {
                                         && !link_is_inline_resource
                                         && !link_is_feed);
                                     let inline = is_inline_tag(tag_str) || link_is_inline_resource;
-                                    // 架构 H-tag2：wget html-url.c tag_handle_form 对
+                                    // wget html-url.c tag_handle_form 对
                                     // form[action] 置 ignore_when_downloading=1——
                                     // 只转换不下载。
                                     let convert_only = tag_str == "form" && attr_name == "action";

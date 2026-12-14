@@ -1,4 +1,4 @@
-//! In-process rustls HTTP mock server（审查 5-1：真实 HTTPS 握手测试）。
+//! In-process rustls HTTP mock server。
 //!
 //! 此前默认 `cargo test` 不执行任何 rustls 握手/证书校验路径——TLS
 //! 代码是全库安全核心却只能手工验证；compatibility_tests/https.rs

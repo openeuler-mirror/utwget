@@ -25,18 +25,11 @@
 //! let mut output = Vec::new();
 //! let total = reader.read_to_end(&mut output).unwrap();
 //! assert_eq!(output, b"hello");
-//! ```
 
 use std::io::{self, Read, Write};
 
 /// Maximum allowed chunk size (16 MiB) to prevent OOM from malicious servers.
 ///
-/// 架构 H-7：原上限 1 GB——恶意/异常服务器发送 `3FFFFFFF` 的
-/// chunk-size 会让 ensure_buffer 在交付前一次性缓冲近 1 GB 内存
-/// （wget 的 fd_read_body 增量处理不整块驻留）。合法服务器几乎总是
-/// 使用 ≤64 KB 的 chunk；16 MiB 已远超正常取值，同时把最坏分配压到
-/// 两个 16 MiB 级（缓冲 + 拷贝）。增量交付（消费即写盘）可作为后续
-/// 优化，本修复先封顶分配上限。
 const MAX_CHUNK_SIZE: usize = 16 * 1024 * 1024;
 
 /// Maximum length of a chunk-size line (including extensions). Guards against
@@ -73,8 +66,7 @@ enum ChunkState {
 /// // Or read all at once
 /// let mut output = Vec::new();
 /// reader.read_to_end(&mut output).unwrap();
-/// ```
-/// trailer 行数上限（时间型 DoS 防护，审查 §4.3）。
+/// trailer 行数上限。
 const MAX_TRAILER_LINES: u32 = 64;
 
 pub struct ChunkedReader<'a, T> {
@@ -84,7 +76,7 @@ pub struct ChunkedReader<'a, T> {
     buffer: Vec<u8>,
     /// Current state of the chunk parser.
     state: ChunkState,
-    /// 已消费的 trailer 行数（DoS 上限，审查 §4.3）。
+    /// 已消费的 trailer 行数。
     trailer_count: u32,
 }
 
@@ -227,11 +219,6 @@ impl<'a, T: Read> ChunkedReader<'a, T> {
             .next()
             .expect("split always yields at least one element");
 
-        // 协议审查 C1：RFC 9112 §7.1 规定 chunk-size 恰为 1*HEXDIG——
-        // 无符号、无空白。`usize::from_str_radix` 接受 '+' 前缀，此前
-        // 的 trim() 还会吞掉空白填充（如 "+1A" / " 1A " 都被接受），
-        // 属于对畸形帧的过度宽容，宽松解析可能被用于走私混淆。改为
-        // 逐字符校验十六进制数字，空串同样拒绝。
         if hex_str.is_empty() || !hex_str.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -327,9 +314,6 @@ impl<'a, T: Read> ChunkedReader<'a, T> {
                         self.state = ChunkState::Done;
                         return Ok(None);
                     }
-                    // 审查 §4.3 低危：trailer 行数此前无上限（单行有
-                    // 8KB 上限、条数无限）——恶意服务器可无限滴灌
-                    // trailer 行形成时间型 DoS。
                     self.trailer_count += 1;
                     if self.trailer_count > MAX_TRAILER_LINES {
                         return Err(io::Error::new(

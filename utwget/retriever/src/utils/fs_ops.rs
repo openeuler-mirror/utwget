@@ -1,4 +1,4 @@
-//! 文件系统域（审查 §3.6 拆分）：输出文件打开（O_NOFOLLOW）/备份
+//! 文件系统域：输出文件打开（O_NOFOLLOW）/备份
 //! 轮转/时间戳回写/文件名派生与消毒/目录创建（逐级拒符号链接）。
 //!
 //! 从 utils.rs 大杂烩按域拆出；`crate::utils::*` 路径经根模块
@@ -201,11 +201,6 @@ fn parse_rfc5987_value(value: &str) -> Option<String> {
 /// - Control characters
 ///
 /// Returns a safe filename that can be safely joined with a directory path.
-/// 审查 §3.5（文件名消毒单源化）：Content-Disposition 文件名的消毒
-/// 与 URL 派生路径统一委托 core 的 `safe_filename`（分隔符替换而非
-/// 丢弃、控制字符 \xHH 转义、Windows 保留设备名前缀）。此前两套
-/// 实现语义分叉：CD 路径丢弃分隔符/控制字符并 trim 前导点，URL 路径
-/// 替换/转义——同一文件名经两条路径落盘结果不同。
 ///
 /// 丢弃前导点的旧规则随之移除，安全性不回退：路径穿越依赖分隔符，
 /// 而 `safe_filename` 将分隔符替换为 `_` 且 "."/".." 整串换占位符
@@ -223,16 +218,12 @@ pub fn sanitize_filename(filename: &str) -> String {
 /// URL percent-decoding for filename derivation (Content-Disposition,
 /// RFC 5987 ext-value, URL path components).
 ///
-/// 审查（架构详评 5）：此前这里自带一套解码，把每个 %XX 按 Latin-1
-/// `byte as char` 直接映射——多字节 UTF-8 序列（如 %E6%96%87 → "文"）
-/// 被拆成 3 个乱码字符，文件名落盘即损坏。统一委托给 core 的字节级
-/// 实现（UTF-8 还原 + lossy 兜底），与 URL 解析路径共用单一语义。
 pub(crate) fn url_decode(s: &str) -> String {
     ut_core::url::decode_iri(s)
 }
 
 /// Open (create/truncate-or-append) an output file WITHOUT following a
-/// symlink at the final path component (arch M1).
+/// symlink at the final path component .
 ///
 /// A local attacker who can pre-create a symlink at the computed output
 /// path (recursive downloads create predictable directory trees) would
@@ -292,7 +283,7 @@ pub fn map_nofollow_error(err: std::io::Error, path: &Path) -> std::io::Error {
 }
 
 /// Create `dir` and missing parents, refusing to traverse any symlink
-/// component already present in the path (架构 SS-3)。
+/// component already present in the path 。
 ///
 /// `fs::create_dir_all` follows intermediate symlinks: on a multi-user
 /// machine, an attacker who pre-creates `out/example.com/reports ->

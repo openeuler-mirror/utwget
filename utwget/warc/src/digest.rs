@@ -57,7 +57,6 @@ impl WarcDigest {
     /// use warc::digest::WarcDigest;
     ///
     /// let digest = WarcDigest::new();
-    /// ```
     pub fn new() -> Self {
         WarcDigest {
             sha1: sha1::Sha1::new(),
@@ -81,7 +80,6 @@ impl WarcDigest {
     /// let mut digest = WarcDigest::new();
     /// digest.update(b"hello ");
     /// digest.update(b"world");
-    /// ```
     pub fn update(&mut self, data: &[u8]) {
         self.sha1.update(data);
     }
@@ -147,7 +145,6 @@ pub fn compute_sha1(data: &[u8]) -> String {
 /// let digest = compute_file_sha1(Path::new("/tmp/example.bin"))
 ///     .expect("failed to compute digest");
 /// println!("{}", digest);
-/// ```
 pub fn compute_file_sha1(path: &std::path::Path) -> Result<String> {
     let data = std::fs::read(path).map_err(crate::WarcError::Io)?;
     Ok(compute_sha1(&data))

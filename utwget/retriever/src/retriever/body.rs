@@ -1,14 +1,10 @@
 //! In-flight HTTP response state: single ownership of the wire state that
 //! travels from "response head received" to "body consumed / discarded".
 //!
-//! Split from the monolithic `retriever.rs` (arch review §3.1). Declared
+//! Split from the monolithic `retriever.rs` . Declared
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 //!
-//! 审查 §3.1：此前 4 个独立字段（pending_body_reader /
-//! pending_return_info / pending_keep_alive / pending_method）构成一条
-//! `send_request` → `retrieve_http` 正文消费之间的隐式状态通道——任何
-//! early-return 路径都可能让上一次响应的 leftover 污染下一次请求。
 //! 收敛为单一 `Option<InFlightResponse>` 后：send 侧整体构造（Some），
 //! 消费侧整体 `take()`（move 语义），不存在"半新半旧"的组合状态。
 
@@ -117,16 +113,10 @@ impl Retriever {
         // 连接可复用的判定与归还。
         let mut reusable = inflight.keep_alive;
 
-        // 协议审查 H2：204/205/304 按定义无 body（RFC 9110）——即使
-        // 服务器在 304 中回显 Content-Length 也不排空，否则 keep-alive
-        // 下每个条件请求阻塞至 --read-timeout。与 stream_response_body
-        // 的纯头处理（response.rs）保持一致：连接头部位留空即可复用。
         if response.status_code == 204 || response.status_code == 205 || response.status_code == 304
         {
             // fall through to the pool-return block below; nothing to drain
         } else if let Some(len) = content_length {
-            // 架构 H-13（CL 路径，原行为）：已知且 ≤max 的 body 直接
-            // 排空到 EOF 期望字节数。
             if len <= max {
                 let mut remaining = len.saturating_sub(leftover.len() as u64);
                 let mut tmp = [0u8; 8192];
@@ -148,10 +138,6 @@ impl Retriever {
                 reusable = false;
             }
         } else if is_chunked {
-            // 架构 H-13：chunked 的 401/304/416 响应此前一律弃连——
-            // wget 的 skip_short_body 支持 chunked 跳过（http.c）。现在
-            // chunked body 在预算内逐块排空到终止块，连接可复用；超
-            // 预算或解析失败仍弃连。
             let mut reader = io::Cursor::new(leftover).chain(&mut source);
             let mut chunked = ut_http::chunked::ChunkedReader::new(&mut reader);
             let mut budget: u64 = max;

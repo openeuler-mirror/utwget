@@ -35,7 +35,7 @@ use super::{CheckCertMode, TlsConfig, TlsConnector, TlsError};
 use crate::transport::{Interest, Transport};
 use ut_core::SecureProtocol;
 
-// TLS 管道架构决策（架构 M5，2026-09-17 复核）：
+// TLS 管道架构决策：
 // workspace 存在三处 rustls 封装——ut-net（同步 + Transport 抽象，支持
 // poll 超时/peek/is_alive）、ut-ftp/ftps（同步 + 直连 TcpStream，需要
 // conn.reader()/writer() 的字节级精确控制以满足 FTP 控制通道"逐字节
@@ -76,7 +76,6 @@ fn config_cache() -> &'static Mutex<std::collections::HashMap<String, Arc<Client
 /// let connector = RustlsConnector::new();
 /// let config = TlsConfig::default();
 /// let tls_transport = connector.connect(tcp_transport, "example.com", 443, &config)?;
-/// ```
 pub struct RustlsConnector;
 
 impl Default for RustlsConnector {
@@ -90,11 +89,9 @@ impl RustlsConnector {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_net::tls::rustls_impl::RustlsConnector;
     ///
     /// let connector = RustlsConnector::new();
-    /// ```
     pub fn new() -> Self {
         Self
     }
@@ -113,7 +110,6 @@ impl RustlsConnector {
     /// - `ca_directory` 以**路径**参与键：目录**内容**在进程存续期间
     ///   的变化不可见（重建 ClientConfig 才会重扫目录）。对长驻进程
     ///   运行中加 CA 的场景需重启进程——此为已知且已文档化的折衷
-    ///   （审查 §4.2）。
     /// - 容量满时按插入序淘汰最旧条目（近似 LRU），不再全清。
     pub fn cached_config(config: &TlsConfig) -> Result<Arc<ClientConfig>, TlsError> {
         let key = Self::config_signature(config);
@@ -129,7 +125,7 @@ impl RustlsConnector {
         if let Ok(mut map) = cache.lock() {
             // Evict at capacity: 插入序近似 LRU（缓存键是稳定字符串，
             // TTL 均匀），此前 map.clear() 全清驱逐会让热路径配置
-            // 偶发冷启动重建（审查 §4.2）。
+            // 偶发冷启动重建。
             while map.len() >= MAX_CONFIG_CACHE_SIZE {
                 let oldest = map.keys().next().cloned();
                 match oldest {
@@ -148,16 +144,7 @@ impl RustlsConnector {
     /// resulting `ClientConfig`.
     #[doc(hidden)]
     pub fn config_signature(config: &TlsConfig) -> String {
-        // M18: crl_file and pinned_pubkey change the built verifier (CRLs
-        // added to the WebPkiServerVerifier; PinnedPubKeyVerifier wrapping)
-        // and were previously omitted — two configs differing only in these
-        // fields shared a cache entry, silently dropping or misapplying
-        // the CRL/pin.
         //
-        // 审查 §3.4-A3：cert_type / private_key_type 决定证书与私钥的
-        // 解析格式（PEM vs DER/ASN.1），此前遗漏——两个仅密钥格式不同
-        // 的 TlsConfig 命中同一条缓存，后到的 DER 请求静默复用按 PEM
-        // 解析的配置（mTLS 错配且无告警）。
         format!(
             "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
             config.check_certificate,
@@ -195,7 +182,6 @@ impl RustlsConnector {
         // - IANA 名称: TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
         // - OpenSSL 短名: AES256-GCM-SHA384
         // - 通配符: ALL, HIGH
-        // 未知名称硬报错（审查：此前静默跳过并在全部未匹配时回落默认
         // 套件，用户以为已受限实际没有。对齐 wget：GnuTLS 优先级解析
         // 失败即失败）。
         let custom_cipher_suites: Option<Vec<rustls::SupportedCipherSuite>> =
@@ -242,11 +228,6 @@ impl RustlsConnector {
             // Try the OS native trust store first (matches GNU wget's
             // GnuTLS behavior of using the system CA bundle).
             //
-            // 审查 §4.5-A4：系统信任库为空时 fail-closed（GNU+GnuTLS
-            // 语义"加载失败即失败"）——此前静默回退 Mozilla 公共根，
-            // 私有 CA/离线环境的用户会拿到"意外信任公共根"的配置
-            // （安全 surprise）。错误信息指引用户显式传
-            // --ca-certificate/--ca-directory。
             if root_store.is_empty() {
                 let result = rustls_native_certs::load_native_certs();
                 if !result.errors.is_empty() {
@@ -308,8 +289,6 @@ impl RustlsConnector {
             Some(&crls[..])
         };
         // Parse --pinnedpubkey into SHA-256 hash digests.
-        // 架构 SS-8：显式提供但无法解析出任何有效 pin → 硬错误，
-        // 绝不静默回退为普通 CA 校验。
         let pinned_pins: Vec<Vec<u8>> = match config.pinned_pubkey.as_ref() {
             Some(s) => parse_pinnedpubkey(s).map_err(TlsError::CertError)?,
             None => Vec::new(),
@@ -401,10 +380,6 @@ impl RustlsConnector {
             verifier
         };
 
-        // 审查 §4.2：verifier 组装此前是 custom-suites × 默认 两条路径
-        // 各 4 分支（共 8 段逐行复制的 builder.with_protocol_versions +
-        // verifier 装配）——加一种 verifier 组合要改 8 处。收敛为：
-        // provider 选择 → verifier 选择 → 统一 finish 三步。
         let builder_err_hint = |e: rustls::Error| -> TlsError {
             TlsError::HandshakeFailed(format!(
                 "TLS configuration error: {} (hint: --ciphers may have excluded all suites usable with the selected protocol versions; try adding TLS13_AES_128_GCM_SHA256 or TLS12_ECDHE_RSA_WITH_AES_128_GCM_SHA256, or drop --ciphers)",
@@ -630,10 +605,6 @@ impl TlsConnector for RustlsConnector {
             alive: true,
         };
 
-        // 审查 §4.5-A5：握手期间以 --connect-timeout 作为读/写超时
-        // 上界（此前同步握手靠 socket SO_RCVTIMEO 兜底——read-timeout
-        // 默认 900s，慢服务器/代理场景握手挂 900s；H2 路径已套
-        // connect_timeout），完成后恢复原超时。
         let handshake_result = if let Some(ct) = config.connect_timeout {
             if let Some(s) = tls.stream.as_ref() {
                 let saved_read = s.read_timeout().ok().flatten();
@@ -885,9 +856,6 @@ impl Transport for TlsTransport {
 
         #[cfg(not(unix))]
         {
-            // 审查 §4.2：非 unix 的 writable 探测此前直接 break Ok(true)
-            //（伪成就绪，超时语义完全失效）——与 poll_fd 一致改为显式
-            // Unsupported，静默破坏不如明确失败。
             let _ = (stream, interest, timeout);
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -961,7 +929,6 @@ impl Transport for TlsTransport {
             return false;
         }
         // Probe the underlying TCP socket via the shared helper
-        // （审查 §4.2：三处 MSG_PEEK 探测收敛于 probe_socket_alive）。
         use std::os::unix::io::AsRawFd;
         match self.stream.as_ref() {
             Some(s) => crate::transport::probe_socket_alive(s.as_raw_fd()),

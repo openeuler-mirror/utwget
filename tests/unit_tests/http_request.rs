@@ -7,9 +7,7 @@ use ut_http::headers::{
 };
 use ut_http::request::{HttpMethod, HttpRequest, HttpVersion};
 
-// =============================================================================
 // HttpVersion Tests
-// =============================================================================
 
 #[test]
 fn test_http_version_display() {
@@ -34,9 +32,7 @@ fn test_http_version_supports_chunked() {
     assert!(HttpVersion::Http11.supports_chunked());
 }
 
-// =============================================================================
 // HttpMethod Tests
-// =============================================================================
 
 #[test]
 fn test_http_method_display() {
@@ -49,9 +45,7 @@ fn test_http_method_display() {
     assert_eq!(format!("{}", HttpMethod::Patch), "PATCH");
 }
 
-// =============================================================================
 // HttpRequest Construction Tests
-// =============================================================================
 
 #[test]
 fn test_http_request_new_get() {
@@ -88,13 +82,10 @@ fn test_http_request_new_with_query() {
 
 #[test]
 fn test_http_request_new_with_port() {
-    // 审查：HttpRequest.host 字段删除后本测试仅验证构造不 panic。
     let _req = HttpRequest::new(HttpMethod::Get, "/".to_string());
 }
 
-// =============================================================================
 // Header Manipulation Tests
-// =============================================================================
 
 #[test]
 fn test_http_request_header_add() {
@@ -163,9 +154,7 @@ fn test_http_request_header_not_found() {
     assert_eq!(req.get_header("Nonexistent"), None);
 }
 
-// =============================================================================
 // Request Serialization Tests
-// =============================================================================
 
 #[test]
 fn test_serialize_get_request() {
@@ -256,9 +245,7 @@ fn test_serialize_empty_body() {
     assert!(text.ends_with("\r\n\r\n"));
 }
 
-// =============================================================================
 // Content-Length Tests
-// =============================================================================
 
 #[test]
 fn test_content_length_from_header() {
@@ -283,9 +270,7 @@ fn test_content_length_invalid() {
     assert_eq!(req.content_length(), None);
 }
 
-// =============================================================================
 // Integration Tests
-// =============================================================================
 
 #[test]
 fn test_full_get_request() {

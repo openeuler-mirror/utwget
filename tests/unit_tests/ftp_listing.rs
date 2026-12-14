@@ -475,14 +475,12 @@ fn test_zero_file_size() {
     assert_eq!(entries[0].size, Some(0));
 }
 
-// ============================================================================
-// 恶意 LIST 条目名的本地落盘防护（审查 P1：FTP 符号链接分支路径穿越）
+// 恶意 LIST 条目名的本地落盘防护
 //
 // retriever 的 FTP 符号链接分支把 LIST 条目名 join 到本地目录。
 // 修复后与文件下载分支一致，先经 ut_core::utils::safe_filename 净化。
 // 此处按"解析 → 净化 → join"的真实管道组合验证：恶意条目名
 // （../../、绝对路径、分隔符、"."/".."）不得在输出目录外落盘。
-// ============================================================================
 
 use ut_core::utils::safe_filename;
 
@@ -548,8 +546,6 @@ fn ftp_symlink_entry_traversal_names_are_neutralized() {
     assert_eq!(names[2], "abs_target"); // "abs/target"
     assert_eq!(names[3], "sub_.._.._injected.txt"); // "sub/../../injected.txt"
 }
-
-// ========== 协议审查 F2：无 group 列的 Unix 列表（busybox/AIX/部分 IIS 仿真）==========
 
 #[test]
 fn test_unix_listing_groupless_busybox_style() {
@@ -617,13 +613,10 @@ fn test_unix_listing_standard_eight_fields_still_parses() {
     assert_eq!(entries[0].group.as_deref(), Some("group"));
 }
 
-// ========== 协议审查 F4（历史）：FTP URL 非法端口报错 ==========
-// fetch/download 死代码已删除（审查 §4.4）；URL 解析错误语义由
+// fetch/download 死代码已删除；URL 解析错误语义由
 // ut_core::url 的 ParsedUrl::parse 承担，见 core_url 测试。
 
-// ============================================================================
-// Windows 两位年 + VMS 垃圾行兜底（审查 §4.4）
-// ============================================================================
+// Windows 两位年 + VMS 垃圾行兜底
 
 #[test]
 fn windows_listing_two_digit_year_pivot() {
@@ -648,9 +641,7 @@ fn vms_parser_rejects_non_entry_lines() {
     assert!(entries.is_empty(), "banner lines must not become entries");
 }
 
-// ============================================================================
-// 特殊权限位（setuid/setgid/sticky，审查 §4.4 低危）
-// ============================================================================
+// 特殊权限位
 
 #[test]
 fn permission_string_preserves_special_bits() {

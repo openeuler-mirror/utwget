@@ -1,4 +1,4 @@
-//! retriever ftp 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
+//! retriever ftp 的 crate 内测试。
 
 #[cfg(test)]
 mod child_url_tests {
@@ -7,8 +7,6 @@ mod child_url_tests {
 
     #[test]
     fn child_authority_preserves_embedded_credentials() {
-        // 架构 F3：URL 内嵌凭据必须出现在子 URL 中（ParsedUrl 保存
-        // 解码值，输出重新编码）
         let url = ParsedUrl::parse("ftp://u:p%40ss@ftp.example.com:2121/pub/").unwrap();
         let auth = ftp_child_authority(&url);
         assert_eq!(auth, "ftp://u:p%40ss@ftp.example.com:2121");
@@ -16,9 +14,6 @@ mod child_url_tests {
 
     #[test]
     fn ftp_index_html_matches_gnu_shape() {
-        // 审查 P1-2.7：GNU ftp_index（ftp-ls.c:1057-1183）格式——标题
-        // "Index of /{dir} on {host}:{port}"、条目 <a href> 链接、
-        // 目录尾斜杠、符号链接目标、HTML 转义。
         let url = ParsedUrl::parse("ftp://ftp.example.com:2121/pub/").unwrap();
         let entries = vec![
             ut_ftp::FtpEntry {

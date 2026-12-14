@@ -30,7 +30,6 @@ use std::io::{BufReader, Read};
 ///
 /// let hash = sha1_file(Path::new("file.txt"))?;
 /// # Ok::<(), std::io::Error>(())
-/// ```
 pub fn sha1_file(path: &std::path::Path) -> std::io::Result<String> {
     let file = File::open(path)?;
     let mut reader = BufReader::new(file);
@@ -76,7 +75,6 @@ pub fn sha1_reader<R: Read>(reader: &mut R) -> std::io::Result<String> {
 ///
 /// let hash = sha256_file(Path::new("file.txt"))?;
 /// # Ok::<(), std::io::Error>(())
-/// ```
 pub fn sha256_file(path: &std::path::Path) -> std::io::Result<String> {
     let file = File::open(path)?;
     let mut reader = BufReader::new(file);
@@ -122,7 +120,6 @@ pub fn sha256_reader<R: Read>(reader: &mut R) -> std::io::Result<String> {
 ///
 /// let hash = md5_file(Path::new("file.txt"))?;
 /// # Ok::<(), std::io::Error>(())
-/// ```
 pub fn md5_file(path: &std::path::Path) -> std::io::Result<String> {
     let file = File::open(path)?;
     let mut reader = BufReader::new(file);
@@ -146,7 +143,7 @@ pub fn md5_reader<R: Read>(reader: &mut R) -> std::io::Result<String> {
     hash_reader::<Md5>(reader)
 }
 
-/// Generic streaming hash-to-hex (审查 §3.5 单源化)：8192 缓冲逐块
+/// Generic streaming hash-to-hex ：8192 缓冲逐块
 /// 喂入任意 `Digest` 并输出小写十六进制——此前 core 内 sha1/sha256/md5
 /// 三份相同循环、metalink 又一份，现统一收敛于此（metalink 的
 /// compute_with 亦委托本函数）。

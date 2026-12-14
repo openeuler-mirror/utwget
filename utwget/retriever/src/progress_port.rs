@@ -1,4 +1,4 @@
-//! 下载进度事件端口（审查 §3.3 依赖倒置修复）。
+//! 下载进度事件端口。
 //!
 //! 此前 `ProgressDisplay` trait 与 `FinishStatus` 定义在 UI crate
 //! （ut-progress），引擎持有并调用它——引擎层依赖 UI 层是依赖倒置
@@ -42,14 +42,9 @@ pub trait ProgressDisplay: Send {
 /// （"远程文件比本地文件 %s 更老 -- 不获取"）；`None` 使用默认文案。
 #[derive(Debug)]
 pub enum FinishStatus {
-    Success {
-        downloaded: u64,
-        elapsed: Duration,
-    },
+    Success { downloaded: u64, elapsed: Duration },
     Error(String),
     AlreadyExists,
-    /// 架构 #11：`None` 使用默认"已完整获取"文案；`Some` 携带
-    /// wget 风格的 -N 跳过文案（"远程文件比本地文件 %s 更老 -- 不获取"）。
     NotModified(Option<String>),
     Redirected(String),
 }

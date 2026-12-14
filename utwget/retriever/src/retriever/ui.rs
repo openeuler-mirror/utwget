@@ -1,7 +1,7 @@
 //! 用户可见输出阶段：请求/响应日志（--debug / --server-response）、
 //! 传输计划打印与成功收尾输出（"已保存" 行 / 统计）。
 //!
-//! Split from the monolithic `retriever.rs` (arch review §3.1). Declared
+//! Split from the monolithic `retriever.rs` . Declared
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility.
 
@@ -22,9 +22,6 @@ impl Retriever {
     /// 请求阶段 UI：时间戳行、--debug 请求头打印（脱敏）、DNS 解析与
     /// 连接显示。纯显示，无状态修改。
     pub(crate) fn log_request_phase(&self, url: &ParsedUrl, req: &HttpRequest) {
-        // 架构 #2（功能实测）：-nv（verbose==0）时抑制横幅/DNS/连接
-        // 显示——wget -nv 仅保留每 URL 一行结果（wget 文案 gate:
-        // opt.verbose）。此前这些行只 gate --quiet，-nv 无效。
         if !self.config.quiet && self.config.verbose > 0 {
             let now = Local::now();
             let display_url = url.display().trim_end_matches('#').to_string();
@@ -62,12 +59,9 @@ impl Retriever {
             eprintln!("---请求头结束---");
         }
 
-        // 架构 #2：DNS/连接显示同样受 -nv 抑制
         if !self.config.quiet && self.config.verbose > 0 {
             let host = &url.host;
             let port = url.port;
-            // 架构 #10（功能实测）：IP 字面量无 DNS 解析——wget 跳过
-            // "正在解析主机"步骤直接显示连接行。
             if url.host.parse::<std::net::IpAddr>().is_ok() {
                 eprintln!("正在连接 {}|{}|:{}... ", host, host, port);
                 eprintln!("已连接。");
@@ -123,9 +117,6 @@ impl Retriever {
     /// 响应阶段 UI：--debug 响应头打印与 --server-response 头打印
     /// （LOG_ALWAYS 语义，绕过 --quiet；http.c:881/3491）。
     ///
-    /// 审查（安全详评）：Set-Cookie 的值是会话令牌，-S/--debug 输出常被
-    /// 粘贴进 issue/日志系统——只掩码值，保留 cookie 名与属性以便排障
-    /// （请求侧早已掩码，此处对齐）。
     pub(crate) fn log_response_phase(&self, response: &HttpResponse) {
         if self.config.debug {
             eprintln!("---响应头---");
@@ -176,13 +167,10 @@ impl Retriever {
         output_path: &Path,
         resume_from: u64,
     ) {
-        // 架构 #2：-nv（verbose==0）抑制长度/保存行。
         if !self.config.quiet && self.config.verbose > 0 {
             if let Some(len) = response.content_length() {
                 let human = crate::progress_port::format_size(len);
                 let ct = response.headers.content_type().unwrap_or("unknown");
-                // 架构 #12（功能实测）：-c 续传时显示"剩余 Y"
-                //（wget http.c: "Length: 102400 (100K), 62400 remaining"）。
                 let remaining = resume_from;
                 if remaining > 0 && len > remaining {
                     eprintln!(
@@ -199,8 +187,6 @@ impl Retriever {
 
             // 保存目标显示完整路径——-O /dev/null 此前显示为 "null"
             //（file_name 截断）。
-            // 架构 #13（功能实测）：-O - 写 stdout 时 wget 显示
-            // "STDOUT"。
             let display_target = if output_path == std::path::Path::new("-") {
                 "STDOUT".to_string()
             } else {
@@ -221,8 +207,6 @@ impl Retriever {
         elapsed: std::time::Duration,
         state: &mut ProtocolState,
     ) -> Result<RetrieveOutcome, RetrieveError> {
-        // 架构 #2（功能实测）：-nv 的 wget 一行式结果
-        // （retr.c:1068: "TIMESTAMP URL:size [..] -> "file" [1]"）。
         // Silent 进度条不打印 finish 行，这里补上单行摘要。
         if !self.config.quiet && self.config.verbose == 0 {
             let total_shown = resp_meta.content_length.unwrap_or(body_bytes_read);
@@ -236,8 +220,6 @@ impl Retriever {
                 output_path.display()
             );
         }
-        // 架构 #12：finish 的 downloaded 含续传起点（wget 显示
-        // [102400/102400] 全量计数）。
         self.progress.finish(FinishStatus::Success {
             downloaded: body_bytes_read + self.transfer_resume_for_bar.take().unwrap_or(0),
             elapsed,
@@ -245,7 +227,6 @@ impl Retriever {
 
         self.add_downloaded(body_bytes_read);
         if self.session_downloaded() > self.config.quota.unwrap_or(u64::MAX) {
-            // 架构 F7：配额超限中止（wget QUOTEXC），此前仅 warn。
             return Err(RetrieveError::Protocol(WgetError::QuotaExceeded {
                 downloaded: self.session_downloaded(),
                 quota: self.config.quota.unwrap_or(0),
@@ -303,7 +284,7 @@ impl Retriever {
             }
         }
 
-        // Preserve permissions if enabled（审查 §4.6-M16）：HTTP 响应
+        // Preserve permissions if enabled：HTTP 响应
         // 没有权限元数据，此前无条件 set_permissions(0644)——umask 077
         // 建出的 0600 文件被静默放宽，且 wget 该选项只对 FTP 生效。
         // HTTP 路径跳过 apply_permissions。

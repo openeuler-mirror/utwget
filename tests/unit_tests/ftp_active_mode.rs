@@ -11,9 +11,7 @@ use std::net::{TcpListener, TcpStream};
 
 use ut_ftp::data_conn::bind_active_listener;
 
-// ============================================================================
 // bind_active_listener unit tests
-// ============================================================================
 
 #[test]
 fn advertised_ip_is_control_local_ip() {
@@ -78,9 +76,7 @@ fn unknown_control_local_ip_falls_back_to_ipv4() {
     assert!(advertise_ip.is_ipv4());
 }
 
-// ============================================================================
 // End-to-end: mock FTP server verifies the PORT command payload
-// ============================================================================
 
 #[test]
 fn ftp_active_mode_port_command_advertises_control_ip() {

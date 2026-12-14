@@ -18,7 +18,6 @@ use std::path::PathBuf;
 ///
 /// # Example
 ///
-/// ```
 /// use ut_core::url::ParsedUrl;
 /// use ut_core::types::Scheme;
 ///
@@ -26,7 +25,6 @@ use std::path::PathBuf;
 /// assert_eq!(url.scheme, Scheme::Https);
 /// assert_eq!(url.host, "example.com");
 /// assert_eq!(url.port, 8080);
-/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedUrl {
     /// The original URL string as provided.
@@ -52,7 +50,7 @@ pub struct ParsedUrl {
     /// Optional username for authentication.
     pub user: Option<String>,
     /// Optional password for authentication.
-    /// URL-embedded password, zeroized on drop (arch 4.5): ParsedUrl is
+    /// URL-embedded password, zeroized on drop : ParsedUrl is
     /// cloned freely (recursive workers, registry keys), so a plain String
     /// would leave credential copies scattered in memory.
     pub password: Option<zeroize::Zeroizing<String>>,
@@ -80,15 +78,12 @@ impl ParsedUrl {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_core::url::ParsedUrl;
     ///
     /// let url = ParsedUrl::parse("https://example.com/path").unwrap();
-    /// ```
     pub fn parse(input: &str) -> Result<Self> {
         let input = input.trim();
 
-        // Review bug#5: percent-encode ONLY the path/query/fragment part.
         // The previous encode_iri() ran over the WHOLE URL before IDN
         // conversion, so a non-ASCII host like "münchen.de" reached
         // encode_idn_host already percent-encoded ("m%C3%BCnchen.de"),
@@ -105,14 +100,6 @@ impl ParsedUrl {
             .parse::<Scheme>()
             .map_err(|_| WgetError::UnsupportedScheme(scheme_str.to_string()))?;
 
-        // Review bug#6: the authority ends at the FIRST of '/', '?' or
-        // '#' (RFC 3986 §3.2). The previous find_unescaped_slash-only
-        // boundary turned scheme-less-slash forms like
-        // "http://example.com?q=1" or "http://example.com#frag" into
-        // authority "example.com?q=1" — the query/fragment went into the
-        // host and DNS resolution failed. IPv6 literals are safe: a valid
-        // literal cannot contain '/', '?' or '#', so the first terminator
-        // still sits after the closing bracket.
         let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let (authority, after_authority) = rest.split_at(authority_end);
         // The path part keeps the leading '/' (or is empty for
@@ -134,11 +121,6 @@ impl ParsedUrl {
         let after_slash = encode_iri(after_slash);
 
         let (path, query, fragment) = parse_path_query_fragment(&after_slash);
-        // 协议审查 U3：';params' 组件仅 FTP/FTPS 支持（wget url.c 的
-        // scm_has_params，http/https 不含该标志）。此前对所有 scheme 在
-        // 首个 ';' 截断——HTTP 路径 "/a;b/c" 被劈成 path="/a"、
-        // params="b/c"，本地文件名在 ';' 处截断。wget 对 HTTP 把 ';'
-        // 保留在路径（以及本地文件名）里。
         let (path_only, params) = if matches!(scheme, Scheme::Ftp | Scheme::Ftps) {
             split_params(&path)
         } else {
@@ -193,21 +175,14 @@ impl ParsedUrl {
     ///
     /// # Example
     ///
-    /// ```
     /// use ut_core::url::ParsedUrl;
     ///
     /// let base = ParsedUrl::parse("https://example.com/page").unwrap();
     /// let merged = base.merge("/other").unwrap();
     /// assert_eq!(merged.path, "/other");
-    /// ```
     pub fn merge(&self, relative: &str) -> Result<Self> {
         let relative = relative.trim();
 
-        // 架构 H-9：绝对 URI 判定不能用 contains("://")——重定向
-        // Location 为相对引用且 query 中恰好含 "://" 时（如
-        // `/path?a=b://c`）被误判为绝对 URL，ParsedUrl::parse 失败，
-        // 整个下载报错。改用 RFC 3986 §3.1 的 scheme 语法判定：
-        // scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ) "://"。
         if is_absolute_uri(relative) {
             return ParsedUrl::parse(relative);
         }
@@ -271,10 +246,6 @@ impl ParsedUrl {
     fn authority_string(&self) -> String {
         let mut authority = String::new();
         if let Some(ref user) = self.user {
-            // 审查 §4.1 低危：重建 userinfo 必须经 encode_userinfo
-            //（注释明示用途但此前未接上）——密码含 '/'、'@'、':' 等
-            // 分隔符的 URL（如 http://u:p%2Fss@host/）经 merge() 重建
-            // 后再 parse 直接失败或撑破边界。
             authority.push_str(&encode_userinfo(user));
             if let Some(ref password) = self.password {
                 authority.push(':');
@@ -545,12 +516,10 @@ impl fmt::Display for ParsedUrl {
 ///
 /// # Example
 ///
-/// ```
 /// use ut_core::url::encode_iri;
 ///
 /// let encoded = encode_iri("https://example.com/文档");
 /// assert!(encoded.contains("%"));
-/// ```
 pub fn encode_iri(url: &str) -> String {
     let mut result = String::with_capacity(url.len());
     for ch in url.chars() {
@@ -630,11 +599,9 @@ fn encode_idn_host(host: &str) -> String {
 ///
 /// # Example
 ///
-/// ```
 /// use ut_core::url::decode_iri;
 ///
 /// let decoded = decode_iri("https://example.com/%E6%96%87%E6%A1%A3");
-/// ```
 pub fn decode_iri(url: &str) -> String {
     let mut result: Vec<u8> = Vec::with_capacity(url.len());
     let mut chars = url.chars().peekable();
@@ -692,10 +659,6 @@ fn parse_authority(authority: &str) -> Result<(Option<String>, Option<String>, S
         Some(ci) => (Some(ui[..ci].to_string()), Some(ui[ci + 1..].to_string())),
         None => (Some(ui.to_string()), None),
     };
-    // 协议审查 U2：URL 内嵌凭据是 percent-encoded 组件（RFC 3986
-    // §3.2.1），发送 Basic 前须反转义——wget 会解码
-    // （url_parse → parse_credentials → url_unescape），此前
-    // `http://%61lice:p%40ss@host/` 会把字面 "%61lice" 发给服务器。
     // FTP 路径已在别处解码，此处解码统一两条路径（注意用字节级
     // decode_iri，密码中的 %E6%96%87 等多字节序列不得经 Latin-1 损坏）。
     let user = user.map(|u| decode_iri(&u));
@@ -723,11 +686,6 @@ fn parse_host_port(host_port: &str, scheme: Scheme) -> Result<(String, u16)> {
                 if h.is_empty() {
                     return Err(WgetError::UrlParse("empty host".to_string()));
                 }
-                // 协议审查 U1：切分后的 host 仍含冒号即裸 IPv6 字面量
-                // （无方括号）——此前 `http://::1/` 会解析成 host=":"
-                // port=1，`http://2001:db8::1/` 劈成 host="2001:db8:"
-                // port=1 并报伪造 DNS 错误。IPv6 字面量必须加方括号
-                // （RFC 3986 §3.2.2），否则解析错误。
                 if h.contains(':') {
                     return Err(WgetError::UrlParse(format!(
                         "bare IPv6 literal requires brackets: {}",
@@ -742,7 +700,7 @@ fn parse_host_port(host_port: &str, scheme: Scheme) -> Result<(String, u16)> {
 
     let port = match port_str {
         // RFC 3986 §3.2.6.3：`http://host:/path`（空端口）等价于默认
-        // 端口——此前报 invalid port（审查 §4.1 低危）。
+        // 端口——此前报 invalid port。
         Some("") => scheme.default_port(),
         Some(p) => p
             .parse::<u16>()
@@ -760,9 +718,7 @@ fn parse_host_port(host_port: &str, scheme: Scheme) -> Result<(String, u16)> {
 
 /// Strip the fragment identifier (everything from the first `#`) from a URL.
 ///
-/// Single source of truth for fragment stripping used by dedup keys
-/// （审查架构5：download_registry / url_queue 此前各写一份
-/// `find('#')` 切片）。注意：`#` 永远先于/独立于 query 语义裁剪，
+/// Single source of truth for fragment stripping used by dedup keys 。注意：`#` 永远先于/独立于 query 语义裁剪，
 /// 这里不做 RFC 解析——完整解析见 [`parse_path_query_fragment`]。
 pub fn strip_fragment(url: &str) -> &str {
     match url.find('#') {
@@ -993,8 +949,6 @@ impl std::hash::Hash for ParsedUrl {
 
 /// RFC 3986 §3.1 absolute-URI check: a valid scheme followed by "//".
 ///
-/// 架构 H-9：替代 `contains("://")` ——后者会把 query 中携带 "://"
-/// 子串的相对引用误判为绝对 URI。
 #[doc(hidden)]
 pub fn is_absolute_uri(s: &str) -> bool {
     match s.split_once(':') {

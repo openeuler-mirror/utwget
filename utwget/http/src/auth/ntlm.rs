@@ -39,7 +39,6 @@ use super::{AuthChallenge, AuthError, AuthScheme, Authenticator};
 ///
 /// // Or use NTLMv1 for legacy servers
 /// let mut auth = NtlmAuthenticator::new().with_ntlm_v1();
-/// ```
 pub struct NtlmAuthenticator {
     /// Whether to use NTLMv2 (true) or NTLMv1 (false).
     ntlm_v2: bool,
@@ -173,9 +172,6 @@ impl NtlmAuthenticator {
         msg.extend_from_slice(&1u32.to_le_bytes());
 
         // Flags
-        // 审查 P2-3.12：不再协商 SIGN|SEAL|ALWAYS_SIGN——session key
-        // 为空（无签名/加密实际能力），协商即过度承诺，要求真 seal
-        // 的服务器会拒认证；只宣布实际能力（UNICODE|NTLM|REQUEST_TARGET）。
         let flags = NTLMSSP_NEGOTIATE_UNICODE | NTLMSSP_NEGOTIATE_NTLM | NTLMSSP_REQUEST_TARGET;
         msg.extend_from_slice(&flags.to_le_bytes());
 
@@ -340,10 +336,6 @@ impl NtlmAuthenticator {
         msg.extend_from_slice(&(workstation_offset + workstation.len() as u32).to_le_bytes());
 
         // Flags
-        // 审查 §4.5-A1：Type3 回显 Type1 宣布的协商旗标。
-        // 审查 P2-3.12：Type1 已不再协商 SIGN|SEAL|ALWAYS_SIGN（无
-        // session key 即无签名/加密能力，协商即过度承诺）——Type3
-        // 同步只宣布实际能力。
         let flags = NTLMSSP_NEGOTIATE_UNICODE | NTLMSSP_NEGOTIATE_NTLM;
         msg.extend_from_slice(&flags.to_le_bytes());
 
@@ -431,10 +423,6 @@ impl NtlmAuthenticator {
         msg.extend_from_slice(&(workstation_offset + workstation.len() as u32).to_le_bytes());
 
         // Flags
-        // 审查 §4.5-A1：Type3 回显 Type1 宣布的协商旗标。
-        // 审查 P2-3.12：Type1 已不再协商 SIGN|SEAL|ALWAYS_SIGN（无
-        // session key 即无签名/加密能力，协商即过度承诺）——Type3
-        // 同步只宣布实际能力。
         let flags = NTLMSSP_NEGOTIATE_UNICODE | NTLMSSP_NEGOTIATE_NTLM;
         msg.extend_from_slice(&flags.to_le_bytes());
 
@@ -514,9 +502,6 @@ impl Authenticator for NtlmAuthenticator {
                 // Parse the challenge
                 let ntlm_challenge = self.parse_challenge(&challenge_data)?;
 
-                // 审查 P2-3.12：DOMAIN\user 拆分（MS-NLMP §3.3.2——域
-                // 环境的标准用户名形式）——此前 domain/workstation 硬
-                // 编码空串，域环境（NTLM 最常见场景）认证失败。
                 let (domain, user) = match credentials.username.split_once('\\') {
                     Some((d, u)) => (d, u),
                     None => ("", credentials.username.as_str()),
@@ -568,9 +553,6 @@ struct NtlmChallenge {
 }
 
 // NTLM negotiation flags
-// 审查 P2-3.12：SIGN/SEAL/ALWAYS_SIGN 常量已从协商旗标移除（session
-// key 为空即无签名/加密能力，协商即过度承诺）——常量保留为协议文档，
-// 供未来实现真签名时启用。
 #[allow(dead_code)]
 const NTLMSSP_NEGOTIATE_UNICODE: u32 = 0x00000001;
 const NTLMSSP_NEGOTIATE_NTLM: u32 = 0x00000200;
@@ -692,11 +674,6 @@ fn lm_response(lm_hash: &[u8; 16], challenge: &[u8; 8]) -> Vec<u8> {
 fn ntlm_v2_hash(nt_hash: &[u8; 16], username: &[u8], domain: &[u8]) -> [u8; 16] {
     // HMAC-MD5(NT hash, uppercase(username) + domain)
     //
-    // 审查 §4.5-A2：username 是 UTF-16LE 字节流——大小写折叠必须按
-    // UTF-16 code unit 逐单元进行（MS-NLMP §3.3.2 Unicode 约定），
-    // 此前按**字节** to_ascii_uppercase：非 ASCII 用户名的 UTF-16
-    // 字节被错误映射（高位字节 0x61-0x7a 范围内的连续字节被当作
-    // ASCII 字母改写），哈希与服务端不一致。
     let units: Vec<u16> = username
         .chunks_exact(2)
         .map(|c| u16::from_le_bytes([c[0], c[1]]))

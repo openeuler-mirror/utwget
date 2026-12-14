@@ -77,9 +77,7 @@ fn test_no_proxy_match() {
     assert!(!should_bypass("other.com", &no_proxy));
 }
 
-// ============================================================================
-// Shared CONNECT tunnel helpers (arch 6.3-9)
-// ============================================================================
+// Shared CONNECT tunnel helpers
 
 #[test]
 fn build_connect_request_sanitizes_and_brackets_ipv6() {
@@ -131,8 +129,6 @@ fn parse_connect_status_extracts_code_precisely() {
     assert_eq!(parse_connect_status("garbage"), None);
 }
 
-// ========== 协议审查 X2：仅有代理用户名时也发送 Proxy-Authorization ==========
-
 #[test]
 fn test_connect_request_with_user_but_no_password_sends_basic() {
     // 此前缺密码即静默不发 Proxy-Authorization，代理认证失效；
@@ -155,9 +151,7 @@ fn test_connect_request_with_user_and_password_sends_basic() {
     assert!(req.contains("Proxy-Authorization: Basic "), "got: {}", req);
 }
 
-// ============================================================================
-// connect_via_proxy 响应头读取（审查高危#11）
-// ============================================================================
+// connect_via_proxy 响应头读取
 
 use std::io::{Read as _, Write as _};
 use std::net::TcpListener;

@@ -5,9 +5,7 @@
 
 use ut_http::response::{find_header_end, parse_response_head, HeaderMap, HttpResponse};
 
-// =============================================================================
 // HttpResponse Construction Tests
-// =============================================================================
 
 #[test]
 fn test_http_response_new() {
@@ -29,9 +27,7 @@ fn test_http_response_new_404() {
     assert_eq!(resp.reason, "Not Found");
 }
 
-// =============================================================================
 // Status Code Classification Tests
-// =============================================================================
 
 #[test]
 fn test_is_informational() {
@@ -68,8 +64,6 @@ fn test_is_redirect() {
     let resp = HttpResponse::new("HTTP/1.1".into(), 302, "Found".into());
     assert!(resp.is_redirect());
 
-    // H-4：304/305/306 不再被当作重定向（wget 仅跟随
-    // 300/301/302/303/307/308，http.c:103-107）
     let resp = HttpResponse::new("HTTP/1.1".into(), 304, "Not Modified".into());
     assert!(!resp.is_redirect());
 
@@ -119,9 +113,7 @@ fn test_not_modified() {
     assert!(!resp.not_modified());
 }
 
-// =============================================================================
 // HeaderMap Tests
-// =============================================================================
 
 #[test]
 fn test_header_map_new() {
@@ -194,9 +186,7 @@ fn test_header_map_remove_case_insensitive() {
     assert!(!hm.contains("Content-Type"));
 }
 
-// =============================================================================
 // HeaderMap Convenience Methods Tests
-// =============================================================================
 
 #[test]
 fn test_header_map_content_length() {
@@ -346,9 +336,7 @@ fn test_header_map_content_disposition() {
     );
 }
 
-// =============================================================================
 // Response Parsing Tests
-// =============================================================================
 
 #[test]
 fn test_parse_response_head_simple() {
@@ -425,9 +413,7 @@ fn test_parse_response_head_with_cookies() {
     assert_eq!(cookies.len(), 2);
 }
 
-// =============================================================================
 // Find Header End Tests
-// =============================================================================
 
 // find_header_end returns the offset where the BODY begins (exclusive end of
 // the header section), so callers can slice `&buf[..end]` / `&buf[end..]`
@@ -493,9 +479,7 @@ fn test_find_header_end_earliest_terminator_wins() {
     assert_eq!(find_header_end(data), Some(22));
 }
 
-// =============================================================================
 // Keep-Alive Tests
-// =============================================================================
 
 #[test]
 fn test_keep_alive_http11_default() {
@@ -525,9 +509,7 @@ fn test_keep_alive_explicit_keep_alive() {
     assert!(resp.keep_alive());
 }
 
-// =============================================================================
 // Integration Tests
-// =============================================================================
 
 #[test]
 fn test_full_response_parsing() {
@@ -591,14 +573,9 @@ fn test_not_modified_response_parsing() {
     let resp = parse_response_head(raw).unwrap();
 
     assert!(resp.not_modified());
-    // H-4：304 不再被视为重定向
     assert!(!resp.is_redirect());
     assert_eq!(resp.headers.etag(), Some("\"abc123\""));
 }
-
-// =============================================================================
-// 协议审查 H4：obs-fold 折叠行处理
-// =============================================================================
 
 #[test]
 fn test_obs_fold_value_unfolded_onto_previous_header() {
@@ -642,10 +619,6 @@ fn test_obs_fold_without_previous_header_is_dropped() {
     assert_eq!(resp.headers.get("X-A").unwrap(), "1");
 }
 
-// =============================================================================
-// 协议审查 H5：CL/TE 帧冲突处理
-// =============================================================================
-
 #[test]
 fn test_chunked_in_second_te_header_is_detected() {
     // TE 拆成多个头字段时必须识别 chunked——只看第一个 TE 头会漏判，
@@ -675,8 +648,6 @@ fn test_non_chunked_transfer_encoding_is_not_chunked() {
 
 #[test]
 fn test_duplicate_content_length_conflict_is_rejected() {
-    // 审查 §4.3：冲突的 Content-Length 此前仅告警后取首个值——
-    // 与走私防护的严格化方向（C1/X2）对齐，冲突按解析失败处理。
     let raw = b"HTTP/1.1 200 OK\r\n\
                 Content-Length: 5\r\n\
                 Content-Length: 999\r\n\r\nhello";
@@ -690,9 +661,7 @@ fn test_duplicate_content_length_conflict_is_rejected() {
     assert_eq!(resp.content_length(), Some(5));
 }
 
-// ============================================================================
-// 状态行宽容度对称化（审查 §4.3）
-// ============================================================================
+// 状态行宽容度对称化
 
 #[test]
 fn status_line_non_utf8_reason_is_lossy_not_fatal() {

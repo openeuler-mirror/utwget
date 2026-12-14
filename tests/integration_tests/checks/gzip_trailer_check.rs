@@ -1,4 +1,3 @@
-//! 审查 §4.2-H2 回归：gzip 流式解压的 CRC/ISIZE 终态校验必须生效。
 //!
 //! 无 compression feature 时 GzDecoder 路径不存在（GNU 对齐的默认
 //! 行为：不解压）——整文件按 feature 门控。

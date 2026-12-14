@@ -4,9 +4,7 @@ use std::io::Cursor;
 use ut_core::cookie::{Cookie, CookieJar};
 use ut_core::types::Scheme;
 
-// ============================================================================
 // Cookie Parsing Tests
-// ============================================================================
 
 #[test]
 fn test_parse_simple_cookie() {
@@ -110,9 +108,7 @@ fn test_parse_cookie_multiple_attributes() {
     assert!(cookies[0].httponly);
 }
 
-// ============================================================================
 // Cookie Matching Tests
-// ============================================================================
 
 #[test]
 fn test_match_exact_domain() {
@@ -188,9 +184,7 @@ fn test_match_path_ordering() {
     assert_eq!(cookies[1].path, "/");
 }
 
-// ============================================================================
 // Cookie Storage Tests
-// ============================================================================
 
 #[test]
 fn test_store_cookie() {
@@ -224,9 +218,7 @@ fn test_store_overwrite() {
     assert_eq!(cookies[0].value, "2");
 }
 
-// ============================================================================
 // Cookie Serialization Tests
-// ============================================================================
 
 #[test]
 fn test_serialize_for_header() {
@@ -265,9 +257,7 @@ fn test_save_and_load_cookies() {
     assert_eq!(jar2.len(), 2);
 }
 
-// ============================================================================
 // Cookie Expiration Tests
-// ============================================================================
 
 #[test]
 fn test_remove_expired() {
@@ -300,9 +290,7 @@ fn test_is_expired() {
     assert!(!cookie.is_expired());
 }
 
-// ============================================================================
 // Edge Cases
-// ============================================================================
 
 #[test]
 fn test_parse_empty_cookie() {
@@ -347,9 +335,7 @@ fn test_domain_matching_case_insensitive() {
     assert_eq!(cookies.len(), 1);
 }
 
-// ============================================================================
 // Public Suffix List (PSL) Tests
-// ============================================================================
 
 #[test]
 fn test_psl_rejects_cookie_for_public_suffix_com() {
@@ -421,9 +407,7 @@ fn test_psl_ip_address_exempt() {
     assert_eq!(jar.len(), 1, "IP-address cookies should bypass PSL");
 }
 
-// ============================================================================
 // Cookie Expires GMT Parsing Tests
-// ============================================================================
 //
 // 验证 Set-Cookie 的 Expires 属性带 "GMT" 后缀时能被正确解析。
 // 此前因 NaiveDateTime::parse_from_str 要求整个字符串匹配格式，
@@ -486,9 +470,7 @@ fn test_parse_set_cookie_expires_no_gmt_suffix() {
     assert!(cookies[0].expires.is_some());
 }
 
-// ============================================================================
 // Max-Age Overflow Regression Tests (H-4)
-// ============================================================================
 
 #[test]
 fn max_age_i64_max_does_not_panic() {
@@ -563,9 +545,7 @@ fn test_cookie_jar_entry_cap() {
     );
 }
 
-// ============================================================================
-// RFC 6265bis §5.5 Secure cookie 写保护（审查安全4）
-// ============================================================================
+// RFC 6265bis §5.5 Secure cookie 写保护
 
 #[test]
 fn http_response_cannot_overwrite_secure_cookie() {
@@ -619,9 +599,7 @@ fn secure_attribute_over_http_matches_non_secure_existing_normally() {
     assert!(jar.match_request("example.com", "/", Scheme::Https).len() == 1);
 }
 
-// ============================================================================
-// Max-Age 优先于 Expires（RFC 6265 §5.3 step 3，审查 §4.1）
-// ============================================================================
+// Max-Age 优先于 Expires
 
 #[test]
 fn max_age_wins_over_expires_regardless_of_order() {
@@ -682,9 +660,7 @@ fn expires_still_works_without_max_age() {
         .is_none());
 }
 
-// ============================================================================
-// 两位年 Expires（RFC 850/1123 + RFC 6265 §5.1.2 pivot，审查 §4.1）
-// ============================================================================
+// 两位年 Expires
 
 #[test]
 fn two_digit_year_expires_parses_with_rfc_pivot() {

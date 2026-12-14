@@ -10,11 +10,6 @@ pub use dot::DotProgress;
 pub use silent::SilentProgress;
 pub use verbose::VerboseProgress;
 
-// 审查 §3.3（依赖倒置修复）：ProgressDisplay trait / FinishStatus /
-// format_size 的所有权已迁至引擎（ut-retriever::progress_port）——
-// 端口归引擎所有，UI crate 实现端口。此处 re-export 保持
-// `ut_progress::ProgressDisplay` / `ut_progress::FinishStatus` /
-// `ut_progress::format_size` 等既有调用路径稳定。
 pub use ut_retriever::progress_port::{format_size, FinishStatus, ProgressDisplay};
 
 use std::time::Duration;
@@ -120,10 +115,8 @@ pub fn create_progress_display(
     create_progress_display_with_bps(style, force_noscroll, false)
 }
 
-/// Like [`create_progress_display`] with `--report-speed=bits` support:
-/// `report_bps` displays the speed as raw bits/bytes per second instead
-/// of the human-readable unit form (report 9.1-3: config.report_bps was
-/// set but never consumed by the progress crate).
+/// Like [`create_progress_display`] with `--report-speed=bits` support: `report_bps` displays the
+/// speed as raw bits/bytes per second instead of the human-readable unit form .
 pub fn create_progress_display_with_bps(
     style: ProgressStyle,
     force_noscroll: bool,
@@ -145,8 +138,7 @@ pub fn create_progress_display_with_bps(
 
 /// Format a speed in BITS per second (--report-speed=bits, GNU wget):
 /// the byte rate is multiplied by 8 and rendered with bit units
-/// ("b/s", "Kib/s", "Mib/s", ...). 架构 P-1：此前 bits 模式显示的是
-/// 字节（"B/s"），与 wget 相反。
+/// ("b/s", "Kib/s", "Mib/s", ...).
 pub fn format_speed_bits(bytes_per_sec: f64) -> String {
     const UNITS: &[&str] = &[" b/s", "Kib/s", "Mib/s", "Gib/s", "Tib/s"];
     const KIBIT: f64 = 1024.0;
@@ -171,7 +163,6 @@ pub fn format_speed_bits(bytes_per_sec: f64) -> String {
     format!("{:4.*}{}", precision, speed, UNITS[unit_idx])
 }
 
-// ── 审查 §6-I7：SIGWINCH 终端 resize 强制重绘 ──
 // 旗标与 bar 同 crate（cli 的信号处理器设置；bar 的 update 消费）——
 // 引擎/UI 分层不受影响（cli → ut-progress 依赖方向本就存在）。
 static RESIZE_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
