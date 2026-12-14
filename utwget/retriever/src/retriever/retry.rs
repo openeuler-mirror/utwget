@@ -91,7 +91,13 @@ impl Retriever {
                         }
                         let wait = self.calculate_backoff(attempt);
                         info!("retry {} after {:?}: {}", attempt + 1, wait, e);
-                        std::thread::sleep(wait);
+                        // 审查 P2-3.20：退避 sleep 可被停机请求打断
+                        // （Ctrl-C 即时响应，此前 --wait 3600 的退避睡
+                        // 满全程）；打断即不再重试。
+                        if crate::stop::interruptible_sleep(wait) {
+                            last_error = Some(e);
+                            break;
+                        }
                         last_error = Some(e);
                         continue;
                     }

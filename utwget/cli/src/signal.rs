@@ -25,6 +25,9 @@ pub unsafe fn install_signal_handlers() {
         // If the user was mid --ask-password prompt, restore terminal echo
         // (tcsetattr is async-signal-safe; arch L2).
         crate::askpass::restore_terminal_echo();
+        // 审查 P2-3.20：通知 retriever 的可中断 sleep（原子存储，
+        // async-signal-safe）——长退避/节流在 Ctrl-C 后即时响应。
+        ut_retriever::stop::request_stop();
         let count = SIGINT_COUNT.fetch_add(1, Ordering::SeqCst);
         if count == 0 {
             // First Ctrl+C: set flag, main loop will stop current download
@@ -41,6 +44,8 @@ pub unsafe fn install_signal_handlers() {
 
     extern "C" fn handle_sigterm(_: libc::c_int) {
         crate::askpass::restore_terminal_echo();
+        // 审查 P2-3.20：同 SIGINT。
+        ut_retriever::stop::request_stop();
         SIGTERM_RECEIVED.store(true, Ordering::SeqCst);
     }
 

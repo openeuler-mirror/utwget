@@ -18,6 +18,7 @@ pub mod recursive;
 pub mod response;
 pub mod retriever;
 pub mod spider;
+pub mod stop;
 pub mod throttle;
 pub mod tls_pool;
 pub mod types;
