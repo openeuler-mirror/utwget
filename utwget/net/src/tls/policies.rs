@@ -318,9 +318,7 @@ fn read_der_tlv<'a>(buf: &'a [u8], pos: &mut usize) -> Option<(u8, &'a [u8])> {
 ///
 /// The returned list preserves the order of the input, matching the
 /// server's preference.
-pub fn parse_cipher_list(
-    ciphers: &str,
-) -> Result<Vec<rustls::SupportedCipherSuite>, String> {
+pub fn parse_cipher_list(ciphers: &str) -> Result<Vec<rustls::SupportedCipherSuite>, String> {
     use rustls::crypto::ring;
 
     // Build a lookup table mapping various cipher names to rustls suites.
@@ -474,4 +472,3 @@ pub(super) fn load_crls_from_file(
         )])
     }
 }
-

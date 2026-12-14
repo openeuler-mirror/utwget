@@ -1,8 +1,8 @@
 //! i18n 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
 
 use ut_core::i18n::{
-    catalogs, get_translation, normalize_to_supported, set_locale, translate_with_args,
-    MoCatalog, MO_ZH_CN,
+    catalogs, get_translation, normalize_to_supported, set_locale, translate_with_args, MoCatalog,
+    MO_ZH_CN,
 };
 
 #[cfg(test)]

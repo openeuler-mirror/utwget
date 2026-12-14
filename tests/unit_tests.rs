@@ -7,28 +7,6 @@
 #[path = "unit_tests/cli_args.rs"]
 mod cli_args;
 // 审查 5 章收尾：crate 内测试迁移到 tests/（原 #[cfg(test)] 模块）。
-#[path = "unit_tests/internal/core_regex_filter.rs"]
-mod internal_core_regex_filter;
-#[path = "unit_tests/internal/core_i18n.rs"]
-mod internal_core_i18n;
-#[path = "unit_tests/internal/core_error.rs"]
-mod internal_core_error;
-#[path = "unit_tests/internal/core_url.rs"]
-mod internal_core_url;
-#[path = "unit_tests/internal/core_hsts.rs"]
-mod internal_core_hsts;
-#[path = "unit_tests/internal/http_request.rs"]
-mod internal_http_request;
-#[path = "unit_tests/internal/http_response.rs"]
-mod internal_http_response;
-#[path = "unit_tests/internal/http_chunked.rs"]
-mod internal_http_chunked;
-#[path = "unit_tests/internal/http_auth_mod.rs"]
-mod internal_http_auth_mod;
-#[path = "unit_tests/internal/net_tls_impl.rs"]
-mod internal_net_tls_impl;
-#[path = "unit_tests/internal/net_tls_policies.rs"]
-mod internal_net_tls_policies;
 #[path = "unit_tests/cli_wgetrc.rs"]
 mod cli_wgetrc;
 #[path = "unit_tests/connection_pool.rs"]
@@ -59,6 +37,36 @@ mod ftps;
 mod html_converter;
 #[path = "unit_tests/html_extractor.rs"]
 mod html_extractor;
+#[path = "unit_tests/internal/core_error.rs"]
+mod internal_core_error;
+#[path = "unit_tests/internal/core_hsts.rs"]
+mod internal_core_hsts;
+#[path = "unit_tests/internal/core_i18n.rs"]
+mod internal_core_i18n;
+#[path = "unit_tests/internal/core_regex_filter.rs"]
+mod internal_core_regex_filter;
+#[path = "unit_tests/internal/core_url.rs"]
+mod internal_core_url;
+#[path = "unit_tests/internal/http_auth_mod.rs"]
+mod internal_http_auth_mod;
+#[path = "unit_tests/internal/http_chunked.rs"]
+mod internal_http_chunked;
+#[path = "unit_tests/internal/http_request.rs"]
+mod internal_http_request;
+#[path = "unit_tests/internal/http_response.rs"]
+mod internal_http_response;
+#[path = "unit_tests/internal/net_tls_impl.rs"]
+mod internal_net_tls_impl;
+#[path = "unit_tests/internal/net_tls_policies.rs"]
+mod internal_net_tls_policies;
+#[path = "unit_tests/internal/ftp_data_conn.rs"]
+mod internal_ftp_data_conn;
+#[path = "unit_tests/internal/ftp_listing.rs"]
+mod internal_ftp_listing;
+#[path = "unit_tests/internal/ftp_client.rs"]
+mod internal_ftp_client;
+#[path = "unit_tests/internal/ftps.rs"]
+mod internal_ftps;
 // h2_integration 测试依赖 retriever 的 h2_integration 模块（feature 门控），
 // 需 `cargo test --features http2` 运行（审查高危#12：默认构建不再编译 h2）。
 #[path = "unit_tests/cli_concurrency.rs"]
