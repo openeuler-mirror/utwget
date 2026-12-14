@@ -1057,8 +1057,9 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
 }
 
 /// Apply one `--no-FOO` negation (canonical long name without the `no-`
-/// prefix) to the configuration.
-fn apply_single_negation(config: &mut ut_core::Config, name: &str) {
+/// prefix) to the configuration. Returns `false` when the name is not a
+/// known negation target (used by the coverage regression test).
+pub fn apply_single_negation(config: &mut ut_core::Config, name: &str) -> bool {
     match name {
         "recursive" => config.recursive.enabled = false,
         "quiet" => {
@@ -1128,8 +1129,9 @@ fn apply_single_negation(config: &mut ut_core::Config, name: &str) {
         "server-response" => config.server_response = false,
         "warc-cdx" => config.warc.cdx = false,
         "ask-password" | "help" | "version" | "mirror" | "show-progress" => {}
-        _ => {}
+        _ => return false,
     }
+    true
 }
 
 /// Apply `--execute` commands to a configuration object.

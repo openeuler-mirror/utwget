@@ -15,7 +15,8 @@ use ut_metalink::{MetalinkDownloader, MetalinkParser};
 pub use crate::exit_status::ExitStatus;
 
 pub use crate::config_mapping::{
-    apply_args, apply_execute_commands, build_config, sanity_checks, validate_regex_type,
+    apply_args, apply_execute_commands, apply_single_negation, build_config, sanity_checks,
+    validate_regex_type,
 };
 pub use crate::value_parsers::parse_progress_style as parse_progress_style_full;
 

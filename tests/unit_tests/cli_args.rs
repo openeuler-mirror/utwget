@@ -633,3 +633,28 @@ fn x_is_a_declared_short_option() {
     let args = utwget_cli::args::Args::try_parse_from(["utwget", "-xV"]).unwrap();
     assert!(args.force_directories && args.version);
 }
+
+#[test]
+fn every_boolean_option_has_a_negation_mapping() {
+    use utwget_cli::app::apply_single_negation;
+    use utwget_cli::args::{boolean_option_names, declared_long_options};
+
+    // Boolean options that declare their own `--no-FOO` form are handled by
+    // clap directly; every other boolean needs a generic negation mapping.
+    let declared: std::collections::HashSet<String> = declared_long_options().into_iter().collect();
+
+    let mut missing = Vec::new();
+    for name in boolean_option_names() {
+        if declared.contains(&format!("no-{}", name)) {
+            continue;
+        }
+        let mut config = Config::default();
+        if !apply_single_negation(&mut config, &name) {
+            missing.push(name);
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "boolean options without a --no-FOO mapping: {missing:?}"
+    );
+}
