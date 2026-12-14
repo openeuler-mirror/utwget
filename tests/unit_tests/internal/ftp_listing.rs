@@ -1,7 +1,5 @@
 //! ftp listing 的 crate 内测试（审查 5 章收尾：迁移到 tests/）。
 
-use ut_ftp::listing::parse_permission_string;
-
 #[cfg(test)]
 mod perm_string_tests {
     use ut_ftp::*;
