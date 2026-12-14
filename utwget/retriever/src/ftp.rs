@@ -67,6 +67,53 @@ impl FtpSession {
             FtpSession::Tls { client, .. } => client.noop().is_ok(),
         }
     }
+
+    /// Authenticate on the active control connection.
+    pub(crate) fn login(&mut self, user: &str, password: &str) -> Result<(), ut_ftp::FtpError> {
+        match self {
+            FtpSession::Plain { client, .. } => client.login(user, password).map(|_| ()),
+            FtpSession::Tls { client, .. } => client.login(user, password).map(|_| ()),
+        }
+    }
+
+    /// List a directory (LIST), returning parsed entries.
+    pub(crate) fn list(
+        &mut self,
+        directory: Option<&str>,
+    ) -> Result<Vec<ut_ftp::FtpEntry>, ut_ftp::FtpError> {
+        match self {
+            FtpSession::Plain { client, .. } => client.list(directory),
+            FtpSession::Tls { client, .. } => client.list(directory),
+        }
+    }
+
+    /// Best-effort QUIT on the control connection.
+    pub(crate) fn quit(&mut self) {
+        match self {
+            FtpSession::Plain { client, .. } => {
+                let _ = client.quit();
+            }
+            FtpSession::Tls { client, .. } => {
+                let _ = client.quit();
+            }
+        }
+    }
+
+    /// Set binary transfer mode on the active control connection.
+    pub(crate) fn type_binary(&mut self) -> Result<(), ut_ftp::FtpError> {
+        match self {
+            FtpSession::Plain { client, .. } => client.type_binary().map(|_| ()),
+            FtpSession::Tls { client, .. } => client.type_binary().map(|_| ()),
+        }
+    }
+
+    /// Change the working directory.
+    pub(crate) fn cwd(&mut self, path: &str) -> Result<(), ut_ftp::FtpError> {
+        match self {
+            FtpSession::Plain { client, .. } => client.cwd(path).map(|_| ()),
+            FtpSession::Tls { client, .. } => client.cwd(path).map(|_| ()),
+        }
+    }
 }
 
 impl Retriever {
@@ -899,84 +946,96 @@ impl Retriever {
         let glob_pattern = path_segments.last().map(|s| s.as_str()).unwrap_or("*");
 
         // Collect matching filenames via a directory listing.
-        let matches: Vec<ut_ftp::FtpEntry> = if use_ftps {
-            let ftps_cfg = ut_ftp::FtpsConfig {
-                verify_certificate: self.config.tls.check_certificate
-                    != ut_core::types::CheckCertMode::Off,
-                ca_cert: self.config.tls.ca_cert.clone(),
-                client_cert: self.config.tls.cert_file.clone(),
-                client_key: self.config.tls.private_key.clone(),
-                require_data_tls: !self.config.ftp.ftps_clear_data,
-                secure_protocol: self.config.tls.secure_protocol,
-                clear_data_connection: self.config.ftp.ftps_clear_data,
-                resume_ssl: self.config.ftp.ftps_resume_ssl,
-                active_mode: !self.config.ftp.passive,
-                crl_file: self.config.tls.crl_file.clone(),
-                pinned_pubkey: self.config.tls.pinned_pubkey.clone(),
-                ciphers: self.config.tls.ciphers.clone(),
-            };
-            let mut ftps = ut_ftp::FtpsClient::with_config(ftps_cfg)
-                .with_timeout(
-                    self.config
-                        .read_timeout
-                        .or(self.config.timeout)
-                        .unwrap_or(std::time::Duration::from_secs(60)),
-                )
-                .with_control_timeout(
-                    self.config
-                        .read_timeout
-                        .or(self.config.timeout)
-                        .unwrap_or(std::time::Duration::from_secs(30)),
-                )
-                .with_tcp_connector(build_ftps_connector(&self.config, self.dns.clone()));
-            enforce_connect_ssrf(&self.config, &url.host, port)?;
-            if self.config.ftp.ftps_implicit {
-                ftps.connect_implicit(&url.host, port).map_err(|e| {
-                    RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e)))
-                })?;
+        let matches: Vec<ut_ftp::FtpEntry> = {
+            // Build the control connection (FTPS vs plain connect differ),
+            // then drive login/type/cwd/list through the shared FtpSession API.
+            let mut session: FtpSession = if use_ftps {
+                let ftps_cfg = ut_ftp::FtpsConfig {
+                    verify_certificate: self.config.tls.check_certificate
+                        != ut_core::types::CheckCertMode::Off,
+                    ca_cert: self.config.tls.ca_cert.clone(),
+                    client_cert: self.config.tls.cert_file.clone(),
+                    client_key: self.config.tls.private_key.clone(),
+                    require_data_tls: !self.config.ftp.ftps_clear_data,
+                    secure_protocol: self.config.tls.secure_protocol,
+                    clear_data_connection: self.config.ftp.ftps_clear_data,
+                    resume_ssl: self.config.ftp.ftps_resume_ssl,
+                    active_mode: !self.config.ftp.passive,
+                    crl_file: self.config.tls.crl_file.clone(),
+                    pinned_pubkey: self.config.tls.pinned_pubkey.clone(),
+                    ciphers: self.config.tls.ciphers.clone(),
+                };
+                let mut ftps = ut_ftp::FtpsClient::with_config(ftps_cfg)
+                    .with_timeout(
+                        self.config
+                            .read_timeout
+                            .or(self.config.timeout)
+                            .unwrap_or(std::time::Duration::from_secs(60)),
+                    )
+                    .with_control_timeout(
+                        self.config
+                            .read_timeout
+                            .or(self.config.timeout)
+                            .unwrap_or(std::time::Duration::from_secs(30)),
+                    )
+                    .with_tcp_connector(build_ftps_connector(&self.config, self.dns.clone()));
+                enforce_connect_ssrf(&self.config, &url.host, port)?;
+                if self.config.ftp.ftps_implicit {
+                    ftps.connect_implicit(&url.host, port).map_err(|e| {
+                        RetrieveError::Protocol(WgetError::FtpIo(format!(
+                            "FTPS connect error: {}",
+                            e
+                        )))
+                    })?;
+                } else {
+                    ftps.connect_explicit(&url.host, port).map_err(|e| {
+                        RetrieveError::Protocol(WgetError::FtpIo(format!(
+                            "FTPS connect error: {}",
+                            e
+                        )))
+                    })?;
+                }
+                FtpSession::Tls {
+                    client: ftps,
+                    host: url.host.clone(),
+                    port,
+                    user: user.clone(),
+                    password: password.clone(),
+                }
             } else {
-                ftps.connect_explicit(&url.host, port).map_err(|e| {
-                    RetrieveError::Protocol(WgetError::FtpIo(format!("FTPS connect error: {}", e)))
+                let glob_ftp_timeout = self
+                    .config
+                    .read_timeout
+                    .or(self.config.timeout)
+                    .unwrap_or(std::time::Duration::from_secs(30));
+                let mut ftp = ut_ftp::FtpClient::new()
+                    .with_passive(self.config.ftp.passive)
+                    .with_timeout(glob_ftp_timeout)
+                    .with_connector(build_ftps_connector(&self.config, self.dns.clone()));
+                let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
+                ftp.connect(&pinned_host, url.port).map_err(|e| {
+                    RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e)))
                 })?;
-            }
-            ftps.login(&user, &password)
+                FtpSession::Plain {
+                    client: ftp,
+                    host: url.host.clone(),
+                    port: url.port,
+                    user: user.clone(),
+                    password: password.clone(),
+                }
+            };
+
+            session
+                .login(&user, &password)
                 .map_err(|_| RetrieveError::Protocol(WgetError::FtpLoginRefused))?;
-            ftps.type_binary().map_err(|e| {
+            session.type_binary().map_err(|e| {
                 RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e)))
             })?;
             for dir in &path_segments[..path_segments.len().saturating_sub(1)] {
-                ftps.cwd(dir).map_err(RetrieveError::Ftp)?;
+                session.cwd(dir).map_err(RetrieveError::Ftp)?;
             }
-            // LIST (not NLST) so entry types are known: directories can be
-            let listing = ftps.list(None).map_err(|e| {
-                RetrieveError::Protocol(WgetError::FtpIo(format!("FTP LIST error: {}", e)))
-            })?;
-            let _ = ftps.quit();
-            filter_glob_entries(&listing, glob_pattern, self.config.ignore_case)
-        } else {
-            let glob_ftp_timeout = self
-                .config
-                .read_timeout
-                .or(self.config.timeout)
-                .unwrap_or(std::time::Duration::from_secs(30));
-            let mut ftp = ut_ftp::FtpClient::new()
-                .with_passive(self.config.ftp.passive)
-                .with_timeout(glob_ftp_timeout)
-                .with_connector(build_ftps_connector(&self.config, self.dns.clone()));
-            let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
-            ftp.connect(&pinned_host, url.port).map_err(|e| {
-                RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e)))
-            })?;
-            ftp.login(&user, &password)
-                .map_err(|_| RetrieveError::Protocol(WgetError::FtpLoginRefused))?;
-            ftp.type_binary().map_err(|e| {
-                RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e)))
-            })?;
-            for dir in &path_segments[..path_segments.len().saturating_sub(1)] {
-                ftp.cwd(dir).map_err(RetrieveError::Ftp)?;
-            }
-            let listing = ftp.list(None).map_err(RetrieveError::Ftp)?;
-            let _ = ftp.quit();
+            let listing = session.list(None).map_err(RetrieveError::Ftp)?;
+            session.quit();
             filter_glob_entries(&listing, glob_pattern, self.config.ignore_case)
         };
 
