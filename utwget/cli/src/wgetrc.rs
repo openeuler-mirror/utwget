@@ -677,30 +677,22 @@ impl WgetrcParser {
                 config.reject_log = Some(PathBuf::from(value));
             }
             "certificate_type" | "certificate-type" | "certificatetype" => {
-                config.tls.cert_type = match value.to_ascii_lowercase().as_str() {
-                    "pem" => ut_core::types::KeyFileType::Pem,
-                    "asn1" => ut_core::types::KeyFileType::Asn1,
-                    "der" => ut_core::types::KeyFileType::Der,
-                    _ => {
-                        return Err(ConfigError::InvalidValue {
+                // 审查 4.1b：单源解析器（此前与 CLI 两侧手写）。
+                config.tls.cert_type =
+                    crate::value_parsers::parse_key_file_type(value).map_err(|reason| {
+                        ConfigError::InvalidValue {
                             option: "certificate-type".to_string(),
-                            reason: format!("unknown value: {}", value),
-                        })
-                    }
-                };
+                            reason,
+                        }
+                    })?;
             }
             "private_key_type" | "private-key-type" | "privatekeytype" => {
-                config.tls.private_key_type = match value.to_ascii_lowercase().as_str() {
-                    "pem" => ut_core::types::KeyFileType::Pem,
-                    "asn1" => ut_core::types::KeyFileType::Asn1,
-                    "der" => ut_core::types::KeyFileType::Der,
-                    _ => {
-                        return Err(ConfigError::InvalidValue {
-                            option: "private-key-type".to_string(),
-                            reason: format!("unknown value: {}", value),
-                        })
-                    }
-                };
+                // 审查 4.1b：单源解析器。
+                config.tls.private_key_type = crate::value_parsers::parse_key_file_type(value)
+                    .map_err(|reason| ConfigError::InvalidValue {
+                        option: "private-key-type".to_string(),
+                        reason,
+                    })?;
             }
             "input_metalink" | "input-metalink" | "inputmetalink" => {
                 config.metalink.input_file = Some(PathBuf::from(value));
@@ -806,37 +798,26 @@ impl WgetrcParser {
             "compression" => {
                 #[cfg(feature = "compression")]
                 {
-                    config.compression = match value.to_ascii_lowercase().as_str() {
-                        "auto" => ut_core::CompressionMode::Auto,
-                        "gzip" => ut_core::CompressionMode::Gzip,
-                        "none" => ut_core::CompressionMode::None,
-                        _ => {
-                            return Err(ConfigError::InvalidValue {
-                                option: key.to_string(),
-                                reason: "must be auto, gzip, or none".to_string(),
-                            })
-                        }
-                    };
+                    // 审查 4.1b：单源解析器（此前与 CLI 两侧手写）。
+                    config.compression = crate::value_parsers::parse_compression_mode(value)
+                        .map_err(|reason| ConfigError::InvalidValue {
+                            option: key.to_string(),
+                            reason,
+                        })?;
                 }
             }
             "progress" => {
-                config.progress.style = match value.to_ascii_lowercase().as_str() {
-                    "bar" => ut_core::ProgressStyle::Bar,
-                    // 审查 §5.4-中3：dot 参数与 CLI 入口一致（此前
-                    // wgetrc 用 spacing:1、CLI 默认 spacing:10，同一选项
-                    // 两个入口参数不同，wgetrc 路径每个点后多一个空格）。
-                    "dot" => ut_core::ProgressStyle::Dot {
-                        bytes_per_dot: 1024,
-                        dots_per_line: 50,
-                        spacing: 10,
-                    },
-                    other => {
-                        return Err(ConfigError::InvalidValue {
+                // 审查 4.1b：单源解析器——wgetrc 路径此前只认 bar/dot
+                //（写 progress = dot:default 会 fatal），CLI 路径支持
+                // 全部参数形式；能力分叉修复（与 CLI 入口一致）。
+                let (style, _) =
+                    crate::value_parsers::parse_progress_style(value).map_err(|reason| {
+                        ConfigError::InvalidValue {
                             option: key.to_string(),
-                            reason: format!("Invalid progress type {}", other),
-                        });
-                    }
-                };
+                            reason,
+                        }
+                    })?;
+                config.progress.style = style;
             }
             "report_speed" => {
                 config.report_bps = value.eq_ignore_ascii_case("bits");

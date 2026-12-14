@@ -567,33 +567,16 @@ fn apply_tls_and_ftp_options(config: &mut ut_core::Config, args: &Args) -> Resul
     }
 
     // Apply certificate/private-key type options
+    // 审查 4.1b：单源解析器（此前与 wgetrc 两侧手写同一 match）。
     if let Some(ref ct) = args.certificate_type {
         // 审查 §4.3-M9：非法取值报错（此前静默回落 Pem）。
-        config.tls.cert_type = match ct.to_ascii_lowercase().as_str() {
-            "pem" => ut_core::types::KeyFileType::Pem,
-            "asn1" => ut_core::types::KeyFileType::Asn1,
-            "der" => ut_core::types::KeyFileType::Der,
-            _ => {
-                return Err(format!(
-                    "Invalid certificate type '{}' (expected pem, asn1 or der)",
-                    ct
-                ))
-            }
-        };
+        config.tls.cert_type = crate::value_parsers::parse_key_file_type(ct)
+            .map_err(|_| format!("Invalid certificate type '{}'", ct))?;
     }
     if let Some(ref pt) = args.private_key_type {
         // 审查 §4.3-M9：非法取值报错（此前静默回落 Pem）。
-        config.tls.private_key_type = match pt.to_ascii_lowercase().as_str() {
-            "pem" => ut_core::types::KeyFileType::Pem,
-            "asn1" => ut_core::types::KeyFileType::Asn1,
-            "der" => ut_core::types::KeyFileType::Der,
-            _ => {
-                return Err(format!(
-                    "Invalid private-key type '{}' (expected pem, asn1 or der)",
-                    pt
-                ))
-            }
-        };
+        config.tls.private_key_type = crate::value_parsers::parse_key_file_type(pt)
+            .map_err(|_| format!("Invalid private-key type '{}'", pt))?;
     }
 
     if let Some(ref sp) = args.secure_protocol {
@@ -899,14 +882,9 @@ fn apply_network_options(config: &mut ut_core::Config, args: &Args) -> Result<()
         if args.no_compression {
             config.compression = ut_core::types::CompressionMode::None;
         } else if let Some(ref mode) = args.compression {
-            config.compression = match mode.to_ascii_lowercase().as_str() {
-                "auto" => ut_core::types::CompressionMode::Auto,
-                "gzip" => ut_core::types::CompressionMode::Gzip,
-                "none" => ut_core::types::CompressionMode::None,
-                _ => {
-                    return Err(format!("unrecognized compression type '{}'", mode));
-                }
-            };
+            // 审查 4.1b：单源解析器。
+            config.compression = crate::value_parsers::parse_compression_mode(mode)
+                .map_err(|_| format!("unrecognized compression type '{}'", mode))?;
         }
     }
 
@@ -989,12 +967,13 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
     // 审查 §4.2-H4：--progress 未给出时不覆盖 wgetrc 的 progress
     // 样式（此前默认 "bar" 无条件冲掉）。force_noscroll 的默认计算
     // （--show-progress 与 tty 状态）不受影响。
-    let force_override = args
-        .progress
-        .as_ref()
-        .and_then(|p| parse_progress_style_full(p).ok().and_then(|r| r.1));
+    let force_override = args.progress.as_ref().and_then(|p| {
+        crate::value_parsers::parse_progress_style(p)
+            .ok()
+            .and_then(|r| r.1)
+    });
     if let Some(ref p) = args.progress {
-        config.progress.style = parse_progress_style_full(p)?.0;
+        config.progress.style = crate::value_parsers::parse_progress_style(p)?.0;
     }
     // 8.3-4: `bar:force` 等显式 force 参数优先于 tty 探测；未给出时
     // 默认按 --show-progress 与 tty 状态决定。
@@ -1271,85 +1250,6 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
         config.proxy.use_proxy = true;
     }
     Ok(())
-}
-
-/// Parse `--progress` values including the colon-parameter forms GNU wget
-/// supports (report 8.3-4):
-///
-/// - `bar[:[force|noscroll]]`
-/// - `dot[:default|binary|mega|bytes=N[,spacing[,lines]]]`
-///
-/// Returns the style plus a `force_noscroll` override (`None` = leave the
-/// tty-based default).
-///
-/// 审查 §4.3-M9：非法类型报错（GNU cmd_spec_progress init.c:1628
-/// "Invalid progress type" → exit 2）——此前未知值静默回落 Bar。
-pub fn parse_progress_style_full(
-    s: &str,
-) -> Result<(ut_core::ProgressStyle, Option<bool>), String> {
-    let lowered = s.to_ascii_lowercase();
-    let (kind, params) = match lowered.split_once(':') {
-        Some((k, p)) => (k, Some(p)),
-        None => (lowered.as_str(), None),
-    };
-
-    match kind {
-        "bar" => {
-            // bar:force → draw even on non-tty (override = Some(false):
-            // force_noscroll cleared); bar:noscroll → Some(true).
-            let force = params.map(|p| !p.split(',').any(|t| t.trim() == "force"));
-            Ok((ut_core::ProgressStyle::Bar, force))
-        }
-        "dot" | "d" => {
-            let mut style = ut_core::ProgressStyle::Dot {
-                bytes_per_dot: 1024,
-                dots_per_line: 50,
-                spacing: 10,
-            };
-            if let Some(p) = params {
-                // dot:default | dot:binary | dot:mega | dot:bytes=N[,spacing[,lines]]
-                if let Some(rest) = p.strip_prefix("bytes=") {
-                    let mut it = rest.split(',');
-                    if let Some(n) = it.next().and_then(|v| v.parse::<usize>().ok()) {
-                        let spacing = it.next().and_then(|v| v.parse::<usize>().ok());
-                        let lines = it.next().and_then(|v| v.parse::<usize>().ok());
-                        style = ut_core::ProgressStyle::Dot {
-                            bytes_per_dot: n,
-                            dots_per_line: lines.unwrap_or(50),
-                            spacing: spacing.unwrap_or(10),
-                        };
-                    }
-                } else if p.contains("binary") {
-                    // 审查 §5.4-高1：GNU progress.c:516-522——8192/16/48。
-                    style = ut_core::ProgressStyle::Dot {
-                        bytes_per_dot: 8192,
-                        dots_per_line: 48,
-                        spacing: 16,
-                    };
-                } else if p.contains("mega") {
-                    // GNU progress.c:524-530——65536/8/48。
-                    style = ut_core::ProgressStyle::Dot {
-                        bytes_per_dot: 65536,
-                        dots_per_line: 48,
-                        spacing: 8,
-                    };
-                } else if p.contains("giga") {
-                    // 审查 §5.4-高1：dot:giga 此前完全未实现——GNU
-                    // progress.c:532-537——1M/8/32。
-                    style = ut_core::ProgressStyle::Dot {
-                        bytes_per_dot: 1 << 20,
-                        dots_per_line: 32,
-                        spacing: 8,
-                    };
-                }
-                // dot:default and anything else keep the defaults.
-            }
-            Ok((style, None))
-        }
-        "none" | "silent" => Ok((ut_core::ProgressStyle::Silent, None)),
-        "verbose" | "v" => Ok((ut_core::ProgressStyle::Verbose, None)),
-        other => Err(format!("Invalid progress type: {}", other)),
-    }
 }
 
 /// Apply `--execute` commands to a configuration object.
