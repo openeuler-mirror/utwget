@@ -1378,8 +1378,36 @@ fn normalize_wgetrc_key(key: &str) -> String {
         "warckeeplog" => "warc-keep-log".to_string(),
         "warcmaxsize" => "warc-max-size".to_string(),
         "warctempdir" => "warc-tempdir".to_string(),
-        _ => key.to_string(),
+        _ => clap_canonical_key(key).unwrap_or_else(|| key.to_string()),
     }
+}
+
+/// Canonical wgetrc key for a clap long-option spelling, derived from the CLI
+/// definition so wgetrc variables that match a long option need no manual
+/// entry. The input is matched with `-`/`_` stripped and lowercased (wgetrc
+/// variables are commonly written without separators).
+fn clap_canonical_key(key: &str) -> Option<String> {
+    use std::sync::OnceLock;
+    static MAP: OnceLock<std::collections::HashMap<String, String>> = OnceLock::new();
+    let map = MAP.get_or_init(|| {
+        let mut m = std::collections::HashMap::new();
+        for long in crate::args::declared_long_options() {
+            m.insert(
+                long.chars()
+                    .filter(|c| *c != '-' && *c != '_')
+                    .collect::<String>()
+                    .to_ascii_lowercase(),
+                long.clone(),
+            );
+        }
+        m
+    });
+    let norm: String = key
+        .chars()
+        .filter(|c| *c != '-' && *c != '_')
+        .collect::<String>()
+        .to_ascii_lowercase();
+    map.get(&norm).cloned()
 }
 
 /// `:` preceded by at least one non-whitespace character, and must not
