@@ -292,10 +292,9 @@ impl Retriever {
             return Ok(true);
         }
 
-        if !self.config.continue_download && !self.config.timestamping {
-            return Ok(false);
-        }
-
+        // 审查 4.2d：此前的 `if !continue && !timestamping { return Ok(false) }`
+        // 与其后的 `Ok(false)` 返回值相同——误导读者以为 -c/-N 在此有
+        // 存在性短路（实际短路只发生在 noclobber）。纯 no-op 已删除。
         Ok(false)
     }
 

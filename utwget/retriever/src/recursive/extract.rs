@@ -62,9 +62,6 @@ pub(super) fn detect_content_type(path: &std::path::Path) -> String {
     }
 }
 
-/// Append a rejected URL to `--reject-log` (parallel worker version of
-/// `log_rejected_url`).
-
 /// Extract links from a downloaded file — the SINGLE implementation used
 /// by both the sequential and the parallel recursive paths (审查 §3.2:
 /// the previous method/free-fn pair had drifted).
