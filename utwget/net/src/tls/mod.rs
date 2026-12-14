@@ -192,4 +192,4 @@ impl TlsConfig {
 }
 
 #[cfg(feature = "tls-rustls")]
-pub use rustls_impl::RustlsConnector;
+pub use rustls_impl::{clear_config_cache, RustlsConnector};

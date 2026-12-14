@@ -46,3 +46,17 @@ pub use xattr::{apply_permissions, get_xattr, set_xattr, FileMetadata, RemotePer
 
 #[cfg(feature = "http2")]
 pub use h2_integration::{should_use_http2, H2Retriever};
+
+/// Reset the process-wide caches and flags so that independent runs within a
+/// single process do not share state: the DNS cache, the TLS ClientConfig
+/// cache, the HTTP/2 connection pool, the WARC writer registry and the stop
+/// flag. Call this between embedded runs (the CLI, running once, need not).
+pub fn reset_process_state() {
+    dns::clear_cache();
+    stop::reset();
+    ut_net::tls::clear_config_cache();
+    #[cfg(feature = "http2")]
+    h2_integration::h2_pool().clear();
+    #[cfg(feature = "warc")]
+    retriever::clear_warc_writers();
+}

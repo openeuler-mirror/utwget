@@ -41,6 +41,14 @@ pub fn dns_cache() -> &'static Mutex<HashMap<DnsCacheKey, DnsCacheEntry>> {
     DNS_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Clear the process-wide DNS cache (for tests or embedding where several
+/// independent runs must not share cached resolutions).
+pub fn clear_cache() {
+    if let Ok(mut cache) = dns_cache().lock() {
+        cache.clear();
+    }
+}
+
 /// Look up a cached DNS entry.
 ///
 /// Returns `Some(addresses)` if a non-stale cache entry exists, `None` otherwise.

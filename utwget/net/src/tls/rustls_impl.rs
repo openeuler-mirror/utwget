@@ -73,6 +73,14 @@ fn config_cache() -> &'static Mutex<std::collections::HashMap<String, ConfigCach
     CONFIG_CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
 }
 
+/// Clear the process-wide TLS ClientConfig cache (for embedding where several
+/// independent runs must not share cached configurations).
+pub fn clear_config_cache() {
+    if let Ok(mut map) = config_cache().lock() {
+        map.clear();
+    }
+}
+
 /// TLS connector using the rustls library.
 ///
 /// This is the primary TLS implementation for the net module. It provides
