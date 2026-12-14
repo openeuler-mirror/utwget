@@ -357,6 +357,24 @@ fn rearrange_short_option_takes_dash_prefixed_value() {
 }
 
 #[test]
+fn rearrange_attached_short_option_value_is_not_a_separate_token() {
+    // `-O-` (stdout) and `-j2` carry their value inline; a trailing attached
+    // value must not be treated as a missing separate argument.
+    assert_eq!(
+        rearrange_args_from(&argv(&["http://a.com", "-O-"])).unwrap(),
+        argv(&["-O-", "http://a.com"])
+    );
+    assert_eq!(
+        rearrange_args_from(&argv(&["http://a.com", "-j2"])).unwrap(),
+        argv(&["-j2", "http://a.com"])
+    );
+    assert_eq!(
+        rearrange_args_from(&argv(&["http://a.com", "-t3"])).unwrap(),
+        argv(&["-t3", "http://a.com"])
+    );
+}
+
+#[test]
 fn positive_flags_are_consumed_into_config() {
     use utwget_cli::app::apply_args;
     use utwget_cli::args::Args;

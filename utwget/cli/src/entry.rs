@@ -140,12 +140,17 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
 
             // Check if this option takes a value
             if short_opts_with_value.contains(&opt_char) {
-                // Vec<char> contains(&char) ok
-                if i + 1 < args.len() {
-                    i += 1;
-                    options.push(args[i].clone());
-                } else {
-                    return Err(format!("option '-{}' requires an argument", opt_char));
+                // An attached value (`-Ovalue`, e.g. `-O-`) already carries its
+                // argument: do not consume the next token. Only a bare `-O`
+                // needs the following token as its value.
+                let attached = arg.len() > 2;
+                if !attached {
+                    if i + 1 < args.len() {
+                        i += 1;
+                        options.push(args[i].clone());
+                    } else {
+                        return Err(format!("option '-{}' requires an argument", opt_char));
+                    }
                 }
             }
         } else {
