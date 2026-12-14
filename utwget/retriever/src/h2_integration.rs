@@ -35,14 +35,22 @@ use ut_http::response::{HeaderMap, HttpResponse};
 /// request to the same host, and enables stream multiplexing (multiple
 /// requests share one connection). Entries are evicted when the cache is
 /// full (LRU-ish: oldest entry dropped).
-static H2_POOL: OnceLock<H2ConnectionPool> = OnceLock::new();
+static H2_POOL: OnceLock<Arc<H2ConnectionPool>> = OnceLock::new();
 
 /// Maximum number of HTTP/2 connections to cache.
 const H2_POOL_MAX_ENTRIES: usize = 8;
 
 /// Returns the process-wide HTTP/2 connection pool.
 pub fn h2_pool() -> &'static H2ConnectionPool {
-    H2_POOL.get_or_init(|| H2ConnectionPool::new(H2_POOL_MAX_ENTRIES))
+    H2_POOL.get_or_init(|| Arc::new(H2ConnectionPool::new(H2_POOL_MAX_ENTRIES)))
+}
+
+/// A shareable handle to the HTTP/2 connection pool (the process-wide one by
+/// default; injectable so a `Retriever` can own an isolated pool).
+pub fn h2_pool_handle() -> Arc<H2ConnectionPool> {
+    H2_POOL
+        .get_or_init(|| Arc::new(H2ConnectionPool::new(H2_POOL_MAX_ENTRIES)))
+        .clone()
 }
 
 /// Pool key for `host:port` under the active TLS policy. Including the policy
@@ -201,6 +209,8 @@ pub struct H2Retriever {
     reusable: bool,
     /// Pool key under which this connection is returned (host + TLS policy).
     pool_key: String,
+    /// The pool this connection belongs to.
+    pool: Arc<H2ConnectionPool>,
 }
 
 impl H2Retriever {
@@ -218,13 +228,17 @@ impl H2Retriever {
     /// # Returns
     ///
     /// An `H2Retriever` if HTTP/2 is supported, or error.
-    pub fn connect(url: &ParsedUrl, config: &Config) -> Result<Self, RetrieveError> {
+    pub fn connect(
+        url: &ParsedUrl,
+        config: &Config,
+        pool: Arc<H2ConnectionPool>,
+    ) -> Result<Self, RetrieveError> {
         let host = url.host.clone();
         let port = url.port;
         let pool_key = h2_pool_key(&host, port, config);
 
         // Try to reuse a pooled HTTP/2 connection first (multiplexing).
-        if let Some(mut client) = h2_pool().take(&pool_key, port) {
+        if let Some(mut client) = pool.take(&pool_key, port) {
             if client.is_healthy() {
                 debug!("reusing pooled HTTP/2 connection to {}:{}", host, port);
                 return Ok(H2Retriever {
@@ -233,6 +247,7 @@ impl H2Retriever {
                     port,
                     reusable: true,
                     pool_key,
+                    pool,
                 });
             }
             debug!(
@@ -268,6 +283,7 @@ impl H2Retriever {
             }
         };
         retriever.pool_key = pool_key;
+        retriever.pool = pool;
         Ok(retriever)
     }
 
@@ -318,6 +334,7 @@ impl H2Retriever {
             port,
             reusable: true,
             pool_key: String::new(),
+            pool: h2_pool_handle(),
         })
     }
 
@@ -524,6 +541,7 @@ impl H2Retriever {
             port,
             reusable: true,
             pool_key: String::new(),
+            pool: h2_pool_handle(),
         })
     }
 
@@ -677,7 +695,7 @@ impl Drop for H2Retriever {
                 "returning HTTP/2 connection to pool for {}:{}",
                 self.host, self.port
             );
-            h2_pool().put(self.pool_key.clone(), self.port, client);
+            self.pool.put(self.pool_key.clone(), self.port, client);
         }
     }
 }
