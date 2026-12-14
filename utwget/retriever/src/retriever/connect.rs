@@ -127,8 +127,9 @@ impl Retriever {
 
         // Single shared resolution pipeline: DNS cache + address-family
         // filter + prefer-family ordering + connect-time SSRF check.
-        let sorted_addresses = crate::dns::resolve_target_addrs(&self.config, host, port)
-            .map_err(RetrieveError::Protocol)?;
+        let sorted_addresses =
+            crate::dns::resolve_target_addrs(&self.config, &self.dns, host, port)
+                .map_err(RetrieveError::Protocol)?;
 
         // Try to connect to each address
         let connect_timeout = self.config.connect_timeout.or(self.config.timeout);

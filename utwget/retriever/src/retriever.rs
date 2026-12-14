@@ -170,6 +170,8 @@ pub struct Retriever {
     last_request_id: Option<String>,
     /// Connection pool for reusing TCP and TLS connections.
     connection_pool: TlsConnectionPool,
+    /// DNS cache handle (process-global by default; injectable for embedding).
+    pub(crate) dns: crate::dns::DnsCache,
     /// 见 `retriever/body.rs::InFlightResponse`。
     inflight: Option<InFlightResponse>,
     transfer_resume_for_bar: Option<u64>,
@@ -372,6 +374,7 @@ impl Retriever {
             #[cfg(feature = "warc")]
             last_request_id: None,
             connection_pool: pool,
+            dns: crate::dns::DnsCache::process_global(),
             inflight: None,
             transfer_resume_for_bar: None,
             retry_resume_from: None,
