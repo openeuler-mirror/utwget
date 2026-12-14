@@ -575,7 +575,7 @@ impl FtpClient {
             resp.text.trim().parse::<u64>().map(Some).map_err(|_| {
                 FtpError::ParseError(format!("cannot parse SIZE response: {}", resp.text))
             })
-        } else if resp.text.starts_with("550") {
+        } else if resp.code == 550 {
             // 550 = 文件不存在（与 RETR 的 FileNotFound→exit 8 映射一致）。
             Err(FtpError::FileNotFound(format!("SIZE {}", filename)))
         } else {
@@ -615,7 +615,7 @@ impl FtpClient {
             parse_ftp_timestamp(ts)
                 .map(Some)
                 .ok_or_else(|| FtpError::ParseError(format!("cannot parse MDTM response: {}", ts)))
-        } else if resp.text.starts_with("550") {
+        } else if resp.code == 550 {
             Err(FtpError::FileNotFound(format!("MDTM {}", filename)))
         } else {
             Ok(None)

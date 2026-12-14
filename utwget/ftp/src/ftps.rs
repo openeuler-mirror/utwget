@@ -1012,7 +1012,7 @@ impl FtpsClient {
             resp.text.trim().parse::<u64>().map(Some).map_err(|_| {
                 FtpError::ParseError(format!("cannot parse SIZE response: {}", resp.text))
             })
-        } else if resp.text.starts_with("550") {
+        } else if resp.code == 550 {
             // 550 = 文件不存在（与 RETR 的 FileNotFound→exit 8 映射
             // 一致）。
             // 的 550→FileNotFound 修复（client.rs），-N 会把文件缺失
@@ -1066,7 +1066,7 @@ impl FtpsClient {
                 Some(dt) => Ok(Some(dt)),
                 None => Ok(None),
             }
-        } else if resp.text.starts_with("550") {
+        } else if resp.code == 550 {
             Err(FtpError::FileNotFound(format!("MDTM {}", filename)))
         } else {
             Ok(None)
