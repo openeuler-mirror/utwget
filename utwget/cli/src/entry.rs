@@ -408,28 +408,10 @@ pub fn apply_cli_positional(config: &mut ut_core::Config, argv: &[String]) -> Re
             };
             crate::app::apply_args(config, &seg_args)?;
         }
-        for cmd in &e_cmds {
-            let parts: Vec<&str> = cmd.splitn(2, '=').collect();
-            if parts.len() != 2 {
-                return Err(format!(
-                    "invalid --execute command \"{}\" (expected key=value)",
-                    cmd
-                ));
-            }
-            let key = parts[0].trim();
-            let value = parts[1].trim();
-            let v = value.trim();
-            let is_true = v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("yes") || v == "1";
-            let is_false =
-                v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("no") || v == "0";
-            let result = if is_true || is_false {
-                crate::wgetrc::WgetrcParser::apply_onoff(key, is_true, config)
-            } else {
-                crate::wgetrc::WgetrcParser::apply_set(key, value, config)
-            };
-            if let Err(e) = result {
-                return Err(e.to_string());
-            }
+        // 审查 4.1c：-e 应用逻辑此前与 apply_execute_commands 逐行
+        // 重复（同一 splitn/on/yes/1 语义两份维护）——收敛到单源。
+        if !e_cmds.is_empty() {
+            crate::app::apply_execute_commands(config, &e_cmds)?;
         }
     }
     Ok(())
