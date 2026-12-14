@@ -131,10 +131,14 @@ pub(crate) fn apply_file_timestamp(path: &Path, dt: chrono::DateTime<chrono::Utc
 ///
 /// Supports both `filename="..."` and `filename*=...` formats (RFC 6266).
 pub fn parse_content_disposition(header: &str) -> Option<String> {
-    let header_lower = header.to_lowercase();
+    // Locate parameters case-insensitively. `to_ascii_lowercase` preserves the
+    // byte length of the original for every input (only ASCII A–Z change), so
+    // byte offsets found here index the original `header` safely; values are
+    // sliced from `header`, never from the lowercased copy.
+    let header_lower = header.to_ascii_lowercase();
 
     if let Some(pos) = header_lower.find("filename*") {
-        let rest = &header_lower[pos + 9..];
+        let rest = &header[pos + 9..];
         let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '=');
         if let Some(encoded) = parse_rfc5987_value(rest) {
             // Apply the same path-separator stripping as the plain branch:
@@ -150,7 +154,7 @@ pub fn parse_content_disposition(header: &str) -> Option<String> {
     }
 
     if let Some(pos) = header_lower.find("filename") {
-        let rest = &header_lower[pos + 8..];
+        let rest = &header[pos + 8..];
         if rest.starts_with('*') {
             return None;
         }

@@ -1391,6 +1391,25 @@ fn test_parse_content_disposition_filename() {
 }
 
 #[test]
+fn test_parse_content_disposition_preserves_case() {
+    use ut_retriever::utils::parse_content_disposition;
+    // The parameter name is matched case-insensitively, but the value must be
+    // returned verbatim (previously the whole header was lowercased).
+    assert_eq!(
+        parse_content_disposition("attachment; filename=\"Report-Q3.PDF\""),
+        Some("Report-Q3.PDF".to_string())
+    );
+    assert_eq!(
+        parse_content_disposition("ATTACHMENT; FILENAME=\"MixedCase.TXT\""),
+        Some("MixedCase.TXT".to_string())
+    );
+    assert_eq!(
+        parse_content_disposition("attachment; filename*=UTF-8''Camel%20Case.txt"),
+        Some("Camel Case.txt".to_string())
+    );
+}
+
+#[test]
 fn test_content_type_checks() {
     use ut_retriever::types::{content_type_is_css, content_type_is_html, content_type_is_xml};
     assert!(content_type_is_html(Some("text/html")));
