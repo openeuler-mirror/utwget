@@ -572,7 +572,8 @@ fn execute_commands_apply_at_position() {
         .map(|s| s.to_string())
         .collect();
     let mut config = Config::default();
-    apply_cli_positional(&mut config, &argv).unwrap();
+    let full = utwget_cli::args::Args::try_parse_from(&argv).unwrap();
+    apply_cli_positional(&mut config, &argv, &full).unwrap();
     assert_eq!(config.tries, 1);
 
     // `--tries=1 -e tries=5` → GNU 语义 tries=5（-e 位置在后）。
@@ -581,6 +582,7 @@ fn execute_commands_apply_at_position() {
         .map(|s| s.to_string())
         .collect();
     let mut config = Config::default();
-    apply_cli_positional(&mut config, &argv).unwrap();
+    let full = utwget_cli::args::Args::try_parse_from(&argv).unwrap();
+    apply_cli_positional(&mut config, &argv, &full).unwrap();
     assert_eq!(config.tries, 5);
 }
