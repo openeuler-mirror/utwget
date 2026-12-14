@@ -292,11 +292,41 @@ impl WarcWriterImpl {
         server_ip: Option<&str>,
         concurrent_to: Option<String>,
     ) -> Result<()> {
-        use sha1::{Digest as _, Sha1};
+        let (payload_digest, block_digest, body_len) = Self::compute_response_digests(
+            self.digest_enabled,
+            http_version,
+            status_code,
+            headers,
+            body_file,
+        )
+        .map_err(WarcError::Io)?;
+        self.write_response_streaming_prepared(
+            url,
+            http_version,
+            status_code,
+            headers,
+            body_file,
+            content_type,
+            date,
+            server_ip,
+            concurrent_to,
+            payload_digest,
+            block_digest,
+            body_len,
+        )
+    }
 
-        // `payload_head` is the response head + blank line; the block is
-        // `payload_head` followed by the body. Compute both digests in a
-        // single streaming pass over the body file.
+    /// Compute the response payload digest, block digest and body length by
+    /// reading `body_file` once. Pure (no writer state), so callers can run it
+    /// outside a shared-writer lock.
+    pub fn compute_response_digests(
+        digest_enabled: bool,
+        http_version: &str,
+        status_code: u16,
+        headers: &[u8],
+        body_file: &mut std::fs::File,
+    ) -> std::io::Result<(Option<String>, Option<String>, u64)> {
+        use sha1::{Digest as _, Sha1};
         let payload_head = Self::build_response_payload(http_version, status_code, headers, b"");
         let mut payload_hasher = Sha1::new();
         let mut block_hasher = Sha1::new();
@@ -313,17 +343,39 @@ impl WarcWriterImpl {
             block_hasher.update(&buf[..n]);
             body_len += n as u64;
         }
-        let (payload_digest_opt, block_digest) = if self.digest_enabled {
-            (
+        if digest_enabled {
+            Ok((
                 Some(format!(
                     "sha1:{}",
                     base32_encode(&payload_hasher.finalize())
                 )),
                 Some(format!("sha1:{}", base32_encode(&block_hasher.finalize()))),
-            )
+                body_len,
+            ))
         } else {
-            (None, None)
-        };
+            Ok((None, None, body_len))
+        }
+    }
+
+    /// Like [`Self::write_response_streaming`] but with the digests and body
+    /// length precomputed via [`Self::compute_response_digests`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_response_streaming_prepared(
+        &mut self,
+        url: &str,
+        http_version: &str,
+        status_code: u16,
+        headers: &[u8],
+        body_file: &mut std::fs::File,
+        content_type: &str,
+        date: chrono::DateTime<Utc>,
+        server_ip: Option<&str>,
+        concurrent_to: Option<String>,
+        payload_digest_opt: Option<String>,
+        block_digest: Option<String>,
+        body_len: u64,
+    ) -> Result<()> {
+        let payload_head = Self::build_response_payload(http_version, status_code, headers, b"");
         let payload_digest = payload_digest_opt.clone().unwrap_or_default();
 
         // dedup 命中 → revisit（与 write_response 相同路径）。
