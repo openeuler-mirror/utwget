@@ -43,7 +43,8 @@ pub(crate) fn classify_read_error(e: &std::io::Error, context: &str) -> WgetErro
 }
 
 /// Result of streaming a response body to disk.
-pub(crate) struct BodyReadResult {
+#[doc(hidden)]
+pub struct BodyReadResult {
     /// Number of bytes written (after de-chunking / decompression where applicable).
     pub bytes: u64,
     /// CL 分支置 true：连接按 CL 定界读满但未做超发探测（探测需
@@ -171,7 +172,8 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
 ///
 /// The body is terminated by the connection closing (close-delimited body),
 /// so the connection can never be reused afterwards.
-fn read_until_eof<R: Read, W: Write + ?Sized>(
+#[doc(hidden)]
+pub fn read_until_eof<R: Read, W: Write + ?Sized>(
     reader: &mut R,
     writer: &mut W,
     progress: &mut dyn ProgressDisplay,
@@ -381,52 +383,5 @@ impl std::io::Write for CappedBodyWriter<'_> {
 
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod quota_mid_transfer_tests {
-    use super::read_until_eof;
-    use crate::progress_port::NoopProgress;
-    use crate::types::RetrieveError;
-
-    /// 回归（审查 P2-3.4）：配额闭包在读循环中中止（GNU wget 语义）
-    /// ——此前配额只在传输完成后检查，单个超大下载可整体超出
-    /// --quota（文件已落盘）。
-    #[test]
-    fn quota_check_aborts_mid_transfer() {
-        let data = vec![0x41u8; 3 * 64 * 1024]; // 3 个 IO_BUFFER 块
-        let mut reader = std::io::Cursor::new(data);
-        let mut writer: Vec<u8> = Vec::new();
-        let mut progress = NoopProgress;
-        // 会话配额 100KB：首个 64KB 块后即超限中止。
-        let quota = |received: u64| -> Result<(), RetrieveError> {
-            if received >= 100 * 1024 {
-                Err(RetrieveError::Quota)
-            } else {
-                Ok(())
-            }
-        };
-        let err = match read_until_eof(&mut reader, &mut writer, &mut progress, 0, Some(&quota)) {
-            Err(RetrieveError::Quota) => true,
-            _ => panic!("must abort mid-transfer with Quota, got a different outcome"),
-        };
-        assert!(err);
-        assert!(
-            writer.len() < 3 * 64 * 1024,
-            "transfer must stop before the full body: {}",
-            writer.len()
-        );
-    }
-
-    #[test]
-    fn quota_check_none_completes() {
-        let data = vec![0x41u8; 64 * 1024];
-        let mut reader = std::io::Cursor::new(data.clone());
-        let mut writer: Vec<u8> = Vec::new();
-        let mut progress = NoopProgress;
-        let result = read_until_eof(&mut reader, &mut writer, &mut progress, 0, None).unwrap();
-        assert_eq!(result.bytes as usize, data.len());
-        assert_eq!(writer, data);
     }
 }

@@ -1336,4 +1336,3 @@ impl Default for FtpClient {
         Self::new()
     }
 }
-

@@ -17,7 +17,7 @@ use ut_core::WgetError;
 impl Retriever {
     /// Shared retry loop for `retrieve_with_retry` /
     /// `retrieve_new_chain_with_retry`.
-    pub(crate) fn retry_loop(
+    pub(super) fn retry_loop(
         &mut self,
         url: &str,
         reset_chain: bool,
@@ -126,7 +126,8 @@ impl Retriever {
     ///   的 [0.5×wait, 1.5×wait) 抖动只作用于 count==1 的**检索之间**
     ///   等待——递归循环的 per-URL 等待（recursive.rs run_worker_loop）
     ///   已实现该抖动；此前本函数把抖动错误应用到每次重试）。
-    pub(crate) fn calculate_backoff(&self, attempt: u32) -> Duration {
+    #[doc(hidden)]
+    pub fn calculate_backoff(&self, attempt: u32) -> Duration {
         // `attempt` is 0-based here; wget's `count` is the 1-based retry
         // number, so count = attempt + 2 for a retry sleep.
         let count = attempt + 2;
@@ -142,64 +143,5 @@ impl Retriever {
         // 重试（count>1）恒用精确 --wait——随机抖动仅属于检索之间
         // 的等待（retr.c:1355-1359 `if (!opt.random_wait || count > 1)`）。
         self.config.wait.unwrap_or(Duration::ZERO)
-    }
-}
-
-/// 审查 §4.3-M4/L1：重试退避语义回归。
-#[cfg(test)]
-mod backoff_tests {
-    use super::Retriever;
-    use crate::progress_port::NoopProgress;
-    use std::sync::Arc;
-    use ut_core::Config;
-
-    fn r(config: Config) -> Retriever {
-        Retriever::new(Arc::new(config), Box::new(NoopProgress))
-    }
-
-    #[test]
-    fn retry_backoff_uses_exact_wait_not_jitter() {
-        // GNU retr.c:1355-1359：重试（count>1）用精确 --wait；抖动只
-        // 作用于检索之间的等待（递归循环已实现）。
-        let config = Config {
-            wait: Some(std::time::Duration::from_secs(7)),
-            random_wait: true,
-            // Config 默认 wait_retry=Some(10s)（GNU init.c:479）——
-            // 本用例验证 --wait 分支，显式清空。
-            wait_retry: None,
-            ..Default::default()
-        };
-        let retriever = r(config);
-        assert_eq!(
-            retriever.calculate_backoff(0),
-            std::time::Duration::from_secs(7)
-        );
-        assert_eq!(
-            retriever.calculate_backoff(3),
-            std::time::Duration::from_secs(7)
-        );
-    }
-
-    #[test]
-    fn waitretry_linear_backoff_unchanged() {
-        let config = Config {
-            wait_retry: Some(std::time::Duration::from_secs(10)),
-            ..Default::default()
-        };
-        let retriever = r(config);
-        // count = attempt + 2：attempt 0 → 1s，attempt 2 → 3s，
-        // 超过 waitretry 封顶 10s。
-        assert_eq!(
-            retriever.calculate_backoff(0),
-            std::time::Duration::from_secs(1)
-        );
-        assert_eq!(
-            retriever.calculate_backoff(2),
-            std::time::Duration::from_secs(3)
-        );
-        assert_eq!(
-            retriever.calculate_backoff(20),
-            std::time::Duration::from_secs(10)
-        );
     }
 }

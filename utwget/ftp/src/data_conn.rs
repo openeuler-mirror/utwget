@@ -706,4 +706,3 @@ fn parse_epsv_response(text: &str) -> Result<EpsvAddr, FtpCommandError> {
         ))),
     }
 }
-

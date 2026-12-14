@@ -704,13 +704,13 @@ use body::InFlightResponse;
 
 mod body;
 mod connect;
-mod fs_sink;
+pub mod fs_sink;
 mod http_flow;
-mod retry;
+pub mod retry;
 mod session;
 mod ui;
 mod warc_sink;
-mod wire;
+pub mod wire;
 
 use self::session::SessionContext;
 
@@ -824,7 +824,8 @@ impl Retriever {
 
     /// Record `bytes` downloaded: into the local counter (reporting) and,
     /// when sharing is enabled, into the shared session counter (quota).
-    pub(crate) fn add_downloaded(&mut self, bytes: u64) {
+    #[doc(hidden)]
+    pub fn add_downloaded(&mut self, bytes: u64) {
         self.total_downloaded += bytes;
         if let Some(shared) = &self.shared_downloaded {
             shared.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
@@ -1029,60 +1030,6 @@ fn split_request_wire(wire: &[u8]) -> (&[u8], &[u8]) {
         &wire[line_end + 2..head_end + 2],
         &wire[(head_end + 4).min(wire.len())..],
     )
-}
-
-#[cfg(test)]
-mod shared_downloaded_tests {
-    use super::Retriever;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::sync::Arc;
-
-    fn silent_retriever() -> Retriever {
-        let progress = Box::new(crate::progress_port::NoopProgress);
-        Retriever::new(Arc::new(ut_core::Config::default()), progress)
-    }
-
-    /// 回归（审查高危#2）：并行 worker 必须共享会话级字节计数，
-    /// 否则 N 个 worker 各自对比 --quota，总量可达 N×quota。
-    #[test]
-    fn session_downloaded_aggregates_shared_counter() {
-        let shared = Arc::new(AtomicU64::new(0));
-        let mut r1 = silent_retriever();
-        let mut r2 = silent_retriever();
-        r1.set_shared_downloaded(shared.clone());
-        r2.set_shared_downloaded(shared.clone());
-
-        // 两个 worker 各下载 700/300 字节：会话总量必须反映两者之和。
-        r1.add_downloaded(700);
-        r2.add_downloaded(300);
-
-        assert_eq!(r1.session_downloaded(), 1000);
-        assert_eq!(r2.session_downloaded(), 1000);
-        // 本地计数仍按 worker 分开（供统计上报）。
-        assert_eq!(r1.total_downloaded(), 700);
-        assert_eq!(r2.total_downloaded(), 300);
-        assert_eq!(shared.load(Ordering::Relaxed), 1000);
-    }
-
-    #[test]
-    fn set_shared_downloaded_carries_over_prior_local_bytes() {
-        let shared = Arc::new(AtomicU64::new(0));
-        let mut r = silent_retriever();
-        r.add_downloaded(50);
-        // 共享计数建立时，先前已下载的字节并入会话总量，保持单调。
-        r.set_shared_downloaded(shared.clone());
-        assert_eq!(r.session_downloaded(), 50);
-        r.add_downloaded(10);
-        assert_eq!(r.session_downloaded(), 60);
-        assert_eq!(shared.load(Ordering::Relaxed), 60);
-    }
-
-    #[test]
-    fn without_sharing_session_equals_local() {
-        let mut r = silent_retriever();
-        r.add_downloaded(42);
-        assert_eq!(r.session_downloaded(), r.total_downloaded());
-    }
 }
 
 #[cfg(all(test, feature = "warc"))]
