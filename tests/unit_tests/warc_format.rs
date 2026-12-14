@@ -299,7 +299,6 @@ fn test_warc_header_serialize_crlf_line_endings() {
 
 #[test]
 fn test_warcinfo_content_type() {
-    // warcinfo 记录使用 application/warc-fields（对齐 wget warc.c:796）
     let ct = format::warcinfo_content_type();
     assert_eq!(ct, "application/warc-fields");
 }

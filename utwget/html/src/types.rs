@@ -78,7 +78,6 @@ pub trait ContentExtractor: Send {
 /// `table/td/th[background]`, `applet[code]` 等被提取并下载却不被
 /// 转换——-k 后这些资源仍指向远程 URL，离线浏览损坏。
 ///
-/// wget 对照：tag_url_attributes 表（html-url.c:141-169），一个 tag
 /// 可对应多个属性。`meta[content]` 与 `base[href]` 在提取侧有专门
 /// 的条件逻辑；转换侧对它们跳过改写（见 converter 的 handler）。
 pub const URL_ATTR_MAP: &[(&str, &str)] = &[

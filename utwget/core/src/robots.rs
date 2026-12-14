@@ -279,14 +279,12 @@ impl RobotParser {
         };
 
         // 对 "Allow: /tmp" + "Disallow: /tmp/x" 这类组合，两种策略对
-        // /tmp/x 的结论相反。此处对齐 wget：首条匹配决定结果。
         for rule in &group.rules {
             if path_matches_rule(path, &rule.path) {
                 return Some(rule.allow);
             }
         }
 
-        // 无匹配规则：允许（res.c 默认 allow）。
         Some(true)
     }
 
@@ -365,8 +363,6 @@ impl RobotParser {
 /// An empty pattern matches everything. The `*` in the pattern is treated
 /// as a literal character (not a wildcard) per the robots.txt specification.
 /// If the pattern ends with `/`, it matches any path that starts with that prefix.
-/// The pattern matches if it is a pure byte-prefix of the path (wget
-/// res.c matches(): `Disallow: /docu` blocks `/document`).
 ///
 /// Both path and pattern are percent-decoded before comparison (RFC 4748).
 fn path_matches_rule(path: &str, pattern: &str) -> bool {

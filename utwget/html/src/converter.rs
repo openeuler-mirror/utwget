@@ -370,7 +370,6 @@ impl LinkConverter {
     ///
     /// URLs that are not in the download mapping (i.e. not downloaded) are
     /// converted to absolute URLs so that links still work online, matching
-    /// GNU wget's `CO_CONVERT_TO_COMPLETE` behavior (convert.c:353-373).
     ///
     /// # Arguments
     ///
@@ -571,7 +570,6 @@ impl LinkConverter {
                                     if let Some(local_path) = url_to_local_clone.get(lookup) {
                                         // Found in download map. With
                                         // --convert-file-only only the basename
-                                        // is rewritten (GNU wget convert.c:331
                                         // CO_CONVERT_BASENAME_ONLY); otherwise a
                                         // relative path from the current file's
                                         // directory is computed (offline browsing
@@ -602,7 +600,6 @@ impl LinkConverter {
                                             relative_path(&current_dir_owned, target)
                                         };
                                         if let Some(ref frag) = fragment {
-                                            // GNU wget convert.c re-attaches the
                                             // fragment to the local link.
                                             rel.push('#');
                                             rel.push_str(frag);
@@ -721,7 +718,6 @@ pub(crate) fn detect_charset_from_meta(bytes: &[u8]) -> Option<String> {
 
 /// Compute a relative path from `from_dir` to `to_path`.
 ///
-/// This mirrors GNU wget's `construct_relative()` (convert.c:411-447):
 /// given the directory containing the current HTML file and the target
 /// file path (both relative to the download root), produce a relative
 /// path like `../subdir/page.html` that works when browsing offline.

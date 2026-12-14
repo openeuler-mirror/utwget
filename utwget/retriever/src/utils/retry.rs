@@ -17,7 +17,6 @@ pub fn is_retryable(err: &RetrieveError, config: &Config) -> bool {
             }
             match e {
                 // 连接建立阶段 IO 错误（SocketError，含 ECONNREFUSED）：
-                // wget 默认不重试拒连，--retry-connrefused 才开。
                 WgetError::SocketError(_) | WgetError::ConnectionRefused => {
                     config.retry_connrefused
                 }

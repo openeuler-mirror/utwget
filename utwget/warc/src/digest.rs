@@ -2,11 +2,7 @@ use sha1::Digest;
 
 use crate::Result;
 
-/// Encode a byte slice as lowercase base32 (RFC 4648), matching GNU wget's
-/// `base32_encode` (warc.c:587-600).
 ///
-/// GNU wget writes WARC digests as `sha1:<base32>`, not `sha1:<hex>`. Using
-/// hex makes utwget's WARC output incompatible with wget and breaks
 /// `--warc-dedup` cross-tool dedup.
 const BASE32_ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
@@ -27,7 +23,6 @@ pub fn base32_encode(data: &[u8]) -> String {
         let idx = ((buffer << (5 - bits)) & 0x1f) as usize;
         result.push(BASE32_ALPHABET[idx] as char);
     }
-    // No padding (wget doesn't pad either).
     result
 }
 
@@ -36,7 +31,6 @@ pub fn base32_encode(data: &[u8]) -> String {
 /// WARC records require a `WARC-Block-Digest` header containing a SHA-1
 /// hash of the block content. This struct wraps the `sha1::Sha1` hasher
 /// and provides a convenient interface for incremental updates and
-/// finalization into the standard `sha1:<base32>` format (wget warc_base32_sha1_digest).
 pub struct WarcDigest {
     /// The underlying SHA-1 hasher instance.
     sha1: sha1::Sha1,
@@ -92,7 +86,6 @@ impl WarcDigest {
     ///
     /// # Returns
     ///
-    /// A string in the format `sha1:<base32-checksum>`, matching GNU wget.
     pub fn finalize(&self) -> String {
         let hash = self.sha1.clone().finalize();
         format!("sha1:{}", base32_encode(&hash))
@@ -111,7 +104,6 @@ impl WarcDigest {
 ///
 /// # Returns
 ///
-/// A string in the format `sha1:<base32-checksum>`, matching GNU wget.
 pub fn compute_sha1(data: &[u8]) -> String {
     let mut hasher = sha1::Sha1::new();
     hasher.update(data);

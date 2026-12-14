@@ -90,7 +90,6 @@ pub fn compute_adjusted_path(path: &Path, desired_ext: &str) -> Option<PathBuf> 
     if already_has {
         return None;
     }
-    // Append the desired extension to the full file name (GNU wget appends,
     // e.g. `file.txt` -> `file.txt.html`, `index` -> `index.html`).
     let mut new_path = path.as_os_str().to_owned();
     new_path.push(desired_ext);
@@ -204,7 +203,6 @@ fn parse_rfc5987_value(value: &str) -> Option<String> {
 ///
 /// 丢弃前导点的旧规则随之移除，安全性不回退：路径穿越依赖分隔符，
 /// 而 `safe_filename` 将分隔符替换为 `_` 且 "."/".." 整串换占位符
-/// （GNU wget 也不 trim CD 前导点，unix 隐藏文件名合法）。
 #[doc(hidden)]
 pub fn sanitize_filename(filename: &str) -> String {
     let sanitized = ut_core::utils::safe_filename(filename);

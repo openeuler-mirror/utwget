@@ -1,6 +1,5 @@
 //!
 //! 此前 --ciphers 中的未知算法名被静默跳过，全部未匹配时仅告警并
-//! 回落默认套件——用户以为套件已被限制，实际没有（wget 把垃圾
 //! 优先级字符串交给 GnuTLS 解析，解析失败即硬失败）。
 
 use ut_core::config::TlsConfig as CoreTlsConfig;
@@ -96,7 +95,6 @@ fn pinnedpubkey_public_key_pem_file_is_accepted() {
         "PEM public key file pin must build: {result:?}"
     );
 
-    // 裸路径形式（curl/wget 同样接受）
     let result = RustlsConnector::build_config(&tls_with_pin(&path.display().to_string()));
     assert!(result.is_ok(), "bare-path pin must build: {result:?}");
 }

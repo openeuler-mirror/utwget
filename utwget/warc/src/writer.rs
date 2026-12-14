@@ -16,9 +16,7 @@ use crate::{format_date, format_record_id, generate_uuid_v4, Result, WarcError};
 
 /// Open a file for writing with default umask-derived permissions.
 ///
-/// GNU wget creates WARC files with plain fopen (umask applies,
 /// typically 0644); forcing 0600 made utwget's WARC files differ from
-/// wget's on the same system . The WARC file does not
 /// embed credentials (cookies/passwords are never written), so the
 /// tighter mode is unnecessary.
 pub(super) fn create_restricted_file(path: &Path) -> std::io::Result<File> {
@@ -73,20 +71,16 @@ pub struct WarcWriterImpl {
     /// Start offset of the most recently written record in the current file
     /// (compressed offset when gzip is enabled) — the CDX `offset` field.
     last_record_offset: u64,
-    /// CDX dedup table (--warc-dedup, M: mirrors GNU wget's
     /// warc_cdx_dedup_table): payload digest (sha1:base32) → (uuid, date)
     /// of the original response record. Loaded from a prior CDX file.
-    /// CDX dedup 表：键 = "{url}\n{payload-digest}"（wget
     /// §4.7-M5(b)：仅 digest 匹配会让不同 URL 的相同 payload（同一
     /// 404 页/统计像素）误写 revisit。
     dedup_table: std::collections::HashMap<String, (String, String)>,
     /// payload digest → original target URI (for revisit WARC-Target-URI).
     dedup_urls: std::collections::HashMap<String, String>,
     /// UUID of the warcinfo record for the current file; written as
-    /// WARC-Warcinfo-ID on subsequent records (wget warc.c:262-264).
     warcinfo_id: Option<String>,
     /// All WARC file names produced by this writer (for the MANIFEST
-    /// metadata record, --warc-keep-log, wget warc.c:1215-1260).
     produced_files: Vec<String>,
     /// Whether to write metadata records on close (--warc-keep-log).
     keep_log: bool,
@@ -260,7 +254,6 @@ impl WarcWriterImpl {
     ///
     /// Increments the file counter and creates a new file with the appropriate
     /// name and extension. Writes a warcinfo record as the first record in
-    /// every file, matching GNU wget (warc.c warc_start_new_file).
     ///
     /// # Errors
     ///
@@ -297,8 +290,6 @@ impl WarcWriterImpl {
         self.file = Some(Box::new(raw));
         self.current_size = 0;
 
-        // GNU wget writes a warcinfo record at the start of EVERY file in
-        // the WARC set (warc.c warc_start_new_file), not just the first.
         self.write_warcinfo()?;
 
         Ok(())
@@ -309,8 +300,6 @@ impl WarcWriterImpl {
     /// The warcinfo record contains metadata about the WARC file including
     /// software version, format specification, and any user-defined headers.
     /// Content-Type is `application/warc-fields` and the format version is
-    /// `WARC File Format 1.0`, matching GNU wget (warc.c:796,806). The
-    /// warcinfo record is not added to the CDX index (wget only indexes
     /// response records).
     ///
     /// # Errors
@@ -371,7 +360,6 @@ impl WarcWriterImpl {
     /// Checks if the record would exceed the maximum file size and rotates
     /// the file if necessary. With gzip enabled the ENTIRE record (header +
     /// content block + separator) is written as a single gzip member —
-    /// matching GNU wget (warc.c warc_write_start_record / end_record, "We
     /// start a new gzip stream for each record") — so a `.warc.gz` file is a
     /// valid multi-member gzip stream and `Content-Length` counts the
     /// *uncompressed* block size. Without gzip the record is written as-is.
@@ -399,14 +387,12 @@ impl WarcWriterImpl {
         }
 
         // The record's start offset in the file (compressed offset when gzip
-        // is enabled) — used as the CDX `offset` field, matching wget's
         // ftello(warc_current_file) semantics.
         self.last_record_offset = self.current_size;
 
         let header_bytes = header.serialize();
         if self.gzip_enabled {
             // One gzip member per record: header + block + separator go
-            // through the compressor together (warc.c warc_write_buffer).
             let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
             encoder.write_all(&header_bytes).map_err(WarcError::Io)?;
             encoder.write_all(content).map_err(WarcError::Io)?;
@@ -449,7 +435,6 @@ impl WarcWriterImpl {
 
     /// Build the WARC response record payload.
     ///
-    /// GNU wget stores only the actual HTTP response (status line + response
     /// headers + body) in the response record. The request is a separate
     /// *request* record.
     fn build_response_payload(
@@ -484,16 +469,13 @@ impl WarcWriterImpl {
 
     /// Adds an entry to the CDX index.
     ///
-    /// Reproduces GNU wget's CDX line format exactly (warc.c:1412-1416):
     ///
     /// ```text
     /// url ts url mime response_code checksum redirect - offset filename record_uuid
     /// ```
     ///
     /// where `ts` is the 14-digit timestamp (`YYYYmmddHHMMSS`), `checksum` is
-    /// the payload digest with the `sha1:` prefix stripped (warc.c:1400-1403),
     /// and `offset` is the record's start offset in the (possibly compressed)
-    /// WARC file. Only response records are indexed (warc.c:1563-1566).
     ///
     /// # Arguments
     ///
@@ -532,7 +514,6 @@ impl WarcWriterImpl {
             header.target_uri.clone()
         };
         // 14-digit CDX timestamp: "YYYY-mm-ddTHH:MM:SSZ" → "YYYYmmddHHMMSS"
-        // (warc.c:1384-1394 strips '-', 'T', ':' and the trailing 'Z').
         let ts: String = header.date.chars().filter(|c| c.is_ascii_digit()).collect();
         // clippy（min/max 恒定结果）：截断到 14 位——不足时 0 填充已
         // 保证长度 >= 14。
@@ -606,7 +587,6 @@ impl WarcWriterImpl {
     }
 
     /// Like [`make_header`] but with the server IP for WARC-IP-Address
-    /// (warc.c:448-455) and the warcinfo/file names for WARC-Warcinfo-ID.
     #[allow(clippy::too_many_arguments)]
     fn make_header_with_ip(
         &self,
@@ -635,7 +615,6 @@ impl WarcWriterImpl {
             payload_digest,
             // WARC-Block-Digest: computed over the block content (the bytes
             // as stored, possibly compressed). Required by ISO 28500 §5.10.
-            // GNU wget always writes this when digests are enabled (warc.c:622-624).
             block_digest,
             ip_address,
             warcinfo_id: self.warcinfo_id.clone(),
@@ -717,9 +696,7 @@ impl WarcWriterImpl {
         payload.extend_from_slice(crlf);
         payload.extend_from_slice(body);
 
-        // GNU wget's request records carry no digests and use
         // application/http;msgtype=request regardless of compression
-        // (warc.c warc_write_request_record); the record itself is
         // compressed as a whole at the write_record level.
         let header = self.make_header(
             WarcRecordType::Request,
@@ -783,7 +760,6 @@ impl WarcWriterImpl {
     }
 
     /// §4.7-M2）：response 记录指向配对 request 记录的 UUID——replay
-    /// 工具靠它关联请求/响应对（wget 每条 response 写，warc.c:1549）。
     #[allow(clippy::too_many_arguments)]
     pub fn write_response_linked(
         &mut self,
@@ -797,8 +773,6 @@ impl WarcWriterImpl {
         server_ip: Option<&str>,
         concurrent_to: Option<String>,
     ) -> Result<()> {
-        // CDX deduplication (--warc-dedup, mirrors GNU wget
-        // warc_write_response_record warc.c:1498-1523): when the payload
         // digest matches an entry in the dedup table (loaded from a prior
         // CDX file), write a revisit record instead of a full duplicate.
         if !self.dedup_table.is_empty() {
@@ -830,8 +804,6 @@ impl WarcWriterImpl {
 
         let payload = Self::build_response_payload(http_version, status_code, headers, body);
         // Content-Type is always application/http;msgtype=response for
-        // response records (warc.c:1556); the entity MIME goes to the CDX
-        // index instead (warc.c:1563-1566).
         let mut header = self.make_header(
             WarcRecordType::Response,
             url,
@@ -839,7 +811,6 @@ impl WarcWriterImpl {
             payload.len() as u64,
             format_date(date),
             // WARC-Payload-Digest covers the response BODY only
-            // (warc_sha1_stream_with_payload, warc.c:1508-1510).
             self.payload_digest_for(body),
             self.block_digest_for(&payload),
         )?;
@@ -866,7 +837,6 @@ impl WarcWriterImpl {
 
     /// Writes a WARC revisit record (deduplication).
     ///
-    /// Mirrors GNU wget's `warc_write_revisit_record` (warc.c:1437-1465):
     /// references the original capture via WARC-Refers-To and the
     /// identical-payload-digest profile, stores only the response headers
     /// as the block (WARC-Truncated: length), and records both block and
@@ -991,7 +961,6 @@ impl WarcWriterImpl {
         }
 
         // block digest 此前在流式路径下无法一次算出（block = header +
-        // body 全 payload）——按 wget warc.c 语义 block digest 覆盖整个
         // response payload，第二遍流式补算。
         let payload_head = Self::build_response_payload(http_version, status_code, headers, b"");
         let mut block_hasher = Sha1::new();
@@ -1189,11 +1158,9 @@ impl WarcWriterImpl {
 
     /// Loads a CDX file for deduplication (`--warc-dedup=FILE`).
     ///
-    /// Mirrors GNU wget's `warc_load_cdx_dedup_file` (warc.c:1061-1043):
     /// parses each CDX line and stores `digest → (uuid, date)` so a later
     /// response with the same payload can be written as a revisit record
     /// instead of a full duplicate. Lines that fail to parse are skipped
-    /// (wget does the same).
     pub fn load_cdx_dedup_file(&mut self, path: &Path) -> Result<usize> {
         let (table, urls) = crate::cdx::parse_cdx_dedup(path)?;
         self.dedup_table = table;
@@ -1252,7 +1219,6 @@ impl WarcWriterImpl {
         _digest_enabled: bool,
     ) -> Result<()> {
         // Stream the temp file into the WARC record instead of buffering
-        // large downloads; GNU wget streams from the temp file). Digests
         // are computed while streaming.
         let mut data_file = fs::File::open(temp_path).map_err(WarcError::Io)?;
         let content_length = data_file.metadata().map_err(WarcError::Io)?.len();
@@ -1387,7 +1353,6 @@ impl WarcWriterImpl {
     ///
     /// # Arguments
     ///
-    /// * `prefix` - The filename prefix (empty string uses "wget")
     ///
     /// # Returns
     ///
@@ -1442,8 +1407,6 @@ impl WarcWriterImpl {
         // anymore — but a plain flush still catches buffered-write errors
         // that a silent Drop would swallow .
         // --warc-keep-log: write metadata records (MANIFEST + invocation
-        // arguments + captured log), mirroring GNU wget warc_write_metadata
-        // (warc.c:1215-1260). The log capture lives in crate::log_capture
         // and is fed by the cli logger format hook.
         // MUST run BEFORE self.file is taken: write_record needs the
         // handle.
@@ -1482,7 +1445,6 @@ impl WarcWriterImpl {
 
             // Actual log capture : the diagnostic log teed into
             // crate::log_capture by the logger is archived here under the
-            // same URI GNU wget uses (warc.c:1254). Empty when nothing was
             // logged — no record is written for an empty log.
             let log_contents = crate::log_capture::take();
             if !log_contents.is_empty() {

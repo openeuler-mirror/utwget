@@ -115,7 +115,6 @@ impl Retriever {
     }
 
     /// 响应阶段 UI：--debug 响应头打印与 --server-response 头打印
-    /// （LOG_ALWAYS 语义，绕过 --quiet；http.c:881/3491）。
     ///
     pub(crate) fn log_response_phase(&self, response: &HttpResponse) {
         if self.config.debug {
@@ -137,12 +136,8 @@ impl Retriever {
 
         // Show server response headers if --server-response is enabled.
         // This must come BEFORE the spider early-return so that
-        // `wget -S --spider` prints the headers (matching GNU wget).
         //
-        // GNU wget prints the response via LOG_ALWAYS (http.c:881
         // print_response_line), so --server-response bypasses --quiet:
-        // `wget -q -S` still shows the headers. All lines, including the
-        // status line, are prefixed with two spaces (http.c:3491 passes
         // "  " as the prefix to print_server_response).
         if self.config.server_response {
             eprintln!(
@@ -266,7 +261,6 @@ impl Retriever {
         self.registry()
             .register_download(&url.display(), &final_output_path);
         // Track Content-Type-classified documents for --convert-links
-        // (wget's downloaded_html_set / downloaded_css_set, convert.c:197-198):
         // a page served as `index.php` or extensionless must still be
         // converted. The conversion loop falls back to extension checks for
         // non-HTTP sources (e.g. FTP).
@@ -286,7 +280,6 @@ impl Retriever {
 
         // Preserve permissions if enabled：HTTP 响应
         // 没有权限元数据，此前无条件 set_permissions(0644)——umask 077
-        // 建出的 0600 文件被静默放宽，且 wget 该选项只对 FTP 生效。
         // HTTP 路径跳过 apply_permissions。
         if self.config.preserve_permissions {
             log::debug!(

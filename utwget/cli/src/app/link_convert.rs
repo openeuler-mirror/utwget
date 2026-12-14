@@ -39,7 +39,6 @@ impl App {
         let opts = ConvertOptions {
             convert_to_relative: true,
             // --convert-file-only: convert only the basename portion of
-            // the URL (GNU wget convert.c:142 CO_CONVERT_BASENAME_ONLY);
             // previously hardcoded false .
             convert_file_only: self.config.convert_file_only,
             nullify_base: true,
@@ -51,7 +50,6 @@ impl App {
 
         for local_path in url_to_local.values() {
             // Only process HTML and CSS files — skip binary files (images,
-            // PDFs, archives, etc.) to avoid corruption. GNU wget only
             // converts files in downloaded_html_set and downloaded_css_set
             // (convert.c:197-198). Prefer the Content-Type recorded at
             // download time; fall back to extension guesses for sources

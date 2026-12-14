@@ -72,10 +72,8 @@ impl Retriever {
 
     /// Retrieve an FTP URL through an HTTP proxy.
     ///
-    /// Mirrors GNU wget's `ftp_retr_http_loop` (ftp.c): the proxy is sent
     /// `GET ftp://[user[:pass]@]host[:port]/path HTTP/1.1` with an absolute
     /// request URI, and the proxy performs the FTP transfer itself. Proxy
-    /// credentials are sent as Basic auth (http.c:1962-1970). Resume is
     /// impossible through the proxy (no REST support), so the file is
     /// always fetched whole. `Connection: close` keeps the exchange
     /// one-shot — FTP proxying is rare enough that pooling adds no value.
@@ -92,8 +90,6 @@ impl Retriever {
         let proxy = resolve_proxy(url, &self.config)?;
         info!("using FTP-over-HTTP proxy {}:{}", proxy.host, proxy.port);
 
-        // Absolute ftp:// URI for the proxy. wget includes the URL's
-        // userinfo in the request target (ftp.c:452-470).
         let mut target = "ftp://".to_string();
         if let Some(ref user) = url.user {
             target.push_str(user);
@@ -223,13 +219,10 @@ impl Retriever {
         self.log_response_phase(&response);
 
         // Cookie + HSTS processing runs for EVERY response, including
-        // spider/HEAD ones — wget handles Set-Cookie (http.c:3535-3561)
-        // and Strict-Transport-Security (http.c:3676-3690) in gethttp
         // regardless of --spider. The previous spider early-return below
         // skipped both.
         self.update_session_state(url, &response);
 
-        // 304 Not Modified：无论 spider 与否都是"文件未变"（wget 的
         // 304 处理先于 spider 分支；
         // 吞掉，需在此显式处理）。304 body 实际为 header-only，按
         // keep-alive 纪律小 body 排空后连接可复用。
@@ -262,10 +255,8 @@ impl Retriever {
         }
 
         // -N fallback: the server may have IGNORED If-Modified-Since and
-        // answered 200 with the full entity. GNU wget compares the remote
         // Last-Modified against the local timestamp and (when known) the
         // local size: remote not newer + sizes match → nothing to retrieve
-        // (http.c:4003-4026 "Server file has not changed on remote server
         // since last download."). The previous behavior unconditionally
         // re-downloaded and overwrote the local file. `if_modified_since`
         // being set implies the local file existed when the request was
@@ -277,7 +268,6 @@ impl Retriever {
                 if remote_lm <= local_t {
                     let local_len = fs::metadata(output_path).map(|m| m.len()).ok();
                     let remote_len = response.content_length();
-                    // wget: (contlen == -1 || contlen == orig_file_size)
                     let size_ok = match (remote_len, local_len) {
                         (Some(r), Some(l)) => r == l,
                         (None, _) => true,
@@ -320,7 +310,6 @@ impl Retriever {
         };
         let resume_for_open = effective_resume_pos;
 
-        // GNU wget treats -O - as "write to stdout". When output_document
         // is "-", we write the body to stdout instead of opening a file.
         let write_to_stdout = output_path.as_path() == std::path::Path::new("-");
 
@@ -359,7 +348,6 @@ impl Retriever {
         );
 
         // --save-headers: prepend the raw response head to the OUTPUT file
-        // ahead of the body (GNU wget http.c:1709-1712 writes `head` into
         // fp when restval == 0), not a `.headers` sidecar file. Only for
         // fresh downloads — a resumed file must not grow a second head.
         if self.config.http.save_headers && resume_for_open == 0 {
@@ -449,7 +437,6 @@ impl Retriever {
                 let mut rate_reader =
                     crate::protocol::RateLimitedReader::new(&mut chained, self.config.limit_rate);
 
-                // 超限在读循环中中止（GNU wget 语义），部分文件保留，
                 // 此前单个超大下载可整体超出 --quota（完成后才检查）。
                 let quota = self.config.quota;
                 let session_counter = self.session_counter();
@@ -558,7 +545,6 @@ impl Retriever {
         // Validate the resume offset against the actual response.
         //
         // - 416 Range Not Satisfiable: the local file already covers the
-        //   requested range (wget treats this as "file already fully
         //   retrieved; nothing to do"). Never write the 416 body to the file.
         if response.status_code == 416 {
             // 416: the local file already covers the requested range —
@@ -614,9 +600,7 @@ impl Retriever {
         //   If Content-Range does not start where we asked, bail out: the
         //   response body is only the tail fragment the server chose to send,
         //   and falling through to the truncated open below would destroy the
-        //   existing file and replace it with that fragment (P0-5). GNU wget
         //   quits with RANGEERR and leaves the local file untouched
-        //   (http.c:4056-4063).
         else if response.status_code == 206 {
             let server_start = response.content_range_start();
             if server_start != Some(effective_resume_pos) {
@@ -642,7 +626,6 @@ impl Retriever {
         opts: &RequestOptions,
     ) -> Result<(), RetrieveError> {
         // For 4xx errors (except 416 Range Not Satisfiable), never save the body
-        // to match wget behavior: error responses are not written to disk.
         // --content-on-error overrides this and keeps the error body.
         if response.is_client_error() && response.status_code != 416 && !opts.content_on_error {
             self.progress.finish(FinishStatus::Error(format!(
@@ -707,7 +690,6 @@ impl Retriever {
         }
         // Spider mode: check the remote file, AND fetch the document body
         // into memory (never to disk) so the recursive layer can parse
-        // links and check children — wget --spider retrieves each page
         // into memory, follows links, and discards content. The previous
         // header-only early return made recursive spider traversal
         // impossible (children were never discovered).
@@ -717,7 +699,6 @@ impl Retriever {
                 message: response.reason.clone(),
             })));
         }
-        // wget-compatible spider output via i18n (GNU wget http.c:
         // "Remote file exists.").
         eprintln!("{}", ut_core::i18n::translate("utwget.spider_exists"));
 
@@ -807,7 +788,6 @@ impl Retriever {
             // Drain the 401 response body so the connection can go back to
             // the pool for the authenticated retry, instead of being
             // discarded by the inflight overwrite below (GNU
-            // wget skip_short_body, http.c). Only bodies with a known,
             // bounded Content-Length are drained; anything else (chunked,
             // EOF-delimited, huge) drops the connection as before.
             self.discard_pending_body(&response, 64 * 1024);
@@ -817,7 +797,6 @@ impl Retriever {
             }
             let mut challenges = AuthChallenge::from_www_authenticate_headers(&www_auth);
             // Try the strongest challenge first: NTLM > Digest > Basic
-            // (GNU wget http.c:2407-2445 stops scanning at NTLM as "the
             // most secure" challenge). The previous header-order iteration
             // sent Basic credentials to a server advertising
             // `Basic, Digest` — a security downgrade. Stable sort keeps
@@ -876,8 +855,6 @@ impl Retriever {
                         auth_succeeded = true;
                         // Register Basic-authenticated hosts so later
                         // requests to the same host:port send credentials
-                        // preemptively (wget register_basic_auth_host
-                        // http.c:2500) — without the memory every request
                         // in a session/recursive crawl repeats the 401
                         // round-trip.
                         if challenge.scheme == AuthScheme::Basic {
@@ -897,7 +874,6 @@ impl Retriever {
 
     /// 重定向处理（调用方保证 response.is_redirect()）。
     /// 链级计数（--max-redirect）、POST/303 方法降级（RFC 9110，
-    /// wget http.c:3912-3933）、--https-only 降级阻断、跨主机/跨
     /// scheme 告警、私有 IP SSRF 告警与 --block-private-redirects
     /// 阻断、小 body 排空后连接复用。返回 Redirected(原始目标)。
     pub(crate) fn handle_redirect(
@@ -924,8 +900,6 @@ impl Retriever {
             let redirect_url = url.merge(location).map_err(RetrieveError::Protocol)?;
 
             // RFC 9110: when a POST is redirected with 301/302/303, the
-            // follow-up request must be a GET without a body.  GNU wget
-            // (http.c:3912-3933) only downgrades POST to GET for 301/302;
             // other custom methods (PUT, DELETE, etc.) are preserved.
             // 303 always downgrades to GET; 307/308 always preserve.
             let method_is_post = opts.method == ut_core::types::HttpMethod::Post;
@@ -939,7 +913,6 @@ impl Retriever {
                     response.status_code
                 );
                 self.redirect_get_method_urls.insert(redirect_url.display());
-                // Chain-level suspension (wget SUSPEND_METHOD): also set
                 // the session flag so the downgrade survives an HSTS
                 // scheme rewrite of the target URL between hops.
                 self.redirect_method_suspended = true;
@@ -978,7 +951,6 @@ impl Retriever {
             }
 
             // SSRF awareness: warn if redirect targets a private/loopback address.
-            // GNU wget 默认跟随所有重定向（包括私有 IP），保持兼容性不阻断。
             // 但通过 eprintln! 直接打到 stderr 让用户立即看到 —— 这是一个
             // 重要的安全信号：如果该 URL 来自不可信来源（如用户输入或上游
             // 重定向链），SSRF 攻击者可能借此触达云元数据端点（169.254.169.254）、
@@ -1018,13 +990,9 @@ impl Retriever {
             self.progress.set_redirected(&redirect_url.display());
             info!("redirected to {}", redirect_url.display());
             // Drain the (usually tiny) redirect body so the keep-alive
-            // connection returns to the pool for the next hop — wget
             // skip_short_body's exactly this before following
-            // (http.c:3866-3875). Without it every redirect hop opened
             // a fresh TCP/TLS connection.
             self.discard_pending_body(response, 64 * 1024);
-            // The outcome carries the RAW target (wget passes mynewloc
-            // unmasked internally, retr.c:1000-1013): the caller
             // re-fetches it, and a masked string would turn embedded
             // credentials into literal "***:***" userinfo that
             // resolve_credentials would then treat as real ones
@@ -1040,8 +1008,6 @@ impl Retriever {
     }
 
     /// 会话状态更新：Set-Cookie 入 jar + HSTS 策略记录。
-    /// 对每个响应执行（包括 spider/HEAD），wget 在 gethttp 中同样
-    /// 不因 --spider 跳过（http.c:3535-3561 / 3676-3690）。
     pub(crate) fn update_session_state(&mut self, url: &ParsedUrl, response: &HttpResponse) {
         self.process_cookies(url, &response.headers);
 
@@ -1097,7 +1063,6 @@ impl Retriever {
         &self,
         url: &ParsedUrl,
     ) -> Option<ut_core::types::Credentials> {
-        // GNU wget precedence (http.c:1946-1958): URL-embedded user:pass
         // wins over --http-user/--http-password, then .netrc. The previous
         // order preferred the config over the URL, so the two tools picked
         // different credentials when both were supplied.

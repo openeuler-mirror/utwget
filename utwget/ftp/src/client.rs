@@ -929,7 +929,6 @@ impl FtpClient {
         Ok(entries)
     }
 
-    /// LIST with the RAW server output preserved ：wget 的
     /// .listing 写原始 LIST 文本（ftp_get_listing），解析条目用于
     /// 下载，原始输出供 --no-remove-listing 存档与时间戳解析。
     pub fn list_raw(
@@ -1171,7 +1170,6 @@ impl FtpClient {
             // a lazy connection whose accept() is deferred until the first
             // read() — i.e., after the data transfer command (LIST/RETR) is
             // sent on the control connection.  This matches RFC 959 and
-            // GNU wget's ftp.c:1383-1389 ordering.
             //
             let (listener, ip, port) = {
                 let ctrl_ip = self

@@ -13,12 +13,10 @@ mod backoff_tests {
 
     #[test]
     fn retry_backoff_uses_exact_wait_not_jitter() {
-        // GNU retr.c:1355-1359：重试（count>1）用精确 --wait；抖动只
         // 作用于检索之间的等待（递归循环已实现）。
         let config = Config {
             wait: Some(std::time::Duration::from_secs(7)),
             random_wait: true,
-            // Config 默认 wait_retry=Some(10s)（GNU init.c:479）——
             // 本用例验证 --wait 分支，显式清空。
             wait_retry: None,
             ..Default::default()

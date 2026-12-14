@@ -12,7 +12,6 @@ use std::io::{BufRead, BufReader, Read, Write};
 /// Check whether `cookie_domain` is acceptable as a cookie Domain attribute
 /// value for a request to `request_host`, using the Mozilla Public Suffix List.
 ///
-/// Mirrors GNU wget's `psl_is_cookie_domain_acceptable` (cookies.c:584). The
 /// rule (per RFC 6265 §5.3 step 6 + PSL best practice):
 /// 1. Reject if `cookie_domain` is itself a listed public suffix (e.g. "com",
 ///    "co.uk", "github.io") — a server cannot set a cookie for an entire
@@ -107,13 +106,11 @@ pub struct Cookie {
     /// Whether the cookie should be persisted across sessions.
     pub persistent: bool,
     /// Whether this is a host-only cookie (no `Domain=` attribute was set).
-    /// Mirrors GNU wget's `domain_exact` flag (cookies.c:111): a host-only
     /// cookie's domain is the request host exactly (no leading dot, no
     /// subdomain matching), and is written to the cookie file with the
     /// subdomain-flag column set to FALSE.
     pub host_only: bool,
     /// SameSite attribute (RFC 6265bis). Defaults to Lax per modern
-    /// browsers; wget as a CLI tool sends SameSite=None cookies on all
     /// requests (no cross-site context), so this is primarily stored for
     /// cookie file compatibility.
     pub samesite: SameSite,
@@ -285,7 +282,6 @@ impl CookieJar {
 
         let mut domain = request_host.to_ascii_lowercase();
         // Whether the cookie explicitly specified a Domain= attribute.
-        // GNU wget (cookies.c:764-771) treats cookies without a Domain
         // attribute as "host-only" (domain_exact=1) and skips the PSL
         // check, accepting the cookie for the request host unconditionally.
         // Only cookies with an explicit Domain= attribute are subjected to
@@ -400,11 +396,9 @@ impl CookieJar {
         // Public Suffix List check: reject cookies whose Domain attribute is
         // itself a public suffix (e.g. "com", "co.uk"), which would let a
         // server set cookies for an entire public suffix and leak them to
-        // unrelated subdomains. Mirrors GNU wget's libpsl usage (cookies.c:584).
         //
         // Only cookies with an explicit Domain= attribute are checked. A
         // host-only cookie (no Domain=) is always accepted for the request
-        // host (GNU wget cookies.c:764-771 sets domain_exact and skips the
         // PSL check). Without this gate, host-only cookies on hosts that are
         // themselves listed as private suffixes in the PSL (e.g. httpbin.org)
         // would be wrongly rejected.
@@ -497,7 +491,6 @@ impl CookieJar {
                 continue;
             }
             // A host-only cookie (no Domain= attribute) must match the
-            // request host exactly, never a subdomain. GNU wget tracks this
             // via domain_exact (cookies.c:111). domain_matches() above does
             // a suffix match that would let a host-only cookie on
             // "example.com" match "sub.example.com"; gate host-only cookies
@@ -516,7 +509,6 @@ impl CookieJar {
             if path_cmp != std::cmp::Ordering::Equal {
                 return path_cmp;
             }
-            // RFC 6265 §5.4 + wget cookies.c: equal-path cookies are sent
             // earliest-created first (the previous persistent-flag tiebreak
             // had no spec basis).
             a.created.cmp(&b.created)
@@ -642,11 +634,9 @@ impl CookieJar {
                 continue;
             }
             let domain = fields[0].trim_start_matches('.').to_string();
-            // GNU wget's Netscape-format: a leading '.' on the domain means
             // a domain cookie (subdomain matching); the second field is the
             // "domain_exact" flag (FALSE for host-only, TRUE for domain).
             // A host-only cookie has no leading dot and field[1]=="FALSE".
-            // GNU wget (cookies.c:1317): the subdomain flag is field[1] —
             // domain_exact (= host-only) iff field[1] != "TRUE". The
             // leading dot on field[0] is NOT the signal: curl writes
             // domain cookies without a leading dot (field[1]=TRUE), which
@@ -688,13 +678,10 @@ impl CookieJar {
     ///
     /// Persistent cookies are always saved. Session (non-persistent)
     /// cookies are only saved when `keep_session_cookies` is true, matching
-    /// GNU wget's `--keep-session-cookies` behavior (cookies.c:1397).
     /// Cookies are sorted by domain, path, and name for consistent output.
     ///
-    /// The output format matches GNU wget (cookies.c:1385-1410): a 7-column
     /// tab-separated record `domain\tsubdomain_flag\tpath\tsecure\texpires\tname\tvalue`
     /// with the canonical header lines. The 8th `httponly` column previously
-    /// written by utwget is non-standard and prevented original wget from
     /// parsing the file.
     ///
     /// # Arguments
@@ -732,7 +719,6 @@ impl CookieJar {
                 .then_with(|| a.path.cmp(&b.path).then_with(|| a.name.cmp(&b.name)))
         });
 
-        // Header lines matching GNU wget (cookies.c:1385-1387).
         writeln!(writer, "# HTTP Cookie File")?;
         let now = chrono::Utc::now();
         writeln!(
@@ -752,7 +738,6 @@ impl CookieJar {
             if !c.persistent && !keep_session_cookies {
                 continue;
             }
-            // GNU wget format (cookies.c:1401-1410): host-only cookies
             // (domain_exact) write the bare host with the subdomain flag set
             // to FALSE and no leading dot; domain cookies write ".{domain}"
             // with the flag TRUE.

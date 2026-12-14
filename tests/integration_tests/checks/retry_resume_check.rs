@@ -1,5 +1,4 @@
 //!
-//! GNU wget http.c:4395-4408：重试（count>1）且未开 -c 时从上次
 //! 收到的字节继续（restval = hstat.len）——此前每次重试从头截断
 //! 重下，弱网 + --tries=20 传输量可达 20×。本测试：第一次传输
 //! 发一半即断（BodyTruncated → 可重试），第二次请求必须带 Range

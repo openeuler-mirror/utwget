@@ -94,7 +94,6 @@ impl Retriever {
 impl Retriever {
     /// Download an FTP directory: write the listing to `.listing`, then
     /// retrieve every entry — files directly, subdirectories recursively
-    /// (GNU wget ftp_get_listing + ftp_retrieve_list/ftp_retrieve_dirs).
     ///
     /// Cycle protection: each directory URL is registered as visited (via
     /// the .listing path) before its entries are processed, so symlink
@@ -238,7 +237,6 @@ impl Retriever {
             }
         }
 
-        // --no-remove-listing keeps the .listing file (wget default removes).
         if self.config.ftp.remove_listing {
             let _ = fs::remove_file(&listing_path);
         }
@@ -271,7 +269,6 @@ impl Retriever {
     /// Returns `RetrieveError` if connection, login, transfer, or post-processing fails.
     /// --ftps-fallback-to-ftp：FTPS 控制通道建立/登录失败时，
     /// 将整次检索以 plain ftp:// 重试（端口 990→21，凭据保留）。
-    /// 仅覆盖建立阶段——传输中途失败不回退（wget 语义一致）。
     fn ftps_fallback_to_plain(
         &mut self,
         cause: RetrieveError,
@@ -419,8 +416,6 @@ impl Retriever {
                 RetrieveError::Protocol(WgetError::FtpIo(format!("FTP type error: {}", e)))
             })?;
 
-            // Percent-escapes must be decoded before FTP commands: wget uses
-            // the decoded u->dir/u->file for CWD/RETR (url.c); ParsedUrl keeps
             // the encoded form for HTTP, so `my%20file.txt` must become
             // `my file.txt` or servers return 550. Decoded control characters
             // are still rejected by the FTP client's command-injection guard.
@@ -444,7 +439,6 @@ impl Retriever {
                 .unwrap_or("index.html");
 
             // Directory URL (trailing slash / empty file part): LIST it,
-            // save `.listing`, and download all entries (GNU wget
             // ftp_retrieve_list) — not a bare RETR, which servers answer
             // with 550. CWD into the FINAL segment too: the earlier loop
             // only navigated to the parent.
@@ -558,7 +552,6 @@ impl Retriever {
                 state.resume_position,
                 start,
             );
-            // GNU wget sends REST only when resuming (restval > 0, ftp.c);
             // "REST 0" is a wasted round trip and some servers reject it (M13).
             let resume_arg = if state.resume_position > 0 {
                 Some(state.resume_position)
@@ -645,7 +638,6 @@ impl Retriever {
         })?;
 
         // Percent-escapes decoded before FTP commands (see the FTPS branch
-        // above; wget uses decoded u->dir/u->file for CWD/RETR).
         let path_segments: Vec<String> = url
             .path
             .trim_start_matches('/')
@@ -666,7 +658,6 @@ impl Retriever {
             .unwrap_or("index.html");
 
         // Directory URL: LIST + .listing + download entries (see the FTPS
-        // branch above; GNU wget ftp_retrieve_list). CWD into the FINAL
         // segment too — the earlier loop only navigated to the parent.
         if url.file.is_empty() || url.path.ends_with('/') {
             if !self.config.recursive.enabled {
@@ -893,7 +884,6 @@ impl Retriever {
 
         // Directory components (everything except the last segment, which is
         // the glob pattern). CWD into each in turn. Percent-escapes decoded
-        // before commands (wget semantics) and so the decoded pattern can
         // match raw NLST entry names.
         let path_segments: Vec<String> = url
             .path
@@ -954,7 +944,6 @@ impl Retriever {
                 ftps.cwd(dir).map_err(RetrieveError::Ftp)?;
             }
             // LIST (not NLST) so entry types are known: directories can be
-            // descended into and symlinks skipped (wget ftp_retrieve_glob).
             let listing = ftps.list(None).map_err(|e| {
                 RetrieveError::Protocol(WgetError::FtpIo(format!("FTP LIST error: {}", e)))
             })?;
@@ -1012,7 +1001,6 @@ impl Retriever {
         let mut last_outcome = RetrieveOutcome::SpiderOnly;
         for entry in matches {
             if entry.is_symlink && !self.config.ftp.retrieve_symlinks {
-                // Symlink targets are untrustworthy; wget follows only with
                 // download_ftp_listing（条目下载分支）保持一致——按普通
                 // 文件下载链接目标，而不是无视该选项一律跳过。
                 debug!("skipping FTP symlink {} (no --retr-symlinks)", entry.name);
@@ -1100,7 +1088,6 @@ impl Retriever {
         Ok(())
     }
 
-    /// 传输完成后的配额中止（wget QUOTEXC → exit 1）——FTPS/plain
     /// 两分支共享（此前复制两份）。`>= u64::MAX` 意为未设置配额。
     fn quota_exceeded_after_transfer(&self) -> Option<RetrieveError> {
         if self.session_downloaded() > self.config.quota.unwrap_or(u64::MAX) {
@@ -1130,7 +1117,6 @@ pub fn local_mtime_not_older(output_path: &Path, remote_lm: chrono::DateTime<chr
 }
 
 ///
-/// `htmlify` 默认 true（GNU init.c:412）；非递归裸目录 URL 抓取 LIST
 /// 后写 HTML 索引（此前静默跳过，wgetrc/CLI 的 htmlify 值无消费者）。
 /// 条目名 HTML 转义、href 的路径部分 URL 转义；链接指向 FTP URL（与
 /// 子 URL 同源的 authority，含凭据转义）。-O 覆盖与 spider 跳过由

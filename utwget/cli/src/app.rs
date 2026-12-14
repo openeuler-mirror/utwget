@@ -65,7 +65,6 @@ impl App {
         // The bar renders to stderr (bar.rs eprint!) — probe stderr, not
         // stdout, so `utwget file | cat` with a TTY stderr still shows the
         // animated bar;
-        // matches GNU wget progress.c).
         let is_interactive = io::stderr().is_terminal();
         let progress = if ((!config.quiet && config.verbose != 0) || config.progress.show_progress)
             && !config.recursive.spider
@@ -145,8 +144,6 @@ impl App {
                 Ok(file) => {
                     if self.config.force_html {
                         // -i -F: the whole input file is ONE HTML document;
-                        // expand it to the URLs it references (GNU wget
-                        // retr.c). Treating it line-by-line pushed raw
                         // HTML into the URL list .
                         let file_urls = self.read_html_file_urls(input_file.as_path())?;
                         all_urls.extend(file_urls);
@@ -175,7 +172,6 @@ impl App {
         }
 
         // --input-metalink processes a local metalink file without any URL
-        // (GNU wget main.c: no URL check when input_metalink is set).
         let input_metalink_active =
             self.config.metalink.enabled && self.config.metalink.input_file.is_some();
 
@@ -184,7 +180,6 @@ impl App {
         }
 
         // 2.1：CLI 串行多 URL 循环此前完全没有 --wait——GNU 的
-        // sleep_between_retrievals（retr.c:1333-1375）作用于每次检索
         // 之间（首次检索免睡），与递归无关。2.2：所有路径共享同一
         // 实例——并行 worker 聚合请求率 = 1/wait（此前 per-worker
         // sleep 是 N/wait）；GNU 的 first_retrieval 是进程级静态标志，
@@ -203,8 +198,6 @@ impl App {
         }
 
         // Check if recursive mode is enabled
-        // GNU wget enters retrieve_tree when either -r or -p is set
-        // (main.c:2147). With -p alone, recursive stays false but
         // page_requisites triggers the tree path.
         if self.config.recursive.enabled || self.config.page_requisites {
             // -j N in recursive mode: use parallel recursive download
@@ -257,7 +250,6 @@ impl App {
             self.retriever.clear_redirect_state();
 
             // New independent download → the redirect chain counter must
-            // start fresh (wget retr.c:888 zeroes redirection_count per
             // top-level retrieve_url). Previously the counter persisted
             // across downloads here, so after enough redirecting downloads
             // every later download failed with a spurious
@@ -294,7 +286,6 @@ impl App {
                     let mut redirect_count = 1u32;
                     let max_redirects = self.config.max_redirect;
                     loop {
-                        // GNU wget (retr.c:1061): ++count > max_redirect.
                         // With max=0: count(1) > 0 → true → stop.
                         // With max=1: count(1) > 1 → false → follow, then count(2) > 1 → stop.
                         if redirect_count > max_redirects {
@@ -544,7 +535,6 @@ impl App {
                                 let status_u8 = status as u8;
                                 loop {
                                     let current = worst_status.load(Ordering::Relaxed);
-                                    // GNU wget aggregation (exits.c:74-84):
                                     // first non-zero wins, lower non-zero
                                     // replaces higher.
                                     let should_update =
@@ -637,7 +627,6 @@ impl App {
         // The bar renders to stderr (bar.rs eprint!) — probe stderr, not
         // stdout, so `utwget file | cat` with a TTY stderr still shows the
         // animated bar;
-        // matches GNU wget progress.c).
         let is_interactive = io::stderr().is_terminal();
         let progress = if !self.config.quiet {
             let style = self.config.progress.style;
@@ -859,7 +848,6 @@ impl App {
                 let probe = match self.retriever.retrieve_head_probe(url_str) {
                     Ok(p) => Some(p),
                     Err(e) => {
-                        // HEAD 失败 → 回退普通 GET（GNU http.c:4551-4557
                         // HEAD 500/501 与失败均回退）。
                         if self.config.verbose >= 1 {
                             eprintln!("utwget: HEAD probe failed for {}: {}", url_str, e);
@@ -871,7 +859,6 @@ impl App {
                 if let Some(ref probe) = probe {
                     // RFC 6249 Link/Digest 头 → Metalink 模式（GNU
                     // "Metalink headers found. Switching to Metalink mode."，
-                    // http.c:4534-4536）。
                     if !probe.link_headers.is_empty() || !probe.digest_headers.is_empty() {
                         let local_name = self
                             .retriever
@@ -923,7 +910,6 @@ impl App {
                         }
                         continue;
                     }
-                    // HEAD 500/501 → 回退普通 GET（GNU http.c:4551-4557）。
                     if probe.status == 500 || probe.status == 501 {
                         // fall through to ordinary download below
                     } else {
@@ -1034,7 +1020,6 @@ impl App {
         let status = self.process_metalink_files(metalink_files, output_dir)?;
 
         // Remove the metalink file itself after processing when
-        // --delete-after is set (GNU wget retr.c:1297-1302 removes the
         // retrieved file in retrieve_from_file under the same condition).
         if self.config.delete_after {
             match fs::remove_file(metalink_path) {
@@ -1267,7 +1252,6 @@ impl App {
         let links = ut_html::ContentExtractor::extract_urls(&extractor, &mut cursor, base, &opts)
             .map_err(|e| WgetError::ProtocolIo(format!("HTML parse error: {}", e)))?;
         // Resolve relative links against --base (or leave as-is when unset):
-        // GNU wget applies -B to URLs found in -i -F input files (init.c).
         Ok(links
             .into_iter()
             .map(|l| {

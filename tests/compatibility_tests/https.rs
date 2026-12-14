@@ -88,10 +88,8 @@ mod tests {
             &["--no-check-certificate", "--secure-protocol", "TLSv1.2"],
         );
 
-        // GNU wget 1.21.4 rejects "TLSv1.2" outright — its --secure-protocol
         // only accepts auto/SSLv2/SSLv3/TLSv1/PFS (exit 2, parse error).
         // utwget ACCEPTS the value and pins TLS 1.2 (a documented
-        // extension). The correct assertion is therefore: original wget
         // fails with a parse error, utwget succeeds.
         assert_eq!(
             comparison.wget.exit_code, 2,

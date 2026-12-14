@@ -6,7 +6,6 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// Main error type for wget operations.
 ///
 /// Represents all possible errors that can occur during download operations,
 /// including network, TLS, HTTP, FTP, and file system errors.
@@ -26,7 +25,6 @@ pub enum WgetError {
 
     /// Read timed out while waiting for data (`--read-timeout`/`--timeout`).
     ///
-    /// GNU wget maps read timeouts to TIMEOUT, which exits.c reports as
     /// NETWORK_FAIL (4). Kept distinct from `ConnectionTimeout` (which is
     /// about establishing the connection) for diagnostics, but both share
     /// the same exit code and retry semantics.
@@ -118,8 +116,6 @@ pub enum WgetError {
     QuotaExceeded { downloaded: u64, quota: u64 },
 
     /// A pooled keep-alive connection died before the response head
-    /// arrived (server closed an idle connection). GNU wget silently
-    /// retries once on a fresh connection (retr.c); marking this
     /// retryable reproduces that behavior instead of failing the
     /// whole download.
     #[error("connection closed before response received (stale keep-alive connection)")]
@@ -129,8 +125,6 @@ pub enum WgetError {
     /// Content-Range does not start at the requested resume offset.
     /// Fatal for this download — appending the 206 tail fragment would
     /// corrupt the local file, so we bail out with the file untouched,
-    /// exactly like GNU wget's RANGEERR ("The Range request was somehow
-    /// misunderstood by the server, quitting.", http.c:4056-4063).
     #[error("the Range request was somehow misunderstood by the server (Content-Range mismatch), quitting")]
     RangeMismatch,
 
@@ -179,7 +173,6 @@ pub enum WgetError {
     ///
     /// These are transient network failures on an otherwise well-formed
     /// exchange (connection reset mid-transfer, TLS write failure, ...),
-    /// so they are retryable per `--tries`, matching GNU wget's retr.c
     /// behavior of re-attempting after read/write errors.
     #[error("protocol I/O error: {0}")]
     ProtocolIo(String),
@@ -193,7 +186,6 @@ pub enum WgetError {
     /// Server sent bytes that do not parse as an HTTP response head.
     ///
     /// Distinct from `ProtocolIo`: a garbage response is a deterministic
-    /// protocol violation (wget HERR → PROTOCOL_ERROR, exit 7), NOT a
     /// transient network condition, so it is never retried.
     #[error("malformed response from server: {0}")]
     MalformedResponse(String),
@@ -211,7 +203,6 @@ pub enum WgetError {
     Other(String),
 }
 
-/// Result type alias for wget operations.
 pub type Result<T> = std::result::Result<T, WgetError>;
 
 /// TLS/SSL related errors.
@@ -335,7 +326,6 @@ impl WgetError {
     /// assert!(!err.is_retryable());
     ///
     /// 注意：`ConnectionRefused` 与 `SocketError`（连接建立阶段 IO 错误，
-    /// 含 ECONNREFUSED）**不在**无条件可重试列表——wget 默认不重试
     /// 拒连（--retry-connrefused 才开），由 retriever 的
     /// `is_retryable(err, config)` 按 config 门控。此前 SocketError
     /// 被无条件判为可重试，绕过该门控：死站点在默认配置下被
@@ -346,19 +336,16 @@ impl WgetError {
             WgetError::ConnectionTimeout(_)
                 | WgetError::ReadTimeout
                 // Transient network I/O on the protocol channel (request
-                // write, response head/body read, FTP transfer): retr.c
                 // re-attempts these per --tries (read timeout included,
                 // mapped to ReadTimeout by classify_read_error).
                 | WgetError::ProtocolIo(_)
                 | WgetError::FtpIo(_)
                 // FTP 4yz transient negative completion (425/426/421/450/...)
-                // — wget maps these to FTPRETRINT/CONERROR and retries
                 // .
                 | WgetError::FtpTransient(_)
                 | WgetError::Http { status: 500..=599, .. }
                 | WgetError::BodyTruncated { .. }
                 | WgetError::StaleConnection // NOT TooManyRedirects: the redirect limit is terminal
-                                             // (wget retr.c maps it to WRONGCODE, exit 8, no retry).
                                              // Re-walking the whole chain from hop 1 per --tries with
                                              // backoff would just hammer the same redirect loop.
         )

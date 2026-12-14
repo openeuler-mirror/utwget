@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 /// 检索间全局节流器。
 ///
-/// GNU retr.c sleep_between_retrievals（retr.c:1333-1375）语义：
 /// - **首次检索不睡**（C 静态 first_retrieval 标志，进程级）；
 /// - 之后每个检索前睡 `--wait`；`--random-wait` 时每个节拍独立抽取
 ///   [0.5×wait, 1.5×wait) 抖动；

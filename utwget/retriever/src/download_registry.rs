@@ -42,11 +42,9 @@ pub struct DownloadRegistry {
     url_to_local: HashMap<String, PathBuf>,
     /// Local paths of files whose Content-Type was text/html — the
     /// authoritative "convertible document" set for --convert-links,
-    /// mirroring wget's downloaded_html_set (convert.c:197-198). Extension
     /// guesses miss pages saved as `index.php` or extensionless.
     html_files: std::collections::HashSet<PathBuf>,
     /// Local paths of files whose Content-Type was text/css
-    /// (wget's downloaded_css_set).
     css_files: std::collections::HashSet<PathBuf>,
 }
 

@@ -331,7 +331,6 @@ fn rearrange_missing_option_value_errors() {
 
 #[test]
 fn rearrange_short_option_takes_dash_prefixed_value() {
-    // 值），与 getopt/wget 相反——下一参数即值。
     let out = rearrange_args_from(&argv(&["-O", "-weird-name.txt"])).unwrap();
     assert_eq!(out, argv(&["-O", "-weird-name.txt"]));
 }

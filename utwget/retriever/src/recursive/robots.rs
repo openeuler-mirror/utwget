@@ -20,8 +20,6 @@ use crate::types::RetrieveOutcome;
 /// Shared by the sequential and parallel paths. The download is redirected
 /// to an exclusively-created temp file via a scoped `output_document`
 /// override, so robots.txt never lands in the output tree or in the
-/// download registry's local-path map (GNU wget keeps it in a scratch file
-/// and unlinks it, recur.c:761-772).
 pub(super) fn fetch_robots_content(retriever: &mut Retriever, robots_url: &str) -> Option<String> {
     // Exclusively create the temp file to claim an unpredictable name —
     // no symlink-race window against a pre-planted path.
@@ -69,8 +67,6 @@ pub(super) fn fetch_robots_content(retriever: &mut Retriever, robots_url: &str) 
 /// Robots.txt check shared by the unified worker loop (串行内联与并行
 /// worker 均经此处检查——robots_store/parser 挂在 WorkerShared 上).
 ///
-/// Robots content is stored per "host:port" (wget keys robots records by
-/// host+port, recur.c res_get_specs). On the first URL for a host the
 /// worker fetches robots.txt into a private temp file (never the output
 /// tree) and loads it into the shared parser; path-specific rules are then
 /// evaluated per URL. A concurrent first-encounter may fetch twice —

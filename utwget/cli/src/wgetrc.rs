@@ -1,7 +1,6 @@
 //! wgetrc configuration file parser.
 //!
 //! This module provides parsing and application of wgetrc configuration files,
-//! which contain wget settings in a simple `key = value` format. The parser
 //! supports both system-wide (`/etc/wgetrc`) and user-specific (`~/.wgetrc`)
 //! configuration files.
 //!
@@ -71,7 +70,6 @@ pub enum WgetrcCommand {
 ///
 /// # Supported Settings
 ///
-/// The parser recognizes most wget configuration options, including:
 /// - Download settings: `dir_prefix`, `tries`, `timeout`, `continue`
 /// - HTTP settings: `user_agent`, `http_user`, `http_password`
 /// - Proxy settings: `http_proxy`, `use_proxy`
@@ -196,7 +194,6 @@ impl WgetrcParser {
                 return None;
             }
 
-            // GNU wget (init.c:1037-1043 cmd_boolean_internal) accepts:
             // on/yes/1 → true, off/no/0 → false
             let v = value.trim();
             if v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("yes") || v == "1" {
@@ -499,7 +496,6 @@ impl WgetrcParser {
                 })?;
             }
             "timeout" => {
-                // GNU wget cmd_spec_timeout (init.c:1771-1780): setting
                 // `timeout` sets all three timeout values at once.
                 let t = parse_duration(value)?;
                 config.timeout = t;
@@ -525,7 +521,6 @@ impl WgetrcParser {
                 config.wait_retry = parse_duration(value)?;
             }
             "level" => {
-                // GNU wget accepts "inf" or 0 for unlimited depth
                 if value.eq_ignore_ascii_case("inf") || value == "0" {
                     config.recursive.max_level = None;
                 } else {
@@ -694,7 +689,6 @@ impl WgetrcParser {
             }
             "dot_bytes" | "dot-bytes" | "dotbytes" | "dot_spacing" | "dot-spacing"
             | "dotspacing" | "dots_in_line" | "dots-in-line" | "dotsinline" => {
-                // GNU 的 dot 进度参数（init.c:194-197）：作用于 dot 样式
                 // 激活时的几何参数；样式非 Dot 时忽略。
                 if let ut_core::ProgressStyle::Dot {
                     bytes_per_dot,
@@ -723,7 +717,6 @@ impl WgetrcParser {
                 }
             }
             "header" => {
-                // wget init.c cmd_spec_header：wgetrc 路径同样校验，
                 // 非法头部按命令错误拒绝（不 exit）。空值 = 清空头部
                 // 路径的清空语义不一致）。
                 if value.is_empty() {
@@ -761,12 +754,10 @@ impl WgetrcParser {
                 config.http.referer = Some(value.to_string());
             }
             "user" => {
-                // Sets both HTTP and FTP user (GNU wget init.c:339)
                 config.http.user = Some(value.to_string());
                 config.ftp.user = Some(value.to_string());
             }
             "password" => {
-                // Sets both HTTP and FTP password (GNU wget init.c:274)
                 config.http.password = Some(ut_core::types::Secret::new(value.to_string()));
                 config.ftp.password = Some(ut_core::types::Secret::new(value.to_string()));
             }
@@ -829,7 +820,6 @@ impl WgetrcParser {
                     );
                     return Ok(());
                 }
-                // GNU wget exits with code 2 on unknown wgetrc options.
                 return Err(ConfigError::UnknownOption(key.to_string()));
             }
         }
@@ -1054,7 +1044,6 @@ impl WgetrcParser {
                 config.use_netrc = flag;
             }
             "mirror" => {
-                // GNU wget cmd_spec_mirror: -N -r -l inf --no-remove-listing
                 if flag {
                     config.recursive.enabled = true;
                     config.timestamping = true;
@@ -1214,7 +1203,6 @@ const KEY_ACCEPT_IGNORE: &[&str] = &[
     "show-all-dns-entries", // DNS 统计展示能力缺失（init.c:324）
 ];
 
-/// GNU cmd_boolean_internal init.c:1014-1033）。
 pub fn parse_wgetrc_bool(value: &str) -> Result<bool, ConfigError> {
     let v = value.trim();
     if v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("yes") || v == "1" {
@@ -1257,9 +1245,7 @@ fn parse_address_family(s: &str) -> Result<ut_core::AddressFamily, ConfigError> 
     })
 }
 
-/// Normalize wgetrc key names from original wget short format to long format.
 ///
-/// Original wget uses short names like `acceptregex`, `adjustextension`, etc.
 /// This function converts them to the long format used by utwget.
 fn normalize_wgetrc_key(key: &str) -> String {
     match key {
@@ -1325,7 +1311,6 @@ fn normalize_wgetrc_key(key: &str) -> String {
         "inputmetalink" => "input-metalink".to_string(),
         "appendoutput" => "append-output".to_string(),
         "outputfile" => "output-file".to_string(),
-        // wget 弃用别名（init.c: `login`/`passwd` 是 ftp-user/-password 的旧名）
         "login" => "ftp-user".to_string(),
         "logfile" => "output-file".to_string(),
         "keepsessioncookies" => "keep-session-cookies".to_string(),
@@ -1352,7 +1337,6 @@ fn normalize_wgetrc_key(key: &str) -> String {
         "privatekeytype" => "private-key-type".to_string(),
         "protocoldirectories" => "protocol-directories".to_string(),
         "proxypasswd" => "proxy-password".to_string(),
-        // wget 弃用别名
         "passwd" => "ftp-password".to_string(),
         "proxypassword" => "proxy-password".to_string(),
         "proxyuser" => "proxy-user".to_string(),
@@ -1398,7 +1382,6 @@ fn normalize_wgetrc_key(key: &str) -> String {
     }
 }
 
-/// Validate a user-specified header (wget init.c:1891-1909): must contain
 /// `:` preceded by at least one non-whitespace character, and must not
 /// contain newlines/whitespace before the colon.
 pub(crate) fn check_user_specified_header(s: &str) -> bool {

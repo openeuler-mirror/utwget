@@ -1,4 +1,3 @@
-//! Application exit status (GNU wget exits.h semantics).
 //!
 //! Extracted from the monolithic `app.rs` : a
 //! self-contained enum + mapping with no App dependencies.
@@ -7,7 +6,6 @@ use ut_core::error::WgetError;
 
 /// Represents the exit status of the application, returned to the operating system.
 ///
-/// Maps to the standard wget exit codes (see `exits.h` in original wget):
 ///
 /// | Code | Name              | Meaning                                     |
 /// |------|-------------------|---------------------------------------------|
@@ -43,7 +41,6 @@ pub enum ExitStatus {
 impl ExitStatus {
     /// Maps a `WgetError` to the corresponding exit status code.
     ///
-    /// Mirrors GNU wget's exit-code mapping from `exits.c` and `http.c`:
     /// - HTTP 4xx/5xx → `ServerError` (8)
     /// - FTP file not found → `ServerError` (8) (FTPNSFOD)
     /// - Retry limit exceeded → `NetworkFail` (4) (TRYLIMEXC)
@@ -69,12 +66,10 @@ impl ExitStatus {
             | WgetError::DnsTimeout => ExitStatus::NetworkFail,
 
             // Transient protocol/FTP network I/O failures are network
-            // failures (wget retr.c read/write errors → NETWORK_FAIL).
             // RequestWriteFailed is terminal (非幂等请求不可重放) but
             // still a network-class failure .
             WgetError::ProtocolIo(_) | WgetError::FtpIo(_) | WgetError::RequestWriteFailed(_) => ExitStatus::NetworkFail,
 
-            // Deterministic garbage from the server (wget HERR → exit 7).
             WgetError::MalformedResponse(_) => ExitStatus::ProtocolError,
 
             WgetError::Tls(TlsError::HandshakeFailed(_)) => ExitStatus::NetworkFail,
@@ -97,7 +92,6 @@ impl ExitStatus {
 
             WgetError::Http { status: 400..=599, .. }
             | WgetError::FtpServerError(_)
-            // FTPRETRINT 重试耗尽 → WGET_EXIT_SERVER_ERROR（exits.c:58）
             | WgetError::FtpTransient(_)
             | WgetError::FtpFileNotFound(_)
             | WgetError::TooManyRedirects { .. } => ExitStatus::ServerError,
@@ -135,8 +129,6 @@ impl ExitStatus {
         }
     }
 
-    /// Update `current` with `new` using GNU wget's aggregation logic
-    /// (exits.c:74-84): the first non-zero status wins, but a lower
     /// non-zero status replaces a higher one.
     ///
     /// ```text

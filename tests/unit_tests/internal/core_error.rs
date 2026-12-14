@@ -18,7 +18,6 @@ mod retryable_gate_tests {
             !refused.is_retryable(),
             "SocketError must be gated by config (--retry-connrefused), not unconditionally retryable"
         );
-        // 传输中途的瞬时 IO 仍可重试（retr.c 语义）。
         assert!(WgetError::ProtocolIo("read timeout".into()).is_retryable());
         assert!(WgetError::ReadTimeout.is_retryable());
     }

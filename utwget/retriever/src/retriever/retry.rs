@@ -3,7 +3,6 @@
 //! Split from the monolithic `retriever.rs` . Declared
 //! as a CHILD module of `retriever` so `Retriever`'s private fields remain
 //! accessible without widening visibility. The retry semantics mirror GNU
-//! wget retr.c: `--tries` loop, `--waitretry` linear backoff,
 //! `--random-wait` jitter between retrievals.
 
 use super::Retriever;
@@ -25,10 +24,7 @@ impl Retriever {
         if reset_chain {
             self.chain_redirect_count = 0;
             self.chain_output_path = None;
-            // A fresh chain also starts with an unsuspended method (wget
-            // retr.c SUSPEND_METHOD scope is one retrieve_url chain).
             self.redirect_method_suspended = false;
-            // basic_authed_hosts 保留 wget 的会话级语义但封顶（超过
             // 4096 host 后按插入序淘汰，递归爬取的冷 host 被淘汰可
             // 接受：最坏是多一次 401 往返）。
             self.redirect_get_method_urls.clear();
@@ -48,7 +44,6 @@ impl Retriever {
             }
         }
         let parsed = ParsedUrl::parse(url).map_err(RetrieveError::Protocol)?;
-        // wget 语义：--tries=0 表示无限重试（retr.c 中 opt.tries==0 时
         // count >= opt.tries 永不成立；帮助文本 "0 for unlimited"）。
         // 此前 0..0 会一次都不尝试。
         let max_tries = if self.config.tries == 0 {
@@ -103,15 +98,12 @@ impl Retriever {
         )
     }
 
-    /// Sleep between retry attempts, mirroring GNU wget's sleep_between_retrievals (retr.c:1333-1375):
     ///
     /// - `--waitretry` with retry N (1-based): linear backoff — sleep
     /// N-1 seconds, capped at --waitretry. The previous exponential ×2^attempt schedule diverged from
-    /// wget's documented linear behavior.
     /// - otherwise `--wait`: **fixed interval**。
     #[doc(hidden)]
     pub fn calculate_backoff(&self, attempt: u32) -> Duration {
-        // `attempt` is 0-based here; wget's `count` is the 1-based retry
         // number, so count = attempt + 2 for a retry sleep.
         let count = attempt + 2;
         if let Some(waitretry) = self.config.wait_retry {
@@ -124,7 +116,6 @@ impl Retriever {
             return Duration::from_secs(secs.max(1));
         }
         // 重试（count>1）恒用精确 --wait——随机抖动仅属于检索之间
-        // 的等待（retr.c:1355-1359 `if (!opt.random_wait || count > 1)`）。
         self.config.wait.unwrap_or(Duration::ZERO)
     }
 }

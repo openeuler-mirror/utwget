@@ -491,7 +491,6 @@ fn parse_windows_datetime(date_str: &str, time_str: &str) -> Option<DateTime<Utc
     let day: u32 = date_parts[1].parse().ok()?;
     let mut year: i32 = date_parts[2].parse().ok()?;
     if date_parts[2].len() == 2 {
-        // wget ftp-ls.c:455-459 的两位年规则：≤70 → 2000+yy，否则
         // 1900+yy。此前 "01-15-25" 被解析为公元 25 年——静默产生
         // 错误时间戳，污染 -N/--timestamping 比较。
         if year <= 70 {

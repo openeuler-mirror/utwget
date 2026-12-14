@@ -217,7 +217,6 @@ pub use ut_core::types::HttpMethod;
 /// # Returns
 ///
 /// A complete `HttpRequest` ready to send.
-// 参数面镜像 GNU wget http.c 的请求构建输入（11 项，1:1 对应选项），
 // 结构体化属于 API 重构，超出 clippy 清理范围。
 #[allow(clippy::too_many_arguments)]
 pub fn build_request(
@@ -235,7 +234,6 @@ pub fn build_request(
     // 优先于 config 的 --referer（GNU set_referer 每请求覆写语义）。
     referer: Option<&str>,
     // Whether the request goes through an HTTP proxy (adds
-    // Proxy-Connection: Keep-Alive, wget http.c:1983).
     use_proxy: bool,
 ) -> HttpRequest {
     let method = method.unwrap_or_else(|| config.http.method.unwrap_or(HttpMethod::Get));
@@ -257,17 +255,14 @@ pub fn build_request(
     // Always add Host header for HTTP/1.1
     req.header(crate::headers::HOST, host);
 
-    // GNU wget (http.c:1931) sends `Accept: */*` unconditionally for all
     // HTTP methods, not just GET/HEAD.
     req.header(crate::headers::ACCEPT, "*/*");
 
     #[cfg(feature = "compression")]
     {
-        // Match GNU wget's Accept-Encoding behavior (http.c:1933-1937):
         //  - compression enabled  → "gzip" (never advertises deflate)
         //  - compression disabled → "identity"
         // The "deflate" token was previously advertised, causing servers to
-        // send deflate-encoded bodies that differ from original wget's gzip
         // responses and break byte-level compatibility.
         match config.compression {
             ut_core::types::CompressionMode::Auto | ut_core::types::CompressionMode::Gzip => {
@@ -310,7 +305,6 @@ pub fn build_request(
         req.header(crate::headers::REFERER, referer);
     }
 
-    // Connection headers (GNU wget http.c:1977-1983): wget ALWAYS sends
     // `Connection: Keep-Alive` (default opt.http_keep_alive is true) and
     // `Proxy-Connection: Keep-Alive` when a proxy is in use. The previous
     // code only sent `Connection: close` for --no-http-keep-alive —
@@ -326,16 +320,13 @@ pub fn build_request(
     }
 
     // --no-cache: send Cache-Control: no-cache + Pragma: no-cache
-    // (GNU wget http.c:1903-1910 SEND_NOCACHE)
     if config.http.no_cache {
         req.header(crate::headers::CACHE_CONTROL, "no-cache");
         req.header(crate::headers::PRAGMA, "no-cache");
     }
 
     if let Some(ref data) = body {
-        // GNU wget sets Content-Type: application/x-www-form-urlencoded
         // for --post-data/--post-file and --body-data/--body-file
-        // (http.c:1991-1992). Don't override a user-supplied Content-Type.
         if req.get_header("Content-Type").is_none() {
             req.header(
                 crate::headers::CONTENT_TYPE,

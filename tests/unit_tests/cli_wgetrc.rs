@@ -1183,7 +1183,6 @@ fn wgetrc_warc_max_size_normalized_spelling_applies() {
 
 #[test]
 fn wgetrc_accept_multi_arg_command_applies() {
-    // GNU wget 以逗号拼接后应用。
     let config = apply_wgetrc_str("accept = *.html,*.css\n");
     assert_eq!(config.recursive.accept_patterns.len(), 2);
 }
@@ -1242,7 +1241,6 @@ fn test_known_gnu_variable_accept_ignored_not_fatal() {
     );
 }
 
-/// GNU init.c:141 "alwaysrest"（deprecated，即 --continue）——normalize
 /// 映射此前无 apply 分支，wgetrc 写该变量 fatal exit 2。
 #[test]
 fn wgetrc_alwaysrest_maps_to_continue() {
@@ -1261,7 +1259,6 @@ fn wgetrc_alwaysrest_maps_to_continue() {
     assert!(!config.continue_download);
 }
 
-/// GNU init.c:211-214 的四个 FTPS 布尔变量——此前 wgetrc 路径 fatal
 /// 而 CLI 路径正常（同一选项两条路径生死不一致）。
 #[test]
 fn wgetrc_ftps_booleans_are_wired() {
@@ -1280,7 +1277,6 @@ fn wgetrc_ftps_booleans_are_wired() {
     assert!(config.ftp.ftps_fallback);
 }
 
-/// GNU init.c:206 "ftppasswd"（deprecated 别名）——此前 normalize 无
 /// 该条目 fatal；"ftppassword" 反而正常。
 #[test]
 fn wgetrc_ftppasswd_alias_wired() {

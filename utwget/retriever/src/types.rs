@@ -402,7 +402,6 @@ pub fn determine_document_flags(ct: Option<&str>, status_code: u16) -> DocumentF
 
 #[derive(Debug, Clone)]
 pub struct HeadProbe {
-    /// HEAD 响应状态码（500/501 → 调用方回退普通 GET，GNU http.c
     /// :4551-4557）。
     pub status: u16,
     pub content_type: Option<String>,

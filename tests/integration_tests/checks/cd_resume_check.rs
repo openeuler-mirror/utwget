@@ -4,7 +4,6 @@
 //! 会损坏新文件内容（或按错误偏移 append）。修复后：CD 改名后按新
 //! 路径重算续传位置；已发出的旧 Range 与重算偏移失配 → RangeMismatch
 //! 退出且本地文件不动；链级输出路径同步为新文件（GNU hstat.local_file
-//! 跨重试循环复用，http.c:4383-4400 restval 按最终文件计算）。
 
 use std::io::{Read as _, Write as _};
 use std::net::TcpListener;

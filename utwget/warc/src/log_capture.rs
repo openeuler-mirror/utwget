@@ -1,8 +1,6 @@
 //! In-memory capture of the diagnostic log for `--warc-keep-log`.
 //!
-//! GNU wget tees every log line into a temp file while the WARC is open
 //! (log.c `log_set_warc_log_fp`) and archives it at close as
-//! `metadata://gnu.org/software/wget/warc/wget.log`. utwget 的诊断日志
 //! 走 `log` crate：cli 的 env_logger 格式化钩子对每条已输出的记录调用
 //! [`append`]，`WarcWriterImpl::close` 时把累积缓冲归档为同名 metadata
 //! 记录。eprintln! 风格的 UI 状态行不属于 log 输出，不在捕获范围

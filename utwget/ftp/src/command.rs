@@ -57,7 +57,6 @@ pub trait Transport: Send {
     /// Return the local socket address, if available.
     ///
     /// Used by active-mode FTP to advertise the control connection's local
-    /// IP in the PORT command (GNU wget uses getsockname, ftp-basic.c);
     /// binding to 0.0.0.0 and reading `local_addr()` from the listener
     /// would advertise 0.0.0.0, which compliant servers reject.
     ///

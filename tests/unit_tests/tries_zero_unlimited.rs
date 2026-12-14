@@ -1,6 +1,3 @@
-//! 回归：--tries=0 必须表示无限重试（wget 语义），而不是零次尝试。
-//!
-
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -51,7 +48,6 @@ fn tries_zero_performs_at_least_one_attempt() {
         std::env::temp_dir().join(format!("utwget-test-tries-zero-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp_out);
     let config = Config {
-        // help text: "0 for unlimited" (wget semantics)
         tries: 0,
         quiet: true,
         dir_prefix: Some(tmp_out.clone()),

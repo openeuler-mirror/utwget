@@ -30,8 +30,6 @@ pub trait UrlFilter: Send + Sync {
 /// A URL is accepted only if all contained filters accept it.
 ///
 /// Filters are tagged with a "leaf rule" flag: leaf rules (`-A`/`-R` glob
-/// patterns) are the ones GNU wget exempts for non-leaf HTML documents and
-/// directories (recur.c:695-720), while structural rules (domains,
 /// regexes, include/exclude directories) always apply.
 pub struct CompositeFilter {
     /// The filters to apply, with their leaf-rule tags.
@@ -73,11 +71,9 @@ impl CompositeFilter {
 }
 
 impl CompositeFilter {
-    /// Checks acceptance with GNU wget's non-leaf-HTML exemption.
     ///
     /// When `non_leaf_html` is `true`, leaf rules (`-A`/`-R` globs) are
     /// skipped while structural filters (domains, regexes, directories)
-    /// still apply. Mirrors wget's download_child rule 6 (recur.c:695-720).
     ///
     /// # Arguments
     ///
@@ -124,7 +120,6 @@ impl PatternAcceptFilter {
     ///
     /// * `patterns` - Glob patterns to accept (e.g., "*.html").
     /// * `ignore_case` - Case-insensitive matching (--ignore-case)。
-    ///   默认行为与 wget 相反）。
     pub fn new(patterns: Vec<String>, ignore_case: bool) -> Self {
         // 预折小写避免每次匹配的重复分配（仅 ignore_case 路径使用）。
         let patterns_lc = if ignore_case {
@@ -348,14 +343,12 @@ impl UrlFilter for DomainFilter {
     }
 }
 
-/// Match a directory pattern against a directory path, matching GNU wget's
 /// `dir_matches_p` in utils.c:1108.
 ///
 /// If the pattern has wildcards, uses glob matching with `FNM_PATHNAME`
 /// semantics (i.e., `*` does not cross `/` boundaries).  Otherwise, uses
 /// `subdir_p` prefix matching.
 fn dir_matches(pattern: &str, dir: &str) -> bool {
-    // Remove leading '/' from both pattern and dir (GNU wget does this).
     let p = pattern.strip_prefix('/').unwrap_or(pattern);
     let d = dir.strip_prefix('/').unwrap_or(dir);
 
@@ -368,7 +361,6 @@ fn dir_matches(pattern: &str, dir: &str) -> bool {
 }
 
 /// Check if `d2` is a subdirectory of `d1` (prefix match, matching GNU
-/// wget's `subdir_p` in utils.c:1090).
 ///
 /// Returns `true` if `d2` starts with `d1` and is either exactly `d1` or
 /// continues with a `/` separator.

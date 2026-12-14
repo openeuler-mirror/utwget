@@ -15,7 +15,6 @@ use rustls::{DigitallySignedStruct, SignatureScheme};
 /// additionally checks that the SHA-256 hash of the server's public key
 /// (SubjectPublicKeyInfo) matches one of the pinned hashes.
 ///
-/// Format: `sha256//<base64-hash>` (matching curl/wget --pinnedpubkey syntax).
 /// Multiple pins separated by `;`.
 pub(super) struct PinnedPubKeyVerifier {
     inner: Arc<dyn ServerCertVerifier>,
@@ -98,7 +97,6 @@ impl ServerCertVerifier for PinnedPubKeyVerifier {
 
 /// Parse a --pinnedpubkey string into a list of SHA-256 hash digests.
 ///
-/// Supported forms (curl/wget semantics), multiple entries separated by `;`:
 ///
 /// - `sha256//<base64>` — literal SPKI SHA-256 pin
 /// - `file://<path>` or a bare path — PEM/DER file containing a public key
@@ -124,7 +122,6 @@ pub(super) fn parse_pinnedpubkey(s: &str) -> Result<Vec<Vec<u8>>, String> {
                 ));
             }
         } else {
-            // wget/curl: PEM/DER public key or certificate file
             let path = entry.strip_prefix("file://").unwrap_or(entry);
             pins.push(spki_hash_from_file(path)?);
         }
@@ -221,7 +218,6 @@ fn base64_decode(s: &str) -> Vec<u8> {
 /// Extract the SubjectPublicKeyInfo (SPKI) from a DER-encoded X.509 certificate.
 ///
 /// The SPKI is the raw DER bytes including the outer SEQUENCE tag, matching
-/// what curl/wget hash for --pinnedpubkey. Uses a minimal DER walker.
 fn extract_spki(cert_der: &[u8]) -> Option<&[u8]> {
     let mut pos = 0;
     // Outer SEQUENCE (Certificate)
@@ -309,7 +305,6 @@ fn read_der_tlv<'a>(buf: &'a [u8], pos: &mut usize) -> Option<(u8, &'a [u8])> {
 /// - **OpenSSL short names**: `AES256-GCM-SHA384`
 /// - **Keywords**: `ALL` (all available), `HIGH` (all AES/ChaCha suites)
 ///
-/// 未知名称硬报错（对齐 wget：GnuTLS 优先级字符串解析失败即启动失败，
 /// 而不是静默缩减用户显式声明的套件集合——那会给人"已受限"的错觉）。
 /// 全部名称有效但一个都没匹配上（如空串、纯分隔符）同样报错。
 ///

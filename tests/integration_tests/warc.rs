@@ -194,7 +194,6 @@ fn test_warc_sha1_format_prefix() {
     use ut_warc::digest::compute_sha1;
     let hash = compute_sha1(b"test");
     assert!(hash.starts_with("sha1:"));
-    // base32 of a 20-byte SHA1 = 32 chars (wget warc_base32_sha1_digest)
     let b32 = &hash[5..];
     assert_eq!(b32.len(), 32);
 }
@@ -260,7 +259,6 @@ fn test_warc_cdx_line_field_count() {
     {
         let mut writer = WarcWriterImpl::new(path.clone(), false, false, None, true).unwrap();
         let now = chrono::Utc::now();
-        // GNU wget only indexes response records in the CDX (warc.c:1563).
         writer
             .write_response(
                 "http://a.com/index.html",
@@ -295,7 +293,6 @@ fn test_warc_cdx_line_field_count() {
     assert_eq!(lines[0], " CDX a b a m s k r M V g u");
     for line in &lines[1..] {
         let fields: Vec<&str> = line.split(' ').collect();
-        // wget CDX line: url ts url mime response_code checksum redirect - offset filename uuid
         assert_eq!(fields.len(), 11);
     }
     let _ = std::fs::remove_dir_all(&dir);

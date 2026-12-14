@@ -2,7 +2,6 @@
 //!
 //! This module defines the `Args` struct which represents all command-line options
 //! supported by utwget. The struct is derived from `clap::Parser` and provides
-//! compatibility with GNU wget's command-line interface.
 //!
 //! # Option Categories
 //!
@@ -25,12 +24,9 @@ use clap::Parser;
 /// Command-line arguments for utwget.
 ///
 /// This struct captures all options supported by utwget, providing full
-/// compatibility with GNU wget 1.21.4. Options are parsed using clap's
-/// derive macro, with custom handling for wget-style argument placement.
 ///
 /// # Argument Ordering
 ///
-/// Unlike typical CLI tools, GNU wget allows options to appear anywhere
 /// on the command line, including after URLs. The `main` module handles
 /// this by rearranging arguments before parsing.
 ///
@@ -42,7 +38,6 @@ use clap::Parser;
 #[command(name = "utwget", version, about = "The non-interactive network downloader", long_about = None, disable_version_flag = true, disable_help_flag = true)]
 #[command(arg_required_else_help = false)]
 pub struct Args {
-    /// Display the version of Wget and exit.
     #[arg(short = 'V', long = "version")]
     pub version: bool,
 
@@ -153,7 +148,6 @@ pub struct Args {
     pub no_clobber: bool,
 
     /// Allow downloads that would overwrite existing files (default).
-    /// GNU optional_argument（main.c:289）：`--clobber` = on，
     /// `--clobber=off` = off。
     #[arg(
         long = "clobber",
@@ -169,7 +163,6 @@ pub struct Args {
     pub unlink: bool,
 
     /// Rotate up to N backup files before writing.
-    /// GNU wget's OPT_BOOLEAN: --backups (no value) defaults to 1,
     /// --backups=N sets count to N.
     // 使用 require_equals=true 确保值仅通过 --backups=N 传入，
     // 不会吞掉下一个非 `-` 开头的参数（通常是 URL）。
@@ -313,7 +306,6 @@ pub struct Args {
     #[arg(long = "netrc")]
     pub netrc: bool,
 
-    /// Identify as AGENT instead of Wget/VERSION.
     #[arg(short = 'U', long = "user-agent")]
     pub user_agent: Option<String>,
 
@@ -456,7 +448,6 @@ pub struct Args {
     pub no_parent: bool,
 
     /// Ascend to the parent directory when recursing (default).
-    /// GNU optional_argument（main.c:383）：`--parent` = on，
     /// `--parent=off` = off。
     #[arg(
         long = "parent",
@@ -608,7 +599,6 @@ pub struct Args {
     pub ftps_fallback_to_ftp: bool,
 
     /// Generate HTML directory listing for FTP URLs (--htmlify, GNU
-    /// main.c:342；htmlify 默认 true，此为显式 on/off 前的形式).
     #[arg(long = "htmlify")]
     pub htmlify: bool,
 
@@ -736,7 +726,6 @@ pub struct Args {
     ///
     /// When a response payload digest matches an entry in the given CDX
     /// index, a revisit record is written instead of a full duplicate
-    /// (GNU wget warc.c:1061). The file is the .cdx produced by a previous
     /// run with --warc-cdx.
     #[arg(long = "warc-dedup", value_name = "FILE")]
     pub warc_dedup: Option<String>,
@@ -852,7 +841,6 @@ pub struct Args {
     pub trust_server_names: bool,
 
     /// Block redirects to private/loopback IP addresses (SSRF protection).
-    /// utwget extension; GNU wget does not have this option.
     #[arg(long = "block-private-redirects")]
     pub block_private_redirects: bool,
 
@@ -895,7 +883,6 @@ pub struct Args {
     pub urls: Vec<String>,
 
     // ---- Hidden --no-FOO negation flags ----
-    // GNU wget auto-generates --no-FOO for every boolean option (main.c:540-548).
     // The rearrange_args preprocessor converts --no-foo → --_no-foo for any
     // boolean option that lacks an explicit --no-foo declaration in args.rs.
     // These hidden flags are then handled in apply_args to set the
@@ -997,7 +984,6 @@ pub struct Args {
 }
 
 /// Parse the `--level` argument: accepts a number or "inf" (which maps to 0
-/// for unlimited depth, matching GNU wget's `cmd_number_inf`).
 fn parse_level_opt(input: &str) -> Result<u32, String> {
     // clap 对 Option<u32> 字段要求 value parser 产出内层类型 u32；
     // "inf" → 0 哨兵（config_mapping 把 0 换算为 None=无限），缺省

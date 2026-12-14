@@ -1,8 +1,6 @@
 //! Tests for FTP data connection helpers (ut_ftp::data_conn).
 //!
 //! Regression coverage for M9: PASV responses WITHOUT parentheses
-//! (common on old/embedded servers) are accepted, matching GNU wget's
-//! digit-scan behavior (ftp-basic.c:652-654).
 
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 
@@ -23,7 +21,6 @@ fn pasv_parenthesized_form() {
 
 #[test]
 fn pasv_parenless_form_accepted() {
-    // Regression (M9): wget accepts paren-less PASV responses.
     let a = parse_pasv_response("227 Entering Passive Mode 10,0,0,1,20,30").unwrap();
     assert_eq!(a, addr([10, 0, 0, 1], 20 * 256 + 30));
 }

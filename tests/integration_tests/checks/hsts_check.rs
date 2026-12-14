@@ -64,7 +64,6 @@ fn hsts_case_insensitive_directives() {
     );
 }
 
-// HSTS policies are keyed by host+port (wget hsts.c): a policy received on
 // one port must not upgrade requests to a different port on the same host.
 #[test]
 fn hsts_port_keyed() {

@@ -1,7 +1,6 @@
 use std::fmt;
 
 /// WARC record types as defined in the WARC 1.0 specification (ISO 28500),
-/// the version written by GNU wget 1.21.
 ///
 /// Each record type serves a specific purpose in web archiving:
 /// - `Warcinfo`: Metadata about the WARC file itself
@@ -49,7 +48,6 @@ impl fmt::Display for WarcRecordType {
 /// WARC record header containing all mandatory and optional fields.
 ///
 /// This struct represents the header portion of a WARC record, following
-/// the WARC 1.0 specification format (as written by GNU wget). Headers are
 /// serialized to the WARC format with CRLF line endings.
 ///
 /// # Fields
@@ -95,13 +93,10 @@ pub struct WarcHeader {
     /// possibly-compressed record content). Required by ISO 28500 §5.10.
     pub block_digest: Option<String>,
     /// IP address of the contacted server (WARC-IP-Address, ISO 28500
-    /// §5.4 / GNU wget warc.c:448-455).
     pub ip_address: Option<String>,
-    /// ID of the warcinfo record of this file (WARC-Warcinfo-ID, wget
     /// writes it on every record).
     pub warcinfo_id: Option<String>,
     /// Filename this record is stored in (warcinfo WARC-Filename field,
-    /// wget warc.c:793).
     pub warc_filename: Option<String>,
 }
 
@@ -212,7 +207,6 @@ pub const WARC_VERSION: &str = "WARC/1.0";
 
 /// Returns the content type for WARC warcinfo records.
 ///
-/// Per ISO 28500 §5.6 and GNU wget (warc.c:796), warcinfo records use
 /// `application/warc-fields` regardless of file compression — with
 /// `--warc-compression` the whole record (header + block) becomes one gzip
 /// member, so the block itself is not individually compressed.
@@ -222,7 +216,6 @@ pub fn warcinfo_content_type() -> &'static str {
 
 /// Returns the content type for WARC Response records.
 ///
-/// Per ISO 28500 §5.7 and GNU wget (warc.c:1556), response records use
 /// `application/http;msgtype=response` regardless of file compression.
 pub fn response_content_type() -> &'static str {
     "application/http;msgtype=response"
@@ -230,7 +223,6 @@ pub fn response_content_type() -> &'static str {
 
 /// Returns the content type for WARC Request records.
 ///
-/// Per ISO 28500 §5.10 and GNU wget, request records use
 /// `application/http;msgtype=request` (not `msgtype=response`).
 pub fn request_content_type() -> &'static str {
     "application/http;msgtype=request"

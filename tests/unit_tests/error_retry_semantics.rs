@@ -13,7 +13,6 @@ fn test_request_write_failed_is_not_retryable() {
 
 #[test]
 fn test_request_write_failed_maps_to_network_fail_exit() {
-    // exit 4 对齐 wget CONERROR（exits.c → WGET_EXIT_NETWORK_FAIL）。
     use utwget_cli::exit_status::ExitStatus;
     let err = WgetError::RequestWriteFailed("broken pipe".to_string());
     assert_eq!(ExitStatus::from_error(&err), ExitStatus::NetworkFail);

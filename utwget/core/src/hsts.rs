@@ -18,8 +18,6 @@ use std::path::Path;
 pub struct HstsEntry {
     /// The hostname for which HSTS is active.
     pub host: String,
-    /// The port this policy applies to (GNU wget keys records by host+port,
-    /// hsts.c MAKE_EXPLICIT_PORT). 0 = unspecified/legacy default.
     pub port: u16,
     /// Whether the policy applies to subdomains.
     pub include_subdomains: bool,
@@ -75,7 +73,6 @@ impl HstsEntry {
 /// HSTS cache store.
 ///
 /// Maintains a collection of HSTS entries and provides lookup
-/// and persistence functionality. Uses the GNU wget tab-separated
 /// text format for on-disk storage to maintain file compatibility.
 #[derive(Debug, Clone)]
 pub struct HstsStore {
@@ -83,8 +80,6 @@ pub struct HstsStore {
     entries: HashMap<String, HstsEntry>,
 }
 
-/// Map key for an HSTS entry: lowercase "host:port" (wget keys records by
-/// host+port, hsts.c MAKE_EXPLICIT_PORT).
 fn hsts_key(host: &str, port: u16) -> String {
     format!("{}:{}", host, port)
 }
@@ -128,7 +123,6 @@ impl HstsStore {
         // Subdomain matching: walk all entries with include_subdomains.
         // Avoid allocating a String via format!(".{}", ...) in the hot loop;
         // use a stack buffer and ends_with on byte slices instead. The
-        // entry's port must match (wget matches host+port, hsts.c:374-418).
         for entry in self.entries.values() {
             if entry.include_subdomains
                 && !entry.is_expired()
@@ -161,14 +155,11 @@ impl HstsStore {
     /// If `max_age` is 0, the entry is removed instead (HSTS deletion).
     ///
     /// Per RFC 6797 §8.1, HSTS is not applicable to IP-address hosts. Such
-    /// add() calls are silently ignored to mirror GNU wget's
     /// `hsts_is_host_name_valid` check.
     ///
     /// # Arguments
     ///
     /// * `host` - The hostname.
-    /// * `port` - The port the policy was received on (wget keys by
-    ///   host+port, hsts.c).
     /// * `include_subdomains` - Whether to include subdomains.
     /// * `max_age` - The max-age in seconds.
     pub fn add(&mut self, host: &str, port: u16, include_subdomains: bool, max_age: u64) {
@@ -237,7 +228,6 @@ impl HstsStore {
         };
 
         // Security check: refuse to load HSTS data from a world-writable file
-        // (matches GNU wget hsts.c:344-361 hsts_file_access_valid). A
         // world-writable file can be tampered with by any user, which could
         // inject false HSTS entries or delete legitimate ones.
         // Hoisted out of the unix block: the size cap below needs it too.
@@ -273,7 +263,6 @@ impl HstsStore {
             .read_to_string(&mut data)
             .map_err(|e| WgetError::Other(e.to_string()))?;
 
-        // GNU wget tab-separated format:
         //   # comment
         //   <hostname>\t<port>\t<incl. subdomains>\t<created>\t<max-age>
         self.entries = HashMap::new();
@@ -287,7 +276,6 @@ impl HstsStore {
                 continue; // skip malformed lines
             }
             let host = parts[0].to_ascii_lowercase();
-            // parts[1] is the port (wget keys records by host+port;
             // previously ignored, so an entry for host:8443 applied to 443).
             let port: u16 = parts[1].parse().unwrap_or(0);
             let include_subdomains = parts[2].parse::<i32>().unwrap_or(0) != 0;
@@ -335,7 +323,6 @@ impl HstsStore {
         // RFC 6797 §8.1: HSTS is not applicable to IP-address hosts. The
         // caller (retriever) already gates this on scheme == HTTPS, but IP
         // addresses must be rejected here as well (defense in depth), matching
-        // GNU wget's hsts_is_host_name_valid() check.
         if host.parse::<std::net::IpAddr>().is_ok() {
             return;
         }
@@ -371,13 +358,10 @@ impl HstsStore {
         }
     }
 
-    /// Saves HSTS entries to a file in GNU wget tab-separated format.
     ///
     /// Only non-expired entries are saved. Creates parent directories
-    /// if they don't exist. The format is compatible with GNU wget 1.21.4:
     ///
     /// ```text
-    /// # HSTS 1.0 Known Hosts database for GNU Wget.
     /// # Edit at your own risk.
     /// # <hostname>\t<port>\t<incl. subdomains>\t<created>\t<max-age>
     /// example.com\t0\t1\t1718123456\t31536000
@@ -402,13 +386,11 @@ impl HstsStore {
                 .map_err(|e| WgetError::CannotCreateDir(e.to_string().into()))?;
         }
 
-        // GNU wget tab-separated format for compatibility.
         let mut content = String::new();
         content.push_str("# HSTS 1.0 Known Hosts database for GNU Wget.\n");
         content.push_str("# Edit at your own risk.\n");
         content.push_str("# <hostname>\t<port>\t<incl. subdomains>\t<created>\t<max-age>\n");
         for entry in to_save.entries.values() {
-            // The port the policy was received on (wget writes the real
             // port; legacy utwget files used 0 for every entry).
             let port = entry.port;
             let inc_sub = if entry.include_subdomains { 1 } else { 0 };
@@ -419,7 +401,6 @@ impl HstsStore {
             ));
         }
         // Write HSTS file with 0600 permissions (owner-only) to protect
-        // the user's browsing history, matching GNU wget behavior.
         //
         #[cfg(unix)]
         {
@@ -467,7 +448,6 @@ impl HstsStore {
     /// Merges persisted entries from a file.
     ///
     /// Entries from the file are merged with current entries,
-    /// preferring entries with later expiration times. Uses the GNU wget
     /// tab-separated format (same as [`load_from_file`]).
     ///
     /// # Arguments

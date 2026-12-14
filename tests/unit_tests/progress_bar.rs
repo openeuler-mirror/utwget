@@ -7,7 +7,6 @@ use ut_progress::{format_eta, format_size, format_speed};
 
 #[test]
 fn test_format_size_bytes() {
-    // GNU wget human_readable: no suffix for < 1024
     assert_eq!(format_size(0), "0");
     assert_eq!(format_size(100), "100");
     assert_eq!(format_size(1023), "1023");

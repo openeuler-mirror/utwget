@@ -38,7 +38,6 @@ pub trait ProgressDisplay: Send {
     fn is_interactive(&self) -> bool;
 }
 
-/// 下载终态事件。`NotModified(Some(...))` 携带 wget 风格的 -N 跳过文案
 /// （"远程文件比本地文件 %s 更老 -- 不获取"）；`None` 使用默认文案。
 #[derive(Debug)]
 pub enum FinishStatus {

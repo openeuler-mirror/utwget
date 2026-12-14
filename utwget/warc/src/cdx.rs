@@ -1,6 +1,5 @@
 //! CDX index helpers extracted from `writer.rs` :
 //! dedup-table parsing (`--warc-dedup`), CDX line formatting, and CDX
-//! file writing — all mirroring GNU wget's warc.c CDX handling.
 
 use std::io::Write as _;
 use std::path::Path;
@@ -13,7 +12,6 @@ type CdxDedupMaps = (
     std::collections::HashMap<String, String>,
 );
 
-/// CDX header line, matching GNU wget (warc.c:938).
 pub(crate) const CDX_HEADER: &str = " CDX a b a m s k r M V g u\n";
 
 /// Parse a CDX dedup file into (payload-digest → (uuid, date)) and

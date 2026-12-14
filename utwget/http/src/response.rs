@@ -79,8 +79,6 @@ impl HttpResponse {
     ///
     /// # Returns
     ///
-    /// `true` if the status code is one wget follows (300/301/302/303/
-    /// 307/308, http.c:103-107,3847).
     ///
     pub fn is_redirect(&self) -> bool {
         matches!(self.status_code, 300 | 301 | 302 | 303 | 307 | 308)
@@ -543,7 +541,6 @@ impl From<Vec<(String, String)>> for HeaderMap {
 /// assert_eq!(resp.status_code, 200);
 pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
     let mut lines = data.split(|b| *b == b'\n');
-    // (b) 跳过前导空行（RFC 9110 §2.2 允许、wget 容忍）；(c) 前导
     // 空白容忍（parse_status_line 已处理行内空白）。
     let status_line = loop {
         let raw = lines.next()?;
@@ -611,7 +608,6 @@ pub fn parse_response_head(data: &[u8]) -> Option<HttpResponse> {
 ///
 /// The header section is terminated by a blank line. The standard terminator
 /// is `\r\n\r\n`, but non-compliant servers/proxies may use bare-LF endings,
-/// which GNU wget also tolerates. The following terminator forms are handled:
 ///
 /// - `\r\n\r\n` (standard, 4 bytes)
 /// - `\n\r\n`   (LF-terminated header line + CRLF blank line, 3 bytes)

@@ -699,7 +699,6 @@ fn inline_requisite_oversteps_two_pseudo_levels() {
         redirect_follow: false,
     });
     // depth 1（普通）、depth 2/3（-p inline，md+1 与 md+2）入队；
-    // depth 4（md+3）被拒——wget recur.c:390-414 在 reclevel+2 才不下钻。
     let mut got = Vec::new();
     while let Some(e) = q.pop() {
         got.push(e.url);

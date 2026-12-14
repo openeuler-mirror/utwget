@@ -77,7 +77,6 @@ pub struct FtpsConfig {
     /// server's session tickets in the config's `Resumption` cache).
     pub resume_ssl: bool,
     /// Use active mode (PORT/EPRT) for data connections instead of
-    /// passive mode (PASV). Matches GNU wget's --no-passive-ftp behavior.
     /// When true, the client binds a local listener and the server
     /// connects to it. This is useful when the client is behind a
     /// firewall that blocks incoming connections to the server's PASV port.
@@ -695,7 +694,6 @@ impl FtpsClient {
             } else {
                 // RFC 4217 §3.1: if the user requested FTPS (encrypted, PROT P)
                 // but the server refuses, this is a security policy violation.
-                // GNU wget's `ftp_prot` returns FTPNOPROT (an error). We do
                 // the same instead of silently downgrading to cleartext.
                 // The user can explicitly allow cleartext data with
                 // --ftps-clear-data-connection.
@@ -1132,7 +1130,6 @@ impl FtpsClient {
         let pasv_ip: std::net::IpAddr = host
             .parse()
             .map_err(|_| FtpError::ParseError(format!("invalid PASV address: {}", host)))?;
-        // GNU wget does NOT validate the PASV IP (ftp.c connects directly);
         // a mismatch (NAT'd data server) is a warning, not an error (M12).
         // Through a proxy the check is meaningless (the control peer is the
         // proxy) and the advertised address is never dialed anyway
@@ -1498,7 +1495,6 @@ impl FtpsClient {
     /// List a directory with full details via LIST and parse the entries
     /// (permissions, sizes, types) — the FTPS counterpart of
     /// `FtpClient::list`, needed for directory downloads and `.listing`
-    /// output (GNU wget ftp_get_listing).
     pub fn list(
         &mut self,
         directory: Option<&str>,

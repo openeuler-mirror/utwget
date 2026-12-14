@@ -1,6 +1,5 @@
 // 命令行选项兼容性测试
 //
-// 测试 utwget 与原 wget 的命令行选项解析一致性
 
 use super::common::{CommandComparison, TestContext};
 

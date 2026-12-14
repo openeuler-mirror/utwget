@@ -468,7 +468,6 @@ Disallow: /admin/
     let mut parser = RobotParser::new("wget");
     parser.load("example.com", content);
 
-    // Initially using wget, should match wildcard
     assert_eq!(
         parser.is_allowed("example.com", "http://example.com/admin/"),
         Some(false)
@@ -542,7 +541,6 @@ Disallow: /all/
 User-agent: wget
 Disallow: /wget-only/
 "#;
-    // 完整 UA 字符串（含版本后缀）也应命中 "wget" 组
     let mut parser = RobotParser::new("Wget/1.21.4");
     parser.load("example.com", content);
     assert_eq!(
@@ -550,7 +548,6 @@ Disallow: /wget-only/
         Some(false),
         "User-agent: wget group must be honored for UA Wget/1.21.4"
     );
-    // wget 组未提及的路径不受影响（"*" 组不生效——wget 语义：
     // 具名组命中后 "*" 组被忽略）
     assert_eq!(
         parser.is_allowed("example.com", "http://example.com/all/x"),

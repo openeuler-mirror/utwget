@@ -151,7 +151,6 @@ impl BarProgress {
             .map(|(w, _)| w.0 as usize)
             .unwrap_or(80);
 
-        // GNU wget: MAX_FILENAME_COLS = width / 4
         let max_filename_cols = term_width / 4;
 
         // Build the non-bar components first, measuring their *display width*
@@ -404,14 +403,12 @@ impl ProgressDisplay for BarProgress {
             self.samples.pop_front();
         }
 
-        // GNU REFRESH_INTERVAL 0.2s（progress.c:584）——此前 50ms 且
         // tick_count % 10 旁路使节流不彻底。
         if since_last < Duration::from_millis(200) && !crate::take_resize_request() {
             return;
         }
         self.last_update = now;
 
-        // force_noscroll (non-tty output, e.g. piping to a file): GNU wget
         // does not draw the animated bar at all — printing `\r`-painted
         // lines into a pipe produced garbage . Skip the bar
         // rendering entirely; begin/finish still print their one-line
@@ -426,7 +423,6 @@ impl ProgressDisplay for BarProgress {
             self.render_unknown_size()
         };
 
-        // GNU wget's display_image: output \r then the buffer content.
         // The buffer is padded to full terminal width so the entire line
         // is overwritten on each update (no leftover characters).
         eprint!("\r{}", line);

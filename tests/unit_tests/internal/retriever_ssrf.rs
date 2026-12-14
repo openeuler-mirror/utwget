@@ -16,7 +16,6 @@ mod ssrf_tests {
 
     #[test]
     fn ssrf_flag_off_allows_private() {
-        // 默认关闭（wget 兼容）：私有 IP 放行
         let cfg = config_with_block(false);
         assert!(enforce_connect_ssrf(&cfg, "127.0.0.1", 80).is_ok());
     }

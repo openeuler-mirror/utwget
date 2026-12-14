@@ -1,7 +1,3 @@
-//! Unit tests for --no-proxy / no_proxy matching (GNU wget sufmatch
-//! semantics, host.c:1018-1043).
-//!
-
 use ut_retriever::no_proxy_matches;
 
 fn list(entries: &[&str]) -> Vec<String> {
@@ -15,7 +11,6 @@ fn exact_match() {
 
 #[test]
 fn bare_domain_covers_subdomains() {
-    // wget sufmatch: host 是 domain 的子域（点边界）即匹配
     assert!(no_proxy_matches("sub.example.com", &list(&["example.com"])));
     assert!(no_proxy_matches("a.b.example.com", &list(&["example.com"])));
 }
@@ -32,7 +27,6 @@ fn suffix_requires_dot_boundary() {
 
 #[test]
 fn dot_prefixed_entry_matches_subdomains_only() {
-    // ".example.com" 匹配子域，但不匹配裸 "example.com"（对齐 wget）
     assert!(no_proxy_matches(
         "foo.example.com",
         &list(&[".example.com"])

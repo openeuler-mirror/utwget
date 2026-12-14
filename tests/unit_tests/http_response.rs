@@ -673,7 +673,6 @@ fn status_line_non_utf8_reason_is_lossy_not_fatal() {
 
 #[test]
 fn status_line_leading_empty_lines_are_skipped() {
-    // RFC 9110 §2.2 允许状态行前有空白行（wget 容忍）。
     let raw = b"\r\n\r\nHTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
     let resp = ut_http::response::parse_response_head(raw).expect("leading CRLFs skipped");
     assert_eq!(resp.status_code, 404);
