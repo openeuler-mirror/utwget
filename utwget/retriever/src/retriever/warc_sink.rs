@@ -88,7 +88,7 @@ impl Retriever {
                 .content_type
                 .as_deref()
                 .unwrap_or("application/octet-stream");
-            let server_ip = self.last_server_ip.replace(None);
+            let server_ip = self.transfer.last_server_ip.replace(None);
             let http_version = meta.http_version.as_deref().unwrap_or("HTTP/1.1");
             let concurrent_to = self.last_request_id.take();
             if output_path.exists() {

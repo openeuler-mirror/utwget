@@ -233,7 +233,7 @@ impl Retriever {
             ));
         }
         self.progress.finish(FinishStatus::Success {
-            downloaded: body_bytes_read + self.transfer_resume_for_bar.take().unwrap_or(0),
+            downloaded: body_bytes_read + self.transfer.transfer_resume_for_bar.take().unwrap_or(0),
             elapsed,
         });
 
