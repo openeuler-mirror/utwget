@@ -5,17 +5,19 @@
 use super::common::TestContext;
 // 审查 5-2：兼容性测试本地化——httpbin.org 替换为进程内 mock
 // 服务器（hermetic，CI 可执行）。
-#[path = "../support/http_server.rs"]
-mod http_server;
 
 /// 启动本文件共用的 mock 服务器，返回指定 path 的 URL。
 fn local_url(path: &str) -> String {
-    let server = http_server::MockServer::start(
+    let server = super::http_server::MockServer::start(
         vec![
-            http_server::Route::ok("/bytes/10240", "application/octet-stream", &[0xCDu8; 10240]),
-            http_server::Route::ok("/get", "application/json", br#"{"url": "ok"}"#),
-            http_server::Route::redirect("/redirect/1", "/get"),
-            http_server::Route::basic_auth(
+            super::http_server::Route::ok(
+                "/bytes/10240",
+                "application/octet-stream",
+                &[0xCDu8; 10240],
+            ),
+            super::http_server::Route::ok("/get", "application/json", br#"{"url": "ok"}"#),
+            super::http_server::Route::redirect("/redirect/1", "/get"),
+            super::http_server::Route::basic_auth(
                 "/basic-auth/user/pass",
                 "user",
                 "pass",

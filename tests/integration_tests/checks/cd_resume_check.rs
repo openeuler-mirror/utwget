@@ -88,7 +88,7 @@ fn cd_rename_mismatched_resume_bails_out_without_clobber() {
     let dir = std::env::temp_dir().join(format!("utwget_p0_3_mismatch_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
 
-    let url_file = dir.join("file.bin");
+    let _url_file = dir.join("file.bin");
     let cd_file = dir.join("cd-renamed.bin");
     // URL 派生文件 10 字节 → -c 续传 Range: bytes=10-。
     prepare(&dir, "file.bin", &FULL[..10]);

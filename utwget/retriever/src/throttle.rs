@@ -144,9 +144,11 @@ mod tests {
 
     /// 回归（审查 P1-2.2）：并行 worker 共享同一实例 → 聚合请求率
     /// = 1/wait。4 个 worker 各 2 次获取，8 次获取必须跨越 ≥7 个
-    /// 间隔（槽位预留的聚合节流）。
+    /// 间隔（槽位预留的聚合节流）。持 stop 测试锁——interruptible_
+    /// sleep 的全局停机旗标被并行测试置位时本测试的等待会被打断。
     #[test]
     fn shared_throttle_aggregates_parallel_workers() {
+        let _guard = crate::stop::test_flag_lock();
         let t = std::sync::Arc::new(RetrievalThrottle::new(
             Some(Duration::from_millis(100)),
             false,

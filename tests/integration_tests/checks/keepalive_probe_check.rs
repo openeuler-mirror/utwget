@@ -12,7 +12,6 @@ use std::time::Instant;
 use ut_core::Config;
 use ut_retriever::Retriever;
 
-
 use super::http_server::{ConnectionMode, Route};
 
 #[test]

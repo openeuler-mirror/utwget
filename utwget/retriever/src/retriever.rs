@@ -1113,7 +1113,7 @@ mod warc_writer_sharing_tests {
     }
 
     fn warc_writer_ptr(r: &Retriever) -> Option<*const Mutex<ut_warc::WarcWriterImpl>> {
-        r.warc.as_ref().map(|w| Arc::as_ptr(w))
+        r.warc.as_ref().map(Arc::as_ptr)
     }
 
     /// 回归（审查 P0-1）：并行 worker 各自构造 Retriever 时必须复用

@@ -148,12 +148,12 @@ fn test_url_protocol_preference() {
   </file>
 </metalink>"#;
     let files = MetalinkParser::parse(Cursor::new(xml)).unwrap();
-    let types: Vec<Option<&str>> =
-        files[0].resources.iter().map(|r| r.type_.as_deref()).collect();
-    assert_eq!(
-        types,
-        vec![Some("http"), Some("https"), Some("ftp")]
-    );
+    let types: Vec<Option<&str>> = files[0]
+        .resources
+        .iter()
+        .map(|r| r.type_.as_deref())
+        .collect();
+    assert_eq!(types, vec![Some("http"), Some("https"), Some("ftp")]);
 }
 
 #[test]

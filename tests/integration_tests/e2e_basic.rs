@@ -4,9 +4,6 @@
 //! （已迁移至 unit_tests/recursive_queue.rs）；本文件用 MockServer
 //! 驱动**真实** Retriever 管线的端到端场景）。
 
-#[path = "../support/http_server.rs"]
-mod http_server;
-
 use std::sync::Arc;
 
 use ut_core::Config;
@@ -25,8 +22,12 @@ fn retriever(dir: &std::path::Path) -> Retriever {
 /// 端到端：单 URL 下载（真实 socket → 响应解析 → 落盘）。
 #[test]
 fn e2e_basic_download() {
-    let server = http_server::MockServer::start(
-        vec![http_server::Route::ok("/page.html", "text/html", b"<html>ok</html>")],
+    let server = super::http_server::MockServer::start(
+        vec![super::http_server::Route::ok(
+            "/page.html",
+            "text/html",
+            b"<html>ok</html>",
+        )],
         1,
     );
     let dir = std::env::temp_dir().join(format!("utwget_e2e_basic_{}", std::process::id()));
@@ -45,15 +46,15 @@ fn e2e_basic_download() {
 /// 端到端：递归树下载（HTML 链接提取 → 子资源入队 → 逐个下载）。
 #[test]
 fn e2e_recursive_tree_download() {
-    let server = http_server::MockServer::start(
+    let server = super::http_server::MockServer::start(
         vec![
-            http_server::Route::ok(
+            super::http_server::Route::ok(
                 "/index.html",
                 "text/html",
                 br#"<html><body><a href="/style.css">css</a><a href="/app.js">js</a></body></html>"#,
             ),
-            http_server::Route::ok("/style.css", "text/css", b"body { color: red; }"),
-            http_server::Route::ok("/app.js", "application/javascript", b"console.log(1);"),
+            super::http_server::Route::ok("/style.css", "text/css", b"body { color: red; }"),
+            super::http_server::Route::ok("/app.js", "application/javascript", b"console.log(1);"),
         ],
         0,
     );

@@ -5,37 +5,47 @@
 use super::common::{CommandComparison, TestContext};
 // 审查 5-2：兼容性测试本地化——httpbin.org 真网替换为进程内 mock
 // 服务器（hermetic，CI 可执行；固定内容使 same_content 断言成为可能）。
-#[path = "../support/http_server.rs"]
-mod http_server;
 
 /// 启动覆盖本文件全部路由的 mock 服务器（固定内容，held 至测试结束）。
-fn start_mock() -> http_server::MockServer {
-    http_server::MockServer::start(
+fn start_mock() -> super::http_server::MockServer {
+    super::http_server::MockServer::start(
         vec![
-            http_server::Route::ok("/bytes/1024", "application/octet-stream", &[0xABu8; 1024]),
-            http_server::Route::ok("/bytes/10240", "application/octet-stream", &[0xCDu8; 10240]),
-            http_server::Route::ok("/get", "application/json", br#"{"url": "ok"}"#),
-            http_server::Route::ok("/headers", "application/json", br#"{"headers": {}}"#),
-            http_server::Route::ok("/user-agent", "application/json", br#"{"user-agent": "x"}"#),
-            http_server::Route::ok("/cookies", "application/json", br#"{"cookies": {}}"#),
-            http_server::Route::ok("/post", "application/json", br#"{"data": ""}"#),
-            http_server::Route::basic_auth(
+            super::http_server::Route::ok(
+                "/bytes/1024",
+                "application/octet-stream",
+                &[0xABu8; 1024],
+            ),
+            super::http_server::Route::ok(
+                "/bytes/10240",
+                "application/octet-stream",
+                &[0xCDu8; 10240],
+            ),
+            super::http_server::Route::ok("/get", "application/json", br#"{"url": "ok"}"#),
+            super::http_server::Route::ok("/headers", "application/json", br#"{"headers": {}}"#),
+            super::http_server::Route::ok(
+                "/user-agent",
+                "application/json",
+                br#"{"user-agent": "x"}"#,
+            ),
+            super::http_server::Route::ok("/cookies", "application/json", br#"{"cookies": {}}"#),
+            super::http_server::Route::ok("/post", "application/json", br#"{"data": ""}"#),
+            super::http_server::Route::basic_auth(
                 "/basic-auth/user/pass",
                 "user",
                 "pass",
                 br#"{"authenticated": true}"#,
             ),
-            http_server::Route::redirect("/redirect/2", "/bytes/1024"),
-            http_server::Route::redirect("/redirect/10", "/redirect/9"),
-            http_server::Route::redirect("/redirect/9", "/redirect/8"),
-            http_server::Route::redirect("/redirect/8", "/redirect/7"),
-            http_server::Route::redirect("/redirect/7", "/redirect/6"),
-            http_server::Route::redirect("/redirect/6", "/redirect/5"),
-            http_server::Route::redirect("/redirect/5", "/redirect/4"),
-            http_server::Route::redirect("/redirect/4", "/redirect/3"),
-            http_server::Route::redirect("/redirect/3", "/redirect/2"),
-            http_server::Route::ok("/delay/1", "text/plain", b"delayed"),
-            http_server::Route::ok(
+            super::http_server::Route::redirect("/redirect/2", "/bytes/1024"),
+            super::http_server::Route::redirect("/redirect/10", "/redirect/9"),
+            super::http_server::Route::redirect("/redirect/9", "/redirect/8"),
+            super::http_server::Route::redirect("/redirect/8", "/redirect/7"),
+            super::http_server::Route::redirect("/redirect/7", "/redirect/6"),
+            super::http_server::Route::redirect("/redirect/6", "/redirect/5"),
+            super::http_server::Route::redirect("/redirect/5", "/redirect/4"),
+            super::http_server::Route::redirect("/redirect/4", "/redirect/3"),
+            super::http_server::Route::redirect("/redirect/3", "/redirect/2"),
+            super::http_server::Route::ok("/delay/1", "text/plain", b"delayed"),
+            super::http_server::Route::ok(
                 "/links/2/2",
                 "text/html",
                 b"<html><body><a href=\"/bytes/1024\">l</a></body></html>",

@@ -19,7 +19,6 @@ use std::time::Duration;
 use ut_core::Config;
 use utwget_cli::app::App;
 
-
 use http_server::Route;
 
 fn sample_thread_count() -> usize {

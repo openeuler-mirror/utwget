@@ -15,16 +15,10 @@
 
 use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
-use std::sync::Arc;
-
-use rustls::ServerConnection;
-
-#[path = "../integration_tests/support/ftps_e2e_server.rs"]
-mod ftps_tls;
 
 /// CA 证书 PEM（信任锚，写入临时文件供 --ca-certificate 使用）。
 pub fn ca_cert_pem() -> &'static str {
-    ftps_tls::CA_CERT_PEM
+    super::ftps_e2e_server::CA_CERT_PEM
 }
 
 /// 启动 HTTPS 服务器：按路由表响应（path → status/body）。
@@ -45,7 +39,7 @@ impl HttpsMockServer {
         std::thread::Builder::new()
             .name("mock-https-server".into())
             .spawn(move || {
-                let cfg = ftps_tls::server_tls_config();
+                let cfg = super::ftps_e2e_server::server_tls_config();
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
                 let mut served = 0usize;
                 while (max_requests == 0 || served < max_requests)
@@ -55,7 +49,7 @@ impl HttpsMockServer {
                         Ok(s) => s,
                         Err(_) => continue,
                     };
-                    let mut conn = match ftps_tls::tls_accept(&mut stream, cfg.clone()) {
+                    let mut conn = match super::ftps_e2e_server::tls_accept(&mut stream, cfg.clone()) {
                         Ok(c) => c,
                         Err(_) => continue, // 握手失败（如客户端拒绝）→ 断开
                     };
@@ -104,7 +98,7 @@ impl HttpsMockServer {
                     let _ = conn.writer().write_all(body);
                     let _ = conn.writer().flush();
                     // 发完即关（close_notify），客户端 EOF 定界。
-                    let _ = conn.send_close_notify();
+                    conn.send_close_notify();
                     let _ = conn.write_tls(&mut stream);
                     let _ = stream.shutdown(std::net::Shutdown::Both);
                     served += 1;
