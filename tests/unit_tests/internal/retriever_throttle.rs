@@ -8,6 +8,7 @@ mod tests {
     /// 回归：首次检索不睡，后续每次推迟至少一个 wait。
     #[test]
     fn first_acquire_is_free_subsequent_slots_wait() {
+        let _guard = ut_retriever::stop::test_flag_lock();
         let t = RetrievalThrottle::new(Some(Duration::from_millis(120)), false);
         let t0 = Instant::now();
         t.acquire();
@@ -48,6 +49,7 @@ mod tests {
     /// --random-wait 抖动范围 [0.5w, 1.5w)（GNU 0.5+random_float）。
     #[test]
     fn random_wait_jitters_within_half_to_one_and_half() {
+        let _guard = ut_retriever::stop::test_flag_lock();
         let t = RetrievalThrottle::new(Some(Duration::from_millis(200)), true);
         t.acquire();
         let t0 = Instant::now();
