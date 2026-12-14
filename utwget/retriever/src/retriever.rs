@@ -25,20 +25,30 @@ use crate::utils::{is_url_proxied, rotate_backups};
 use ut_warc::WarcWriterImpl;
 
 #[cfg(feature = "warc")]
-static WARC_WRITERS: std::sync::OnceLock<
+static WARC_WRITERS: std::sync::OnceLock<WarcRegistry> = std::sync::OnceLock::new();
+
+/// Shareable WARC writer registry handle type (process-global by default).
+#[cfg(feature = "warc")]
+pub(crate) type WarcRegistry = std::sync::Arc<
     std::sync::Mutex<
         std::collections::HashMap<PathBuf, std::sync::Weak<std::sync::Mutex<WarcWriterImpl>>>,
     >,
-> = std::sync::OnceLock::new();
+>;
+
+/// The process-wide WARC writer registry.
+#[cfg(feature = "warc")]
+pub(crate) fn process_warc_registry() -> &'static WarcRegistry {
+    WARC_WRITERS.get_or_init(|| {
+        std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()))
+    })
+}
 
 /// Drop all process-wide shared WARC writers (their `Drop` closes them).
 /// Used by [`crate::reset_process_state`].
 #[cfg(feature = "warc")]
 pub(crate) fn clear_warc_writers() {
-    if let Some(reg) = WARC_WRITERS.get() {
-        if let Ok(mut map) = reg.lock() {
-            map.clear();
-        }
+    if let Ok(mut map) = process_warc_registry().lock() {
+        map.clear();
     }
 }
 
@@ -54,6 +64,7 @@ pub(crate) fn clear_warc_writers() {
 #[cfg(feature = "warc")]
 #[allow(clippy::too_many_arguments)]
 fn shared_warc_writer(
+    registry: &WarcRegistry,
     base_path: &Path,
     gzip_enabled: bool,
     digest_enabled: bool,
@@ -63,8 +74,6 @@ fn shared_warc_writer(
     user_headers: Vec<String>,
     use_robots: bool,
 ) -> Result<(Arc<std::sync::Mutex<WarcWriterImpl>>, bool), ut_warc::WarcError> {
-    let registry =
-        WARC_WRITERS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     let mut registry = registry.lock().unwrap_or_else(|e| e.into_inner());
 
     // 键规范化：文件尚不存在时 canonicalize 会失败——改为规范化父目录
@@ -166,6 +175,8 @@ pub struct Retriever {
     /// close-once 语义（元数据/CDX 记录仍只在最后一个引用释放时写）。
     #[cfg(feature = "warc")]
     warc: Option<Arc<std::sync::Mutex<WarcWriterImpl>>>,
+    #[cfg(feature = "warc")]
+    warc_registry: WarcRegistry,
     #[cfg(feature = "warc")]
     last_request_id: Option<String>,
     /// Connection pool for reusing TCP and TLS connections.
@@ -375,6 +386,8 @@ impl Retriever {
             #[cfg(feature = "warc")]
             warc: None,
             #[cfg(feature = "warc")]
+            warc_registry: process_warc_registry().clone(),
+            #[cfg(feature = "warc")]
             last_request_id: None,
             connection_pool: pool,
             dns: crate::dns::DnsCache::process_global(),
@@ -402,6 +415,7 @@ impl Retriever {
                     .map(PathBuf::from)
                     .unwrap_or_else(|| PathBuf::from("wget-warc"));
                 match shared_warc_writer(
+                    &retriever.warc_registry,
                     &warc_path,
                     retriever.config.warc.compression,
                     retriever.config.warc.digests,
