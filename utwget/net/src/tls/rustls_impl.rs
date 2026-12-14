@@ -208,6 +208,11 @@ impl RustlsConnector {
         }
 
         if should_verify {
+            // Whether the user explicitly chose a trust store. When they did,
+            // an empty result must fail closed instead of silently falling
+            // back to the system roots (which would ignore the user's intent).
+            let custom_ca_supplied = config.ca_cert.is_some() || config.ca_directory.is_some();
+
             // Load CA certificates from file if specified
             if let Some(ref ca_cert_path) = config.ca_cert {
                 let certs = load_certs_from_file(ca_cert_path, KeyFileType::Pem)?;
@@ -223,10 +228,18 @@ impl RustlsConnector {
                 load_certs_from_dir(ca_dir, &mut root_store)?;
             }
 
-            // Load system root certificates when no custom CA is specified.
-            // GnuTLS behavior of using the system CA bundle).
-            //
-            if root_store.is_empty() {
+            if custom_ca_supplied {
+                if root_store.is_empty() {
+                    return Err(TlsError::CertError(
+                        "the custom CA certificate/directory yielded no usable certificates; \
+                         refusing to fall back to the system trust store"
+                            .to_string(),
+                    ));
+                }
+            } else if root_store.is_empty() {
+                // Load system root certificates when no custom CA is specified.
+                // GnuTLS behavior of using the system CA bundle).
+                //
                 let result = rustls_native_certs::load_native_certs();
                 if !result.errors.is_empty() {
                     log::warn!(
