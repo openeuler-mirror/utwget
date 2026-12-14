@@ -8,7 +8,8 @@ use ut_core::{Config, WgetError};
 use crate::types::RetrieveError;
 
 /// Check if an error is retryable based on configuration.
-pub(crate) fn is_retryable(err: &RetrieveError, config: &Config) -> bool {
+#[doc(hidden)]
+pub fn is_retryable(err: &RetrieveError, config: &Config) -> bool {
     match err {
         RetrieveError::Protocol(e) => {
             if e.is_retryable() {
@@ -41,33 +42,5 @@ pub(crate) fn is_retryable(err: &RetrieveError, config: &Config) -> bool {
             false
         }
         _ => false,
-    }
-}
-
-/// 审查 §4.3-M3：504 默认可重试回归。
-#[cfg(test)]
-mod gateway_timeout_tests {
-    use super::is_retryable;
-    use crate::types::RetrieveError;
-    use std::sync::Arc;
-    use ut_core::{Config, WgetError};
-
-    #[test]
-    fn gateway_timeout_504_is_retryable_by_default() {
-        let config = Arc::new(Config::default());
-        let err = RetrieveError::Response(WgetError::Http {
-            status: 504,
-            message: "Gateway Timeout".to_string(),
-        });
-        assert!(
-            is_retryable(&err, &config),
-            "504 must retry (GNU http.c:4154 GATEWAYTIMEOUT nonfatal)"
-        );
-        // 其他 5xx 仍走 --retry-on-http-error 门控。
-        let err = RetrieveError::Response(WgetError::Http {
-            status: 500,
-            message: "Internal Server Error".to_string(),
-        });
-        assert!(!is_retryable(&err, &config));
     }
 }

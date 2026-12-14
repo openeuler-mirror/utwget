@@ -8,7 +8,8 @@ use ut_core::{Config, Scheme, WgetError};
 use ut_http::request::HttpRequest;
 
 /// Information about a proxy server.
-pub(crate) struct ProxyInfo {
+#[doc(hidden)]
+pub struct ProxyInfo {
     /// Proxy hostname.
     pub host: String,
     /// Proxy TCP port.
@@ -164,7 +165,8 @@ fn is_socks_proxy(proxy: &str) -> bool {
 /// ——utwget 无 SOCKS 实现，静默按 HTTP CONNECT 处理是完全错误的
 /// 语义（用户得到错误且无解释的行为）；显式拒绝让用户立即改用
 /// HTTP 代理。
-pub(crate) fn resolve_proxy(url: &ParsedUrl, config: &Config) -> Result<ProxyInfo, WgetError> {
+#[doc(hidden)]
+pub fn resolve_proxy(url: &ParsedUrl, config: &Config) -> Result<ProxyInfo, WgetError> {
     let (proxy_str, scheme_label) = match url.scheme {
         Scheme::Http => (config.proxy.http_proxy.as_deref().unwrap_or(""), "http"),
         Scheme::Https => (config.proxy.https_proxy.as_deref().unwrap_or(""), "https"),
@@ -242,7 +244,8 @@ pub(crate) fn is_url_proxied(url: &ParsedUrl, config: &Config) -> bool {
 
 /// Build a proxy request by rewriting the request line to use an absolute URL.
 /// Optionally adds Proxy-Authorization header if proxy credentials are provided.
-pub(crate) fn build_proxy_request(
+#[doc(hidden)]
+pub fn build_proxy_request(
     request: &HttpRequest,
     target_host: &str,
     target_port: u16,
@@ -274,106 +277,4 @@ pub(crate) fn build_proxy_request(
     }
 
     proxy_req
-}
-
-#[cfg(test)]
-mod proxy_uri_tests {
-    use super::*;
-
-    // 审查 P1-2.3：SOCKS 代理显式拒绝（不再静默按 HTTP CONNECT 处理）。
-    #[test]
-    fn socks_proxy_is_rejected() {
-        use ut_core::config::Config;
-        use ut_core::url::ParsedUrl;
-        for proxy in [
-            "socks5://127.0.0.1:1080",
-            "socks5h://127.0.0.1:1080",
-            "socks4://127.0.0.1:1080",
-            "socks4a://127.0.0.1:1080",
-        ] {
-            let mut config = Config::default();
-            config.proxy.use_proxy = true;
-            config.proxy.https_proxy = Some(proxy.to_string());
-            let url = ParsedUrl::parse("https://example.com/x").unwrap();
-            let err = resolve_proxy(&url, &config)
-                .expect_err("SOCKS proxy must be rejected with a clear error");
-            assert!(
-                err.to_string().contains("not supported"),
-                "error must say not supported: {}",
-                err
-            );
-        }
-    }
-
-    #[test]
-    fn http_proxy_still_resolves() {
-        use ut_core::config::Config;
-        use ut_core::url::ParsedUrl;
-        let mut config = Config::default();
-        config.proxy.use_proxy = true;
-        config.proxy.https_proxy = Some("http://127.0.0.1:8080".to_string());
-        let url = ParsedUrl::parse("https://example.com/x").unwrap();
-        let proxy = resolve_proxy(&url, &config).expect("HTTP proxy must still resolve");
-        assert_eq!(proxy.host, "127.0.0.1");
-        assert_eq!(proxy.port, 8080);
-    }
-
-    // H-10：代理绝对 URI 的 IPv6 字面量加方括号（RFC 3986 §3.2.2）
-    #[test]
-    fn ipv6_target_gets_brackets_in_proxy_uri() {
-        use ut_core::config::Config;
-        use ut_core::types::HttpMethod;
-        use ut_core::url::ParsedUrl;
-        use ut_http::request::build_request;
-
-        let url = ParsedUrl::parse("http://[::1]:8080/x").unwrap();
-        let config = Config::default();
-        let req = build_request(
-            &url,
-            &config,
-            &[],
-            Some(HttpMethod::Get),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            false,
-        );
-        let proxy_req = build_proxy_request(&req, &url.host, url.port, None, None);
-        assert!(
-            proxy_req.path.starts_with("http://[::1]:8080/"),
-            "got: {}",
-            proxy_req.path
-        );
-    }
-
-    #[test]
-    fn ipv4_target_unchanged() {
-        use ut_core::config::Config;
-        use ut_core::types::HttpMethod;
-        use ut_core::url::ParsedUrl;
-        use ut_http::request::build_request;
-
-        let url = ParsedUrl::parse("http://127.0.0.1:8080/x").unwrap();
-        let config = Config::default();
-        let req = build_request(
-            &url,
-            &config,
-            &[],
-            Some(HttpMethod::Get),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            false,
-        );
-        let proxy_req = build_proxy_request(&req, &url.host, url.port, None, None);
-        assert_eq!(proxy_req.path, "http://127.0.0.1:8080/x");
-    }
 }

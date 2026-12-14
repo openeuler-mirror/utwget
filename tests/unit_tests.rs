@@ -1,3 +1,24 @@
+#[path = "unit_tests/internal/core_regex_filter2.rs"]
+mod internal_core_regex_filter2;
+#[path = "unit_tests/internal/core_url2.rs"]
+mod internal_core_url2;
+#[path = "unit_tests/internal/retriever_fs_ops.rs"]
+mod internal_retriever_fs_ops;
+#[cfg(feature = "http2")]
+#[path = "unit_tests/internal/retriever_h2_integration.rs"]
+mod internal_retriever_h2_integration;
+#[path = "unit_tests/internal/retriever_proxy.rs"]
+mod internal_retriever_proxy;
+#[path = "unit_tests/internal/retriever_recursive_mod.rs"]
+mod internal_retriever_recursive_mod;
+#[path = "unit_tests/internal/retriever_ssrf.rs"]
+mod internal_retriever_ssrf;
+#[path = "unit_tests/internal/retriever_throttle.rs"]
+mod internal_retriever_throttle;
+#[path = "unit_tests/internal/retriever_utils_retry.rs"]
+mod internal_retriever_utils_retry;
+#[path = "unit_tests/internal/retriever_utils_root.rs"]
+mod internal_retriever_utils_root;
 // 单元测试模块
 //
 // Cargo 自动发现的 `--test unit_tests` 入口（审查 5-6：此前注释自称
