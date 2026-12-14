@@ -307,7 +307,7 @@ impl WarcWriterImpl {
     /// Returns `WarcError::Io` if writing fails.
     fn write_warcinfo(&mut self) -> Result<()> {
         let now = Utc::now();
-        let args_line = std::env::args().collect::<Vec<_>>().join(" ");
+        let args_line = redact_arguments(&std::env::args().collect::<Vec<_>>());
         let body = format!(
             "software: utwget/{}\r\n\
              format: WARC File Format 1.0\r\n\
@@ -402,8 +402,8 @@ impl WarcWriterImpl {
             let member = encoder.finish().map_err(WarcError::Io)?;
             if let Some(ref mut f) = self.file {
                 f.write_all(&member).map_err(WarcError::Io)?;
+                self.current_size += member.len() as u64;
             }
-            self.current_size += member.len() as u64;
         } else if let Some(ref mut f) = self.file {
             f.write_all(&header_bytes).map_err(WarcError::Io)?;
             f.write_all(content).map_err(WarcError::Io)?;
@@ -875,6 +875,19 @@ impl WarcWriterImpl {
         header.truncated = Some("length".into());
 
         self.write_record(&header, &block)?;
+
+        // A revisit record is a capture too: index it in CDX so a later run
+        // deduplicating against this file's CDX can match it.
+        if self.cdx_enabled {
+            let redirect = Self::location_from_headers(headers);
+            self.add_cdx_entry(
+                &header,
+                response_content_type(),
+                status_code,
+                &redirect,
+                payload_digest,
+            );
+        }
         Ok(())
     }
 
@@ -1417,7 +1430,7 @@ impl WarcWriterImpl {
             for f in &self.produced_files {
                 let _ = writeln!(manifest, "{}", f);
             }
-            let args_line = std::env::args().collect::<Vec<_>>().join(" ");
+            let args_line = redact_arguments(&std::env::args().collect::<Vec<_>>());
             let records: Vec<(&str, String)> = vec![
                 (
                     "metadata://gnu.org/software/wget/warc/MANIFEST.txt",
@@ -1486,4 +1499,58 @@ impl Drop for WarcWriterImpl {
     fn drop(&mut self) {
         let _ = self.close();
     }
+}
+
+/// Redact sensitive values from a command line before persisting it into the
+/// WARC `warcinfo` and `wget_arguments.txt` records.
+pub fn redact_arguments(args: &[String]) -> String {
+    const SENSITIVE: &[&str] = &[
+        "--password",
+        "--http-password",
+        "--ftp-password",
+        "--proxy-password",
+        "--post-data",
+        "--body-data",
+        "--body-file",
+    ];
+    let mut out: Vec<String> = Vec::with_capacity(args.len());
+    let mut redact_next = false;
+    for arg in args {
+        if redact_next {
+            out.push("REDACTED".to_string());
+            redact_next = false;
+            continue;
+        }
+        if let Some((name, _)) = arg.split_once('=') {
+            if SENSITIVE.contains(&name) {
+                out.push(format!("{}=REDACTED", name));
+                continue;
+            }
+        }
+        if SENSITIVE.contains(&arg.as_str()) {
+            out.push(arg.clone());
+            redact_next = true;
+            continue;
+        }
+        out.push(redact_url_userinfo(arg));
+    }
+    out.join(" ")
+}
+
+/// Mask the userinfo (`user:password@`) of a URL argument.
+fn redact_url_userinfo(arg: &str) -> String {
+    let Some(scheme_end) = arg.find("://") else {
+        return arg.to_string();
+    };
+    let start = scheme_end + 3;
+    // The authority ends at the first path separator.
+    let authority_end = arg[start..]
+        .find('/')
+        .map(|i| start + i)
+        .unwrap_or(arg.len());
+    let Some(at_rel) = arg[start..authority_end].rfind('@') else {
+        return arg.to_string();
+    };
+    let at = start + at_rel;
+    format!("{}REDACTED@{}", &arg[..start], &arg[at + 1..])
 }
