@@ -622,7 +622,8 @@ impl Retriever {
                 _ => {
                     let mut c = ut_ftp::FtpClient::new()
                         .with_passive(self.config.ftp.passive)
-                        .with_timeout(ftp_timeout);
+                        .with_timeout(ftp_timeout)
+                        .with_connector(build_ftps_connector(&self.config));
                     c.connect(&pinned_host, url.port).map_err(|e| {
                         RetrieveError::Protocol(WgetError::FtpIo(format!(
                             "FTP connect error: {}",
@@ -957,7 +958,8 @@ impl Retriever {
                 .unwrap_or(std::time::Duration::from_secs(30));
             let mut ftp = ut_ftp::FtpClient::new()
                 .with_passive(self.config.ftp.passive)
-                .with_timeout(glob_ftp_timeout);
+                .with_timeout(glob_ftp_timeout)
+                .with_connector(build_ftps_connector(&self.config));
             let pinned_host = ssrf_pinned_host(&self.config, &url.host, url.port)?;
             ftp.connect(&pinned_host, url.port).map_err(|e| {
                 RetrieveError::Protocol(WgetError::FtpIo(format!("FTP connect error: {}", e)))

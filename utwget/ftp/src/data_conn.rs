@@ -182,14 +182,35 @@ pub fn enter_passive_mode(
     ctrl: &mut dyn Transport,
     prefer_ipv6: bool,
     data_timeout: Option<std::time::Duration>,
+    connector: Option<&crate::client::TcpConnector>,
 ) -> Result<DataConnection, FtpCommandError> {
     if prefer_ipv6 {
-        if let Ok(conn) = enter_epsv(ctrl, data_timeout) {
+        if let Ok(conn) = enter_epsv(ctrl, data_timeout, connector) {
             return Ok(conn);
         }
     }
 
-    enter_pasv(ctrl, data_timeout)
+    enter_pasv(ctrl, data_timeout, connector)
+}
+
+/// Establish the passive data connection to the server-advertised address.
+///
+/// When a connector is injected it owns DNS/address-family policy, connect-time
+/// SSRF checks and `--connect-timeout`; otherwise a bare `connect_timeout` is
+/// used.
+fn connect_data(
+    addr: SocketAddr,
+    dt: std::time::Duration,
+    connector: Option<&crate::client::TcpConnector>,
+) -> Result<TcpStream, FtpCommandError> {
+    let stream = match connector {
+        Some(c) => c(&addr.ip().to_string(), addr.port()).map_err(FtpCommandError::Io)?,
+        None => TcpStream::connect_timeout(&addr, dt).map_err(FtpCommandError::Io)?,
+    };
+    stream.set_nonblocking(false).ok();
+    stream.set_read_timeout(Some(dt)).ok();
+    stream.set_write_timeout(Some(dt)).ok();
+    Ok(stream)
 }
 
 /// Enter passive mode using the PASV command (IPv4 only).
@@ -212,6 +233,7 @@ pub fn enter_passive_mode(
 pub fn enter_pasv(
     ctrl: &mut dyn Transport,
     data_timeout: Option<std::time::Duration>,
+    connector: Option<&crate::client::TcpConnector>,
 ) -> Result<DataConnection, FtpCommandError> {
     FtpCommand::send(ctrl, "PASV")?;
     let resp = FtpResponse::read(ctrl)?;
@@ -252,10 +274,7 @@ pub fn enter_pasv(
         // mid-transfer. Honors --timeout/--read-timeout via data_timeout;
         // defaults to 60s when no configuration reached us (M14).
         let dt = data_timeout.unwrap_or(std::time::Duration::from_secs(60));
-        let stream = TcpStream::connect_timeout(&addr, dt).map_err(FtpCommandError::Io)?;
-        stream.set_nonblocking(false).ok();
-        stream.set_read_timeout(Some(dt)).ok();
-        stream.set_write_timeout(Some(dt)).ok();
+        let stream = connect_data(addr, dt, connector)?;
         log::debug!("FTP PASV data connection to {} (timeout {:?})", addr, dt);
         return Ok(DataConnection::new(Box::new(stream)));
     }
@@ -287,6 +306,7 @@ pub fn enter_pasv(
 pub fn enter_epsv(
     ctrl: &mut dyn Transport,
     data_timeout: Option<std::time::Duration>,
+    connector: Option<&crate::client::TcpConnector>,
 ) -> Result<DataConnection, FtpCommandError> {
     FtpCommand::send(ctrl, "EPSV")?;
     let resp = FtpResponse::read(ctrl)?;
@@ -321,10 +341,7 @@ pub fn enter_epsv(
         // mid-transfer. Honors --timeout/--read-timeout via data_timeout;
         // defaults to 60s when no configuration reached us (M14).
         let dt = data_timeout.unwrap_or(std::time::Duration::from_secs(60));
-        let stream = TcpStream::connect_timeout(&addr, dt).map_err(FtpCommandError::Io)?;
-        stream.set_nonblocking(false).ok();
-        stream.set_read_timeout(Some(dt)).ok();
-        stream.set_write_timeout(Some(dt)).ok();
+        let stream = connect_data(addr, dt, connector)?;
         log::debug!("FTP EPSV data connection to {} (timeout {:?})", addr, dt);
         return Ok(DataConnection::new(Box::new(stream)));
     }
