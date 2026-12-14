@@ -42,7 +42,7 @@ utwget 是 GNU wget 1.21.4 的 Rust 重构版：workspace 10 个 crate，约
 | crate | 职责 |
 |---|---|
 | `ut-core` | 共享底座：Config（13 个子结构）、URL（RFC 3986 解析/合并/IRI punycode）、Cookie（RFC 6265）、HSTS、robots.txt、.netrc、错误类型（WgetError/TlsError/ConfigError）、重试语义（`WgetError::is_retryable()`）、哈希 |
-| `ut-net` | 传输层：TCP（connect 超时/绑定地址/EINTR 重试）、TLS（rustls，配置单源 `build_config`）、代理 CONNECT 隧道、存活探测（MSG_PEEK 三态）、DNS |
+| `ut-net` | 传输层：TCP（connect 超时/绑定地址/EINTR 重试）、TLS（rustls，配置单源 `build_config`）、代理 CONNECT 隧道、存活探测（MSG_PEEK 三态）、DNS（缓存+解析）、统一连接器 `Connector`（DNS 缓存→地址族/优选排序→SSRF→bind/超时，H1/H2/FTP 共用） |
 | `ut-http` | HTTP/1.1 协议栈（传输无关）：请求构造（CRLF 注入防线）、响应解析（头 64KB 上限/obs-fold/CL 冲突拒绝）、chunked（严格 CRLF + DoS 上限）、认证（Basic/Digest RFC 7616/NTLM）、gzip 解压；`h2/` 模块（feature 门控）是 workspace 唯一 tokio/async 消费者 |
 | `ut-ftp` | FTP/FTPS 客户端：PASV/EPSV/PORT（bounce 警告）、LIST/NLST 解析（unix/windows/vms）、FTPS（rustls，控制/数据通道超时分离）、OPIE 质询 fail-closed |
 | `ut-html` | HTML/CSS 提取与转换：lol_html 2.0 流式重写（`Settings.encoding` 支持 ASCII 兼容编码无损往返）、33 对 (tag, attr) 提取映射、srcset（GNU 语义：URL 含逗号）、`-k` 链接转换（relative/file-only basename 嫁接/meta refresh/style 块） |
@@ -102,7 +102,7 @@ workspace 中**唯一**的 tokio/async 消费者是 `ut-http/src/h2/mod.rs`
 
 | 位置 | 类型 | 说明 |
 |---|---|---|
-| `retriever/dns.rs` | `OnceLock<Mutex<HashMap>>` + `AtomicUsize` | 进程级 DNS 缓存（60s TTL、1024 条上限）；resolver 线程上限 64 |
+| `net/dns/mod.rs` | `OnceLock<Mutex<HashMap>>` + `AtomicUsize` | 进程级 DNS 缓存（60s TTL、1024 条上限）；resolver 线程上限 64（`ut_retriever::dns` 为 re-export 保持旧路径） |
 | `net/tls/rustls_impl.rs` | `OnceLock<Mutex<HashMap>>` + `AtomicU64` | TLS ClientConfig 缓存（LRU，键含全部影响字段） |
 | `http/h2/mod.rs` | `OnceLock<Runtime>` | H2 单例 runtime（无 split-brain） |
 | `retriever/h2_integration.rs` | `OnceLock<H2ConnectionPool>` | 进程级 H2 连接池（按 origin 复用） |
@@ -123,7 +123,8 @@ workspace 中**唯一**的 tokio/async 消费者是 `ut-http/src/h2/mod.rs`
 进程级缓存中与运行隔离相关的部分以**可注入句柄**暴露，`Retriever` 持有
 其默认（进程级共享）实例，嵌入方可传入隔离实例：
 
-- `dns::DnsCache`（`process_global()` / `new()`）——DNS 缓存。
+- `ut_net::DnsCache`（`process_global()` / `new()`）——DNS 缓存；`Retriever`
+  持有 `ut_net::Connector`（config + DNS 缓存），H1/H2/FTP 均经其连接。
 - `h2_integration::h2_pool_handle()`——HTTP/2 连接池（句柄为 `Arc`，与
   H2 连接的取用/回池一一对应）。
 - `WarcRegistry`（`process_warc_registry()`）——WARC writer 注册表。

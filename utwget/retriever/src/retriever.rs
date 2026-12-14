@@ -181,8 +181,9 @@ pub struct Retriever {
     last_request_id: Option<String>,
     /// Connection pool for reusing TCP and TLS connections.
     connection_pool: TlsConnectionPool,
-    /// DNS cache handle (process-global by default; injectable for embedding).
-    pub(crate) dns: crate::dns::DnsCache,
+    /// Unified connector: config + DNS cache + resolve/connect pipeline
+    /// shared by the HTTP/1.1, HTTP/2 and FTP/FTPS paths.
+    pub(crate) connector: ut_net::Connector,
     /// HTTP/2 connection pool handle (process-global by default).
     #[cfg(feature = "http2")]
     pub(crate) h2_pool: std::sync::Arc<crate::h2_integration::H2ConnectionPool>,
@@ -374,6 +375,7 @@ impl Retriever {
             hsts: std::sync::Arc::new(std::sync::Mutex::new(hsts_store)),
         };
 
+        let connector = ut_net::Connector::from_config(config.clone());
         let mut retriever = Retriever {
             config,
             progress,
@@ -390,7 +392,7 @@ impl Retriever {
             #[cfg(feature = "warc")]
             last_request_id: None,
             connection_pool: pool,
-            dns: crate::dns::DnsCache::process_global(),
+            connector,
             #[cfg(feature = "http2")]
             h2_pool: crate::h2_integration::h2_pool_handle(),
             inflight: None,

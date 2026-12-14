@@ -236,7 +236,7 @@ impl Retriever {
                 debug!("attempting HTTP/2 for {}", url.display());
                 match crate::h2_integration::H2Retriever::connect(
                     url,
-                    &self.config,
+                    &self.connector,
                     self.h2_pool.clone(),
                 ) {
                     Ok(mut h2_retriever) => match h2_retriever.send_request_streaming(req) {
