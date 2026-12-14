@@ -248,3 +248,89 @@ fn is_cgnat_v4(v4: &std::net::Ipv4Addr) -> bool {
     let o = v4.octets();
     o[0] == 100 && (o[1] & 0xc0) == 64
 }
+
+/// Resolve `host:port` through the shared DNS cache and apply the configured
+/// address-family filter and prefer-family ordering.
+///
+/// This is the single resolution pipeline shared by the HTTP, HTTP/2 and FTP
+/// connect paths. When `--block-private-redirects` is set the resolved
+/// addresses are additionally rejected if any is private/loopback: this is the
+/// connect-time SSRF choke point (the validated list is the same one the
+/// caller iterates, so there is no re-resolution window).
+pub(crate) fn resolve_target_addrs(
+    config: &ut_core::Config,
+    host: &str,
+    port: u16,
+) -> Result<Vec<SocketAddr>, WgetError> {
+    let timeout = config.dns_timeout.or(config.timeout);
+    let addresses: Vec<SocketAddr> = if config.no_dns_cache {
+        resolve_with_timeout(host, port, timeout)?
+    } else {
+        match cache_lookup(host, port) {
+            Some(a) => a,
+            None => {
+                let a = resolve_with_timeout(host, port, timeout)?;
+                if !a.is_empty() {
+                    cache_insert(host, port, a.clone());
+                }
+                a
+            }
+        }
+    };
+
+    if addresses.is_empty() {
+        return Err(WgetError::HostNotFound(host.to_string()));
+    }
+
+    let mut addrs: Vec<SocketAddr> = addresses
+        .into_iter()
+        .filter(|addr| {
+            if config.force_ipv4 {
+                addr.is_ipv4()
+            } else if config.force_ipv6 {
+                addr.is_ipv6()
+            } else {
+                true
+            }
+        })
+        .collect();
+
+    match config.prefer_family {
+        ut_core::AddressFamily::Ipv4 | ut_core::AddressFamily::PreferIpv4 => {
+            addrs.sort_by_key(|a| !a.is_ipv4());
+        }
+        ut_core::AddressFamily::Ipv6 | ut_core::AddressFamily::PreferIpv6 => {
+            addrs.sort_by_key(|a| !a.is_ipv6());
+        }
+        ut_core::AddressFamily::Unspecified => {}
+    }
+
+    if addrs.is_empty() {
+        return Err(WgetError::Other(if config.force_ipv4 {
+            format!("no IPv4 addresses found for {}", host)
+        } else if config.force_ipv6 {
+            format!("no IPv6 addresses found for {}", host)
+        } else {
+            format!("no addresses found for {}", host)
+        }));
+    }
+
+    if config.block_private_redirects {
+        for addr in &addrs {
+            if is_private_ip(&addr.ip()) {
+                log::warn!(
+                    "SSRF risk: {} resolves to private/loopback IP {}",
+                    host,
+                    addr.ip()
+                );
+                return Err(WgetError::Other(format!(
+                    "connection to private/loopback address {} (host {}) blocked (--block-private-redirects)",
+                    addr.ip(),
+                    host
+                )));
+            }
+        }
+    }
+
+    Ok(addrs)
+}
