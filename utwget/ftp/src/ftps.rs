@@ -1167,6 +1167,21 @@ impl FtpsClient {
         None
     }
 
+    /// Returns the local socket IP of the control connection.
+    ///
+    /// Active mode advertises this address to the server via PORT/EPRT; the
+    /// remote peer address must not be advertised (that would tell the server
+    /// to connect back to itself).
+    fn control_local_ip(&self) -> Option<std::net::IpAddr> {
+        if let Some(ref tls) = self.ctrl_tls {
+            return tls.stream.local_addr().ok().map(|a| a.ip());
+        }
+        if let Some(ref raw) = self.raw_stream {
+            return raw.local_addr().ok().map(|a| a.ip());
+        }
+        None
+    }
+
     /// Enter active mode (PORT/EPRT) and return a TcpListener to accept
     /// the server's data connection.
     ///
@@ -1188,7 +1203,7 @@ impl FtpsClient {
             ));
         }
         let (listener, ip, port) = {
-            let ctrl_ip = self.control_peer_ip();
+            let ctrl_ip = self.control_local_ip();
             crate::data_conn::bind_active_listener(ctrl_ip)
                 .map_err(|e| FtpError::DataConnectFailed(e.to_string()))?
         };
