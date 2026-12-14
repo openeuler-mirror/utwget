@@ -6,14 +6,12 @@ use std::sync::Arc;
 
 use ut_core::Config;
 
-#[path = "support/http_server.rs"]
-mod http_server;
 
-use http_server::Route;
+use super::http_server::Route;
 
 #[test]
 fn spider_reports_broken_links_and_error_exit_status() {
-    let server = http_server::MockServer::start(
+    let server = super::http_server::MockServer::start(
         vec![
             Route::ok(
                 "/page",

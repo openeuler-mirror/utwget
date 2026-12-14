@@ -9,6 +9,9 @@
 //! 拉长运行窗口，期间采样 /proc/self/task 线程数。旧实现峰值 ≥ 20
 //! 个 dl-* 线程；worker 池峰值 ≈ 主线程 + 2 worker + 服务器线程。
 
+#[path = "support/http_server.rs"]
+mod http_server;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,8 +19,6 @@ use std::time::Duration;
 use ut_core::Config;
 use utwget_cli::app::App;
 
-#[path = "support/http_server.rs"]
-mod http_server;
 
 use http_server::Route;
 

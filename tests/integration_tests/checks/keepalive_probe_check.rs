@@ -12,14 +12,12 @@ use std::time::Instant;
 use ut_core::Config;
 use ut_retriever::Retriever;
 
-#[path = "support/http_server.rs"]
-mod http_server;
 
-use http_server::{ConnectionMode, Route};
+use super::http_server::{ConnectionMode, Route};
 
 #[test]
 fn keepalive_content_length_download_completes_without_hanging() {
-    let server = http_server::MockServer::start(
+    let server = super::http_server::MockServer::start(
         vec![Route {
             connection: ConnectionMode::KeepOpen(std::time::Duration::from_secs(25)),
             ..Route::ok("/file", "text/plain", b"hello keep-alive")

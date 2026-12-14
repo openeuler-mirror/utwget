@@ -1,8 +1,8 @@
 // 单元测试模块
 //
-// 被 tests/unit.rs 通过 `mod unit_tests;` 引用；同时也可被 Cargo 自动发现为
-// `--test unit_tests` 入口。每个子模块用 #[path] 显式指向 unit_tests/ 子目录，
-// 以保证两种入口都能正确解析。
+// Cargo 自动发现的 `--test unit_tests` 入口（审查 5-6：此前注释自称
+// 被 tests/unit.rs 引用——该文件不存在）。每个子模块用 #[path] 显式
+// 指向 unit_tests/ 子目录。
 
 #[path = "unit_tests/cli_args.rs"]
 mod cli_args;

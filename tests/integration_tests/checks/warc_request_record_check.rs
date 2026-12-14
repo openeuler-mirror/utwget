@@ -12,14 +12,12 @@ use std::time::Duration;
 use ut_core::Config;
 use ut_retriever::Retriever;
 
-#[path = "support/http_server.rs"]
-mod http_server;
 
-use http_server::Route;
+use super::http_server::Route;
 
 #[test]
 fn warc_contains_request_record() {
-    let server = http_server::MockServer::start(vec![Route::ok("/req", "text/plain", b"ok")], 1);
+    let server = super::http_server::MockServer::start(vec![Route::ok("/req", "text/plain", b"ok")], 1);
     let port = server.port;
 
     let out_dir = std::env::temp_dir().join(format!("utwget-warc-request-{}", std::process::id()));

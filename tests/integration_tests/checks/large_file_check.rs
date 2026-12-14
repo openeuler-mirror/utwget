@@ -5,8 +5,6 @@
 //! 本测试：128MB body（2000 个 64KB 分块）经真实 HTTP 管线落盘 +
 //! WARC 记录校验（digest 覆盖完整 payload）。
 
-#[path = "support/http_server.rs"]
-mod http_server;
 
 use std::sync::Arc;
 
@@ -39,8 +37,8 @@ fn large_file_http_download_streams_intact() {
     });
 
     // Route::ok 克隆 body 进服务器线程（一次性 128MB，无 OOM 面）。
-    let server = http_server::MockServer::start(
-        vec![http_server::Route::ok("/big.bin", "application/octet-stream", &body)],
+    let server = super::http_server::MockServer::start(
+        vec![super::http_server::Route::ok("/big.bin", "application/octet-stream", &body)],
         1,
     );
 
@@ -79,8 +77,8 @@ fn large_file_http_download_streams_intact() {
 #[test]
 fn large_file_warc_streaming_digest_covers_full_payload() {
     let body = chunk_body();
-    let server = http_server::MockServer::start(
-        vec![http_server::Route::ok("/big.bin", "application/octet-stream", &body)],
+    let server = super::http_server::MockServer::start(
+        vec![super::http_server::Route::ok("/big.bin", "application/octet-stream", &body)],
         1,
     );
 
