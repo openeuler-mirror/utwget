@@ -18,6 +18,7 @@
 //! ```
 
 use std::io::{self, Read, Write};
+use std::net::TcpStream;
 
 use crate::command::{BufferedTransport, FtpCommand, FtpCommandError, FtpResponse, Transport};
 use crate::data_conn::{self, DataConnection};
@@ -150,6 +151,14 @@ impl From<FtpError> for ut_core::WgetError {
 /// The client supports both passive (PASV/EPSV) and active (PORT/EPRT)
 /// modes, with passive mode being the default. It also handles both
 /// IPv4 and IPv6 connections automatically.
+/// 审查 4.3a：注入 TCP connector（连接池不参与 FTPS 控制连接时的
+/// socket 建造器，DNS 缓存/SSRF 检查管线复用）。类型本体归位本文件
+/// （plain FTP 的 connector 字段在此；FTPS 经 re-export 共享——
+/// 此前定义在 ftps.rs，plain 客户端引用 crate::ftps::TcpConnector
+/// 模块归属错位）。
+pub type TcpConnector =
+    std::sync::Arc<dyn Fn(&str, u16) -> std::io::Result<TcpStream> + Send + Sync>;
+
 pub struct FtpClient {
     /// Control connection transport.
     ctrl: Option<Box<dyn Transport>>,

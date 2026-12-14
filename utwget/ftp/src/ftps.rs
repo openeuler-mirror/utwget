@@ -211,8 +211,9 @@ pub fn validate_pasv_ip(
 
 /// Injected TCP connector for direct connections: shared DNS-cache /
 /// family-filter / SSRF pipeline provided by the retriever.
-pub type TcpConnector =
-    std::sync::Arc<dyn Fn(&str, u16) -> std::io::Result<TcpStream> + Send + Sync>;
+// 审查 4.3a：TcpConnector 类型定义归位 client.rs（plain FTP 的
+// connector 字段在此；FTPS 同享，re-export 保持既有路径稳定）。
+pub use crate::client::TcpConnector;
 
 /// FTPS client supporting FTP over TLS/SSL
 pub struct FtpsClient {
