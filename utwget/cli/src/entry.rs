@@ -658,7 +658,9 @@ pub fn cli_main() -> ExitCode {
             // main.c 同样在 input_metalink 设置时跳过 URL 检查）。
             && config.metalink.input_file.is_none()
         {
-            safe_eprintln!("utwget: 缺少 URL");
+            // 审查 P2-3.18：硬编码中文此前使英文环境看到中文提示；
+            // 走 i18n（utwget.missing_url，en/zh 文案在 locales）。
+            safe_eprintln!("utwget: {}", ut_core::i18n::translate("utwget.missing_url"));
             return ExitCode::from(1);
         }
 
@@ -682,9 +684,23 @@ pub fn cli_main() -> ExitCode {
         match daemonize(false) {
             Ok(child_pid) if child_pid > 0 => {
                 // Parent process: child has been forked off.
-                safe_eprintln!("Continuing in background, pid {}.", child_pid);
+                // 审查 P2-3.18：硬编码英文此前使中文环境看到英文提示；
+                // 走 i18n（utwget.background_continuing / background_output）。
+                safe_eprintln!(
+                    "{}",
+                    ut_core::i18n::translate_with_args(
+                        "utwget.background_continuing",
+                        &[("pid", child_pid.to_string())]
+                    )
+                );
                 if !keep_log {
-                    safe_eprintln!("Output will be written to 'wget-log'.");
+                    safe_eprintln!(
+                        "{}",
+                        ut_core::i18n::translate_with_args(
+                            "utwget.background_output",
+                            &[("file", "wget-log".to_string())]
+                        )
+                    );
                 }
                 return ExitCode::SUCCESS;
             }

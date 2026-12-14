@@ -1075,6 +1075,18 @@ msgstr "Parallel recursive download completed successfully"
 msgid "utwget.metalink_http_info"
 msgstr "Metalink/HTTP: %{mirrors} mirror(s), %{digests} digest(s) advertised"
 
+#: src/daemonize
+msgid "utwget.background_continuing"
+msgstr "Continuing in background, pid %{pid}."
+
+#: src/daemonize
+msgid "utwget.background_output"
+msgstr "Output will be written to '%{file}'."
+
+#: src/missing_url
+msgid "utwget.missing_url"
+msgstr "Missing URL"
+
 #: src/cli/strings
 msgid "utwget.processing_metalink"
 msgstr "Processing Metalink file: %{path}"
