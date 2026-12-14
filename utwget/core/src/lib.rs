@@ -24,4 +24,4 @@ pub use types::{
     AddressFamily, CaseRestriction, CheckCertMode, CompressionMode, Credentials, HttpMethod,
     KeyFileType, ProgressStyle, RestrictOs, Scheme, SecureProtocol,
 };
-pub use url::ParsedUrl;
+pub use url::{encode_request_target, ParsedUrl};
