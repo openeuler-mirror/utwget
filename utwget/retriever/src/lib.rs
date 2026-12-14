@@ -32,7 +32,7 @@ pub mod h2_integration;
 pub use download_registry::DownloadRegistry;
 pub use progress_port::{FinishStatus, ProgressDisplay};
 pub use recursive::{RecursiveExitStatus, RecursiveRetriever};
-pub use retriever::Retriever;
+pub use retriever::{EngineContext, Retriever};
 pub use spider::Spider;
 pub use throttle::RetrievalThrottle;
 pub use tls_pool::TlsConnectionPool;

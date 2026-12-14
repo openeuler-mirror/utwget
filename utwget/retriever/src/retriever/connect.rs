@@ -116,7 +116,7 @@ impl Retriever {
         port: u16,
     ) -> Result<std::net::TcpStream, RetrieveError> {
         // Try to get a connection from the pool first
-        if let Some(conn) = self.connection_pool.get_tcp(host, port) {
+        if let Some(conn) = self.ctx.connection_pool.get_tcp(host, port) {
             debug!("reusing pooled TCP connection to {}:{}", host, port);
             return Ok(conn);
         }
@@ -129,6 +129,7 @@ impl Retriever {
         // DNS cache + address-family filter + prefer-family ordering +
         // connect-time SSRF check.
         let sorted_addresses = self
+            .ctx
             .connector
             .resolve(host, port)
             .map_err(RetrieveError::Protocol)?;
@@ -144,7 +145,8 @@ impl Retriever {
             ) {
                 Ok((stream, addr)) => {
                     self.last_server_ip.set(Some(addr.ip().to_string()));
-                    self.connector
+                    self.ctx
+                        .connector
                         .apply_timeouts(&stream)
                         .map_err(RetrieveError::Io)?;
                     return Ok(stream);
@@ -163,6 +165,7 @@ impl Retriever {
         // Connect through the shared connector: bind + connect-timeout +
         // read/write timeouts are applied identically to every path.
         let (stream, addr) = self
+            .ctx
             .connector
             .connect_addrs(&sorted_addresses)
             .map_err(RetrieveError::Protocol)?;
