@@ -8,7 +8,9 @@ use ut_metalink::MetalinkParser;
 
 #[test]
 fn test_metalink_xml_structure() {
-    // Basic Metalink XML structure validation
+    // Basic Metalink XML structure validation —— 调用真实 parser
+    //（审查 5-3：此前 9 个用例只对 XML 字面量做 contains 自身断言，
+    // 不调用 parser——伪覆盖）。
     let xml = r#"<?xml version="1.0" encoding="utf-8"?>
 <metalink version="3.0">
   <file name="example.zip">
@@ -17,97 +19,164 @@ fn test_metalink_xml_structure() {
   </file>
 </metalink>"#;
 
-    assert!(xml.contains("<metalink"));
-    assert!(xml.contains("<file name="));
-    assert!(xml.contains("<size>"));
-    assert!(xml.contains("<url>"));
+    let files = MetalinkParser::parse(Cursor::new(xml)).unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].name, "example.zip");
+    assert_eq!(files[0].size, Some(1234567));
+    assert_eq!(files[0].resources.len(), 1);
+    assert_eq!(files[0].resources[0].url, "http://example.com/example.zip");
 }
 
 #[test]
 fn test_metalink_file_name() {
-    let xml = r#"<file name="test-file.zip">"#;
-    assert!(xml.contains("name=\"test-file.zip\""));
+    let xml = r#"<?xml version="1.0"?>
+<metalink version="3.0">
+  <file name="test-file.zip">
+    <url>http://m/x</url>
+  </file>
+</metalink>"#;
+    let files = MetalinkParser::parse(Cursor::new(xml)).unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].name, "test-file.zip");
 }
 
 #[test]
 fn test_metalink_file_size() {
-    let xml = r#"<size>1048576</size>"#;
-    let size: u64 = xml
-        .trim()
-        .strip_prefix("<size>")
-        .unwrap()
-        .strip_suffix("</size>")
-        .unwrap()
-        .parse()
-        .unwrap();
-    assert_eq!(size, 1048576);
+    let xml = r#"<?xml version="1.0"?>
+<metalink version="3.0">
+  <file name="f.bin">
+    <size>1048576</size>
+    <url>http://m/f.bin</url>
+  </file>
+</metalink>"#;
+    let files = MetalinkParser::parse(Cursor::new(xml)).unwrap();
+    assert_eq!(files[0].size, Some(1048576));
 }
 
 #[test]
 fn test_metalink_url_priority() {
     // Metalink can have multiple URLs with different priorities
-    let xml = r#"
-    <url priority="1">http://mirror1.example.com/file</url>
-    <url priority="2">http://mirror2.example.com/file</url>
-    "#;
-
-    assert!(xml.contains("priority=\"1\""));
-    assert!(xml.contains("priority=\"2\""));
+    //（Metalink3 的属性名是 preference；Metalink4 才是 priority。）
+    let xml = r#"<?xml version="1.0"?>
+<metalink version="3.0">
+  <file name="f">
+    <url preference="1">http://mirror1.example.com/file</url>
+    <url preference="2">http://mirror2.example.com/file</url>
+  </file>
+</metalink>"#;
+    let files = MetalinkParser::parse(Cursor::new(xml)).unwrap();
+    let resources = &files[0].resources;
+    assert_eq!(resources.len(), 2);
+    assert_eq!(resources[0].url, "http://mirror1.example.com/file");
+    assert_eq!(resources[0].preference, Some(1));
+    assert_eq!(resources[1].preference, Some(2));
 }
 
 #[test]
 fn test_metalink_checksum() {
-    let xml = r#"
+    let xml = r#"<?xml version="1.0"?>
+<metalink version="3.0">
+  <file name="f">
     <hash type="sha-256">abc123def456</hash>
     <hash type="md5">0123456789abcdef</hash>
-    "#;
-
-    assert!(xml.contains("type=\"sha-256\""));
-    assert!(xml.contains("type=\"md5\""));
+    <url>http://m/f</url>
+  </file>
+</metalink>"#;
+    let files = MetalinkParser::parse(Cursor::new(xml)).unwrap();
+    let hashes = &files[0].hashes;
+    assert_eq!(hashes.len(), 2);
+    assert_eq!(hashes[0].hash_type, ChecksumType::Sha256);
+    assert_eq!(hashes[0].expected, "abc123def456");
+    assert_eq!(hashes[1].hash_type, ChecksumType::Md5);
+    assert_eq!(hashes[1].expected, "0123456789abcdef");
 }
 
 #[test]
 fn test_metalink_pieces() {
     // Metalink can specify piece hashes for verification
-    let xml = r#"
+    let xml = r#"<?xml version="1.0"?>
+<metalink version="3.0">
+  <file name="f">
     <pieces length="1048576" type="sha-1">
       <hash>piece1hash</hash>
       <hash>piece2hash</hash>
     </pieces>
-    "#;
-
-    assert!(xml.contains("length=\"1048576\""));
-    assert!(xml.contains("type=\"sha-1\""));
+    <url>http://m/f</url>
+  </file>
+</metalink>"#;
+    let files = MetalinkParser::parse(Cursor::new(xml)).unwrap();
+    let pieces = &files[0].pieces;
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(pieces[0].length, 1048576);
+    assert_eq!(pieces[0].hash_type, ChecksumType::Sha1);
+    assert_eq!(pieces[0].hash, "piece1hash");
+    assert_eq!(pieces[1].hash, "piece2hash");
 }
 
 #[test]
 fn test_checksum_types() {
-    let supported_types = ["md5", "sha-1", "sha-256", "sha-512"];
-    assert!(supported_types.contains(&"md5"));
-    assert!(supported_types.contains(&"sha-256"));
+    // 全部支持的哈希类型经真实 parser 解析映射。
+    let xml = r#"<?xml version="1.0"?>
+<metalink version="3.0">
+  <file name="f">
+    <hash type="md5">m</hash>
+    <hash type="sha-1">s1</hash>
+    <hash type="sha-256">s256</hash>
+    <hash type="sha-512">s512</hash>
+    <url>http://m/f</url>
+  </file>
+</metalink>"#;
+    let files = MetalinkParser::parse(Cursor::new(xml)).unwrap();
+    let hashes = &files[0].hashes;
+    assert_eq!(hashes.len(), 4);
+    assert_eq!(hashes[0].hash_type, ChecksumType::Md5);
+    assert_eq!(hashes[1].hash_type, ChecksumType::Sha1);
+    assert_eq!(hashes[2].hash_type, ChecksumType::Sha256);
+    assert_eq!(hashes[3].hash_type, ChecksumType::Sha512);
 }
 
 #[test]
 fn test_url_protocol_preference() {
-    // Prefer HTTPS over HTTP
-    let urls = [
-        "http://example.com/file",
-        "https://example.com/file",
-        "ftp://example.com/file",
-    ];
-
-    let https_url = urls.iter().find(|u| u.starts_with("https://"));
-    assert!(https_url.is_some());
+    // Prefer HTTPS over HTTP —— parser 解析协议类型（type 缺省按
+    // URL scheme 判定）。
+    let xml = r#"<?xml version="1.0"?>
+<metalink version="3.0">
+  <file name="f">
+    <url type="http">http://example.com/file</url>
+    <url type="https">https://example.com/file</url>
+    <url type="ftp">ftp://example.com/file</url>
+  </file>
+</metalink>"#;
+    let files = MetalinkParser::parse(Cursor::new(xml)).unwrap();
+    let types: Vec<Option<&str>> =
+        files[0].resources.iter().map(|r| r.type_.as_deref()).collect();
+    assert_eq!(
+        types,
+        vec![Some("http"), Some("https"), Some("ftp")]
+    );
 }
 
 #[test]
 fn test_metalink_version() {
-    // Metalink version 3.0 and 4.0 are common
-    let v3 = "version=\"3.0\"";
-    let v4 = "xmlns=\"urn:ietf:params:xml:ns:metalink\"";
-
-    assert!(v3.contains("3.0"));
-    assert!(v4.contains("metalink"));
+    // Metalink version 3.0 and 4.0 are common —— 两种版本经真实
+    // parser 都能解析。
+    let v3 = r#"<?xml version="1.0"?>
+<metalink version="3.0">
+  <file name="f3">
+    <url>http://m/f3</url>
+  </file>
+</metalink>"#;
+    let v4 = r#"<?xml version="1.0"?>
+<metalink xmlns="urn:ietf:params:xml:ns:metalink">
+  <file name="f4">
+    <size>1</size>
+    <url>http://m/f4</url>
+  </file>
+</metalink>"#;
+    let files3 = MetalinkParser::parse(Cursor::new(v3)).unwrap();
+    assert_eq!(files3[0].name, "f3");
+    let files4 = MetalinkParser::parse(Cursor::new(v4)).unwrap();
+    assert_eq!(files4[0].name, "f4");
 }
 
 #[test]
