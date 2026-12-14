@@ -367,489 +367,107 @@ impl FtpClient {
     /// Returns `FtpError::LoginRefused` if the server rejects the credentials.
     /// Returns `FtpError::CommandFailed` for other authentication failures.
     pub fn login(&mut self, user: &str, password: &str) -> Result<FtpResponse, FtpError> {
-        validate_ftp_input(user)?;
-        validate_ftp_input(password)?;
-        self.send_cmd(&format!("USER {}", user))?;
-        let resp = self.read_response()?;
-
-        if resp.is_positive_completion {
-            return Ok(resp);
-        }
-
-        if resp.is_positive_intermediate {
-            let challenge = resp.text.to_ascii_lowercase();
-            if challenge.contains("otp-md5")
-                || challenge.contains("otp-md4")
-                || challenge.contains("opiekey")
-                || challenge.contains("opie-")
-                || challenge.contains("s/key")
-            {
-                return Err(FtpError::CommandFailed {
-                    code: resp.code,
-                    message: format!(
-                        "server requires OPIE/S-KEY one-time password, which is not supported: {}",
-                        resp.text
-                    ),
-                });
-            }
-            self.send_cmd(&format!("PASS {}", password))?;
-            let pass_resp = self.read_response()?;
-
-            if pass_resp.is_positive_completion {
-                return Ok(pass_resp);
-            }
-
-            if pass_resp.is_permanent_negative {
-                return Err(FtpError::LoginRefused(pass_resp.text));
-            }
-
-            return Err(FtpError::CommandFailed {
-                code: pass_resp.code,
-                message: pass_resp.text,
-            });
-        }
-
-        Err(FtpError::LoginRefused(resp.text))
+        let ctrl = self.channel()?;
+        crate::commands::login(ctrl, user, password)
     }
 
-    /// Change the current working directory on the server.
-    ///
-    /// Sends the CWD command to navigate to the specified path.
-    ///
-    /// # Arguments
-    ///
-    /// * `path` - The directory path to change to.
-    ///
-    /// # Returns
-    ///
-    /// The server's response on success.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::CommandFailed` if the directory doesn't exist
-    /// or the command fails.
+    /// Change the working directory on the server (CWD).
     pub fn cwd(&mut self, path: &str) -> Result<FtpResponse, FtpError> {
-        validate_ftp_input(path)?;
-        self.send_cmd(&format!("CWD {}", path))?;
-        let resp = self.read_response()?;
-
-        if resp.is_positive_completion {
-            self.current_dir = path.to_string();
-            Ok(resp)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let ctrl = self.channel()?;
+        let resp = crate::commands::cwd(ctrl, path)?;
+        self.current_dir = path.to_string();
+        Ok(resp)
     }
 
-    /// Change to the parent directory.
-    ///
-    /// Sends the CDUP command to move up one directory level.
-    ///
-    /// # Returns
-    ///
-    /// The server's response on success.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::CommandFailed` if already at the root or
-    /// the command fails.
+    /// Change to the parent directory (CDUP).
     pub fn cdup(&mut self) -> Result<FtpResponse, FtpError> {
-        self.send_cmd("CDUP")?;
-        let resp = self.read_response()?;
-        if resp.is_positive_completion {
-            Ok(resp)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let ctrl = self.channel()?;
+        crate::commands::cdup(ctrl)
     }
 
-    /// Get the current working directory path.
-    ///
-    /// Sends the PWD command and parses the response to extract
-    /// the directory path.
-    ///
-    /// # Returns
-    ///
-    /// The current working directory path as a string.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::ParseError` if the response cannot be parsed.
-    /// Returns `FtpError::CommandFailed` if the command fails.
+    /// Query the current working directory (PWD).
     pub fn pwd(&mut self) -> Result<String, FtpError> {
-        self.send_cmd("PWD")?;
-        let resp = self.read_response()?;
-        if resp.is_positive_completion {
-            extract_quoted_path(&resp.text).ok_or_else(|| {
-                FtpError::ParseError(format!("cannot parse PWD response: {}", resp.text))
-            })
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let ctrl = self.channel()?;
+        crate::commands::pwd(ctrl)
     }
 
-    /// Set binary (image) transfer mode.
-    ///
-    /// Sends the TYPE I command. This is the default mode and should be
-    /// used for transferring binary files to prevent corruption.
-    ///
-    /// # Returns
-    ///
-    /// The server's response on success.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::CommandFailed` if the command fails.
+    /// Set binary (image) transfer mode (TYPE I).
     pub fn type_binary(&mut self) -> Result<FtpResponse, FtpError> {
-        self.send_cmd("TYPE I")?;
-        let resp = self.read_response()?;
-        if resp.is_positive_completion {
-            self.binary = true;
-            Ok(resp)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let ctrl = self.channel()?;
+        let resp = crate::commands::set_transfer_type(ctrl, 'I')?;
+        self.binary = true;
+        Ok(resp)
     }
 
-    /// Set ASCII (text) transfer mode.
-    ///
-    /// Sends the TYPE A command. This mode performs line ending conversion
-    /// and should only be used for text files.
-    ///
-    /// # Returns
-    ///
-    /// The server's response on success.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::CommandFailed` if the command fails.
+    /// Set ASCII (text) transfer mode (TYPE A).
     pub fn type_ascii(&mut self) -> Result<FtpResponse, FtpError> {
-        self.send_cmd("TYPE A")?;
-        let resp = self.read_response()?;
-        if resp.is_positive_completion {
-            self.binary = false;
-            Ok(resp)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let ctrl = self.channel()?;
+        let resp = crate::commands::set_transfer_type(ctrl, 'A')?;
+        self.binary = false;
+        Ok(resp)
     }
 
-    /// Get the size of a file on the server.
-    ///
-    /// Sends the SIZE command to query the file size. Not all servers
-    /// support this command.
-    ///
-    /// # Arguments
-    ///
-    /// * `filename` - The name of the file to query.
-    ///
-    /// # Returns
-    ///
-    /// `Some(size)` if the command succeeds, `None` if the server doesn't
-    /// support SIZE or the file doesn't exist.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::ParseError` if the response cannot be parsed.
+    /// Query a file size (SIZE).
     pub fn size(&mut self, filename: &str) -> Result<Option<u64>, FtpError> {
-        validate_ftp_input(filename)?;
-        self.send_cmd(&format!("SIZE {}", filename))?;
-        let resp = self.read_response()?;
-
-        if resp.is_positive_completion {
-            resp.text.trim().parse::<u64>().map(Some).map_err(|_| {
-                FtpError::ParseError(format!("cannot parse SIZE response: {}", resp.text))
-            })
-        } else if resp.code == 550 {
-            // 550 = 文件不存在（与 RETR 的 FileNotFound→exit 8 映射一致）。
-            Err(FtpError::FileNotFound(format!("SIZE {}", filename)))
-        } else {
-            // 502（SIZE 未实现）等：None 表示"服务器不支持"，调用方
-            // 降级处理。
-            Ok(None)
-        }
+        let ctrl = self.channel()?;
+        crate::commands::size(ctrl, filename)
     }
 
-    /// Get the modification time of a file on the server.
-    ///
-    /// Sends the MDTM command to query the last modification time.
-    /// Not all servers support this command.
-    ///
-    /// # Arguments
-    ///
-    /// * `filename` - The name of the file to query.
-    ///
-    /// # Returns
-    ///
-    /// `Some(datetime)` if the command succeeds, `None` if the server
-    /// doesn't support MDTM or the file doesn't exist.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::ParseError` if the response cannot be parsed.
+    /// Query a file's modification time (MDTM).
     pub fn mdtm(
         &mut self,
         filename: &str,
     ) -> Result<Option<chrono::DateTime<chrono::Utc>>, FtpError> {
-        validate_ftp_input(filename)?;
-        self.send_cmd(&format!("MDTM {}", filename))?;
-        let resp = self.read_response()?;
-
-        if resp.is_positive_completion {
-            let ts = resp.text.trim();
-            parse_ftp_timestamp(ts)
-                .map(Some)
-                .ok_or_else(|| FtpError::ParseError(format!("cannot parse MDTM response: {}", ts)))
-        } else if resp.code == 550 {
-            Err(FtpError::FileNotFound(format!("MDTM {}", filename)))
-        } else {
-            Ok(None)
-        }
+        let ctrl = self.channel()?;
+        crate::commands::mdtm(ctrl, filename)
     }
 
-    /// Set the restart position for the next transfer.
-    ///
-    /// Sends the REST command to specify a byte offset for resuming
-    /// an interrupted transfer.
-    ///
-    /// # Arguments
-    ///
-    /// * `position` - The byte offset to resume from.
-    ///
-    /// # Returns
-    ///
-    /// The server's response on success.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::CommandFailed` if the server doesn't support
-    /// restart or the command fails.
+    /// Set the restart position for the next transfer (REST).
     pub fn rest(&mut self, position: u64) -> Result<FtpResponse, FtpError> {
-        self.send_cmd(&format!("REST {}", position))?;
-        let resp = self.read_response()?;
-        if resp.is_positive_intermediate {
-            Ok(resp)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let ctrl = self.channel()?;
+        crate::commands::rest(ctrl, position)
     }
 
-    /// Create a directory on the server.
-    ///
-    /// Sends the MKD command to create the specified directory.
-    ///
-    /// # Arguments
-    ///
-    /// * `dirname` - The name of the directory to create.
-    ///
-    /// # Returns
-    ///
-    /// The server's response on success.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::CommandFailed` if the directory already exists
-    /// or the command fails.
+    /// Create a directory on the server (MKD).
     pub fn mkdir(&mut self, dirname: &str) -> Result<FtpResponse, FtpError> {
-        validate_ftp_input(dirname)?;
-        self.send_cmd(&format!("MKD {}", dirname))?;
-        let resp = self.read_response()?;
-        if resp.is_positive_completion {
-            Ok(resp)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let ctrl = self.channel()?;
+        crate::commands::mkdir(ctrl, dirname)
     }
 
-    /// Remove a directory on the server.
-    ///
-    /// Sends the RMD command to remove the specified directory.
-    /// The directory must be empty.
-    ///
-    /// # Arguments
-    ///
-    /// * `dirname` - The name of the directory to remove.
-    ///
-    /// # Returns
-    ///
-    /// The server's response on success.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::CommandFailed` if the directory doesn't exist,
-    /// is not empty, or the command fails.
+    /// Remove a directory on the server (RMD).
     pub fn rmdir(&mut self, dirname: &str) -> Result<FtpResponse, FtpError> {
-        validate_ftp_input(dirname)?;
-        self.send_cmd(&format!("RMD {}", dirname))?;
-        let resp = self.read_response()?;
-        if resp.is_positive_completion {
-            Ok(resp)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let ctrl = self.channel()?;
+        crate::commands::rmdir(ctrl, dirname)
     }
 
-    /// Delete a file on the server.
-    ///
-    /// Sends the DELE command to remove the specified file.
-    ///
-    /// # Arguments
-    ///
-    /// * `filename` - The name of the file to delete.
-    ///
-    /// # Returns
-    ///
-    /// The server's response on success.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::CommandFailed` if the file doesn't exist
-    /// or the command fails.
+    /// Delete a file on the server (DELE).
     pub fn delete(&mut self, filename: &str) -> Result<FtpResponse, FtpError> {
-        validate_ftp_input(filename)?;
-        self.send_cmd(&format!("DELE {}", filename))?;
-        let resp = self.read_response()?;
-        if resp.is_positive_completion {
-            Ok(resp)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let ctrl = self.channel()?;
+        crate::commands::delete(ctrl, filename)
     }
 
-    /// Rename a file or directory on the server.
-    ///
-    /// Sends RNFR and RNTO commands to rename the specified resource.
-    ///
-    /// # Arguments
-    ///
-    /// * `from` - The current name of the file or directory.
-    /// * `to` - The new name for the file or directory.
-    ///
-    /// # Returns
-    ///
-    /// The server's response on success.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::CommandFailed` if the source doesn't exist,
-    /// the destination already exists, or the command fails.
+    /// Rename a file or directory on the server (RNFR/RNTO).
     pub fn rename(&mut self, from: &str, to: &str) -> Result<FtpResponse, FtpError> {
-        // Validate both parameters to prevent command injection
-        validate_ftp_input(from)?;
-        validate_ftp_input(to)?;
-
-        self.send_cmd(&format!("RNFR {}", from))?;
-        let resp = self.read_response()?;
-        if !resp.is_positive_intermediate {
-            return Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            });
-        }
-
-        self.send_cmd(&format!("RNTO {}", to))?;
-        let resp = self.read_response()?;
-        if resp.is_positive_completion {
-            Ok(resp)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let ctrl = self.channel()?;
+        crate::commands::rename(ctrl, from, to)
     }
 
-    /// Send a no-operation command to keep the connection alive.
-    ///
-    /// Sends the NOOP command. This is useful for preventing connection
-    /// timeouts during long periods of inactivity.
-    ///
-    /// # Returns
-    ///
-    /// The server's response on success.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::CommandFailed` if the command fails.
+    /// Send a no-operation command to keep the connection alive (NOOP).
     pub fn noop(&mut self) -> Result<FtpResponse, FtpError> {
-        self.send_cmd("NOOP")?;
-        self.read_response()
+        let ctrl = self.channel()?;
+        crate::commands::noop(ctrl)
     }
 
-    /// Get the server's system type.
-    ///
-    /// Sends the SYST command to query the operating system type
-    /// of the server.
-    ///
-    /// # Returns
-    ///
-    /// The system type string (e.g., "UNIX", "Windows_NT").
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::CommandFailed` if the command fails.
+    /// Get the server's system type (SYST).
     pub fn syst(&mut self) -> Result<String, FtpError> {
-        self.send_cmd("SYST")?;
-        let resp = self.read_response()?;
-        if resp.is_positive_completion {
-            Ok(resp.text)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let ctrl = self.channel()?;
+        crate::commands::syst(ctrl)
     }
 
-    /// Get the list of features supported by the server.
-    ///
-    /// Sends the FEAT command to query supported extensions and features.
-    ///
-    /// # Returns
-    ///
-    /// A vector of feature strings supported by the server.
-    ///
-    /// # Errors
-    ///
-    /// Returns `FtpError::CommandFailed` if the command fails.
+    /// Get the list of features supported by the server (FEAT).
     pub fn feat(&mut self) -> Result<Vec<String>, FtpError> {
-        self.send_cmd("FEAT")?;
-        let resp = self.read_response()?;
-        if resp.is_positive_completion {
-            Ok(resp.lines)
-        } else {
-            Err(FtpError::CommandFailed {
-                code: resp.code,
-                message: resp.text,
-            })
-        }
+        let ctrl = self.channel()?;
+        crate::commands::feat(ctrl)
     }
 
     /// List the contents of a directory on the server.
@@ -1225,12 +843,16 @@ impl FtpClient {
         }
     }
 
+    /// Borrow the control connection transport, or fail if not connected.
+    fn channel<'a>(&'a mut self) -> Result<&'a mut (dyn Transport + 'static), FtpError> {
+        self.ctrl
+            .as_deref_mut()
+            .ok_or_else(|| FtpError::Connect("not connected".into()))
+    }
+
     /// Send an FTP command over the control connection.
     fn send_cmd(&mut self, cmd: &str) -> Result<(), FtpError> {
-        let ctrl = self
-            .ctrl
-            .as_deref_mut()
-            .ok_or_else(|| FtpError::Connect("not connected".into()))?;
+        let ctrl = self.channel()?;
         FtpCommand::send(ctrl, cmd)?;
         Ok(())
     }
@@ -1259,7 +881,7 @@ impl Drop for FtpClient {
 use chrono::TimeZone;
 
 /// Extract a quoted path from a PWD response.
-fn extract_quoted_path(text: &str) -> Option<String> {
+pub(crate) fn extract_quoted_path(text: &str) -> Option<String> {
     let start = text.find('"')?;
     let end = text[start + 1..].find('"')?;
     Some(text[start + 1..start + 1 + end].to_string())
