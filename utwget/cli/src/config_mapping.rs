@@ -984,142 +984,16 @@ fn apply_metalink_options(config: &mut ut_core::Config, args: &Args) -> Result<(
 }
 /// --no-FOO 取反旗标（由 rearrange_args 预处理生成），必须在
 fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(), String> {
-    // ---- Handle --no-FOO negation flags (preprocessed from --no-foo) ----
-    // flags are produced by rearrange_args and set the corresponding config
-    // field to false, overriding both the default and any wgetrc value.
-    // Field paths must match the struct hierarchy in core/src/config.rs.
-    if args._no_recursive {
-        config.recursive.enabled = false;
+    // `--no-FOO` for boolean options that lack an explicit `--no-FOO`
+    // declaration is collected by argument preprocessing into `no_options`
+    // (canonical long names, e.g. "recursive"). Apply each in order.
+    for name in &args.no_options {
+        apply_single_negation(config, name);
     }
-    if args._no_quiet {
-        config.quiet = false;
-        config.verbose = 1;
-    }
-    if args._no_debug {
-        config.debug = false;
-    }
-    if args._no_background {
-        config.background = false;
-    }
-    if args._no_timestamping {
-        config.timestamping = false;
-    }
-    if args._no_continue {
-        config.continue_download = false;
-    }
-    if args._no_page_requisites {
-        config.page_requisites = false;
-    }
-    if args._no_convert_links {
-        config.convert_links = false;
-    }
-    if args._no_backup_converted {
-        config.backup_converted = false;
-    }
-    if args._no_convert_file_only {
-        config.convert_file_only = false;
-    }
-    if args._no_delete_after {
-        config.delete_after = false;
-    }
-    if args._no_content_disposition {
-        config.content_disposition = false;
-    }
-    if args._no_auth_no_challenge {
-        config.auth_without_challenge = false;
-    }
-    if args._no_content_on_error {
-        config.http.content_on_error = false;
-    }
-    if args._no_save_headers {
-        config.http.save_headers = false;
-    }
-    if args._no_https_only {
-        config.http.https_only = false;
-    }
-    if args._no_span_hosts {
-        config.recursive.span_hosts = false;
-    }
-    if args._no_relative {
-        config.recursive.relative_only = false;
-    }
-    if args._no_protocol_directories {
-        config.protocol_directories = false;
-    }
-    if args._no_force_directories {
-        config.force_directories = false;
-    }
-    if args._no_retr_symlinks {
-        config.ftp.retrieve_symlinks = false;
-    }
-    if args._no_retry_connrefused {
-        config.retry_connrefused = false;
-    }
-    if args._no_retry_on_host_error {
-        config.retry_on_host_error = false;
-    }
-    if args._no_spider {
-        config.recursive.spider = false;
-    }
+
     if args.strict_comments {
         eprintln!("utwget: WARNING: --strict-comments is not effective: the HTML rewriter (lol_html) only implements browser-lenient comment rules.");
         config.recursive.strict_comments = true;
-    }
-    if args._no_strict_comments {
-        config.recursive.strict_comments = false;
-    }
-    if args._no_trust_server_names {
-        config.trust_server_names = false;
-    }
-    if args._no_unlink {
-        config.unlink = false;
-    }
-    if args._no_xattr {
-        config.xattr = false;
-    }
-    if args._no_preserve_permissions {
-        config.preserve_permissions = false;
-    }
-    if args._no_backups {
-        config.backups = None;
-    }
-    if args._no_follow_ftp {
-        config.ftp.follow_ftp = false;
-    }
-    // show_progress maps to progress.force_noscroll logic; skip for now.
-    let _ = args._no_show_progress;
-    if args._no_keep_session_cookies {
-        config.cookie.keep_session_cookies = false;
-    }
-    if args._no_parent {
-        config.recursive.no_parent = false;
-    }
-    if args._no_clobber {
-        config.noclobber = false;
-    }
-    if args._no_directories {
-        config.no_directories = false;
-    }
-    if args._no_host_directories {
-        config.no_host_directories = false;
-    }
-    if args._no_remove_listing {
-        config.ftp.remove_listing = true;
-    }
-    if args._no_glob {
-        config.ftp.glob = true;
-    }
-    if args._no_passive_ftp {
-        config.ftp.passive = false;
-    }
-    if args._no_check_certificate {
-        config.tls.check_certificate = ut_core::types::CheckCertMode::On;
-    }
-    if args._no_iri {
-        config.iri.enabled = false;
-    }
-    if args._no_netrc {
-        config.use_netrc = false;
     }
     if args.netrc {
         config.use_netrc = true;
@@ -1178,6 +1052,82 @@ fn apply_no_foo_negations(config: &mut ut_core::Config, args: &Args) -> Result<(
         config.proxy.use_proxy = true;
     }
     Ok(())
+}
+
+/// Apply one `--no-FOO` negation (canonical long name without the `no-`
+/// prefix) to the configuration.
+fn apply_single_negation(config: &mut ut_core::Config, name: &str) {
+    match name {
+        "recursive" => config.recursive.enabled = false,
+        "quiet" => {
+            config.quiet = false;
+            config.verbose = 1;
+        }
+        "debug" => config.debug = false,
+        "background" => config.background = false,
+        "timestamping" => config.timestamping = false,
+        "continue" => config.continue_download = false,
+        "page-requisites" => config.page_requisites = false,
+        "convert-links" => config.convert_links = false,
+        "backup-converted" => config.backup_converted = false,
+        "convert-file-only" => config.convert_file_only = false,
+        "delete-after" => config.delete_after = false,
+        "content-disposition" => config.content_disposition = false,
+        "auth-no-challenge" => config.auth_without_challenge = false,
+        "content-on-error" => config.http.content_on_error = false,
+        "save-headers" => config.http.save_headers = false,
+        "https-only" => config.http.https_only = false,
+        "span-hosts" => config.recursive.span_hosts = false,
+        "relative" => config.recursive.relative_only = false,
+        "protocol-directories" => config.protocol_directories = false,
+        "force-directories" => config.force_directories = false,
+        "retr-symlinks" => config.ftp.retrieve_symlinks = false,
+        "retry-connrefused" => config.retry_connrefused = false,
+        "retry-on-host-error" => config.retry_on_host_error = false,
+        "spider" => config.recursive.spider = false,
+        "strict-comments" => config.recursive.strict_comments = false,
+        "trust-server-names" => config.trust_server_names = false,
+        "unlink" => config.unlink = false,
+        "xattr" => config.xattr = false,
+        "preserve-permissions" => config.preserve_permissions = false,
+        "backups" => config.backups = None,
+        "follow-ftp" => config.ftp.follow_ftp = false,
+        "keep-session-cookies" => config.cookie.keep_session_cookies = false,
+        "parent" => config.recursive.no_parent = false,
+        "clobber" => config.noclobber = false,
+        "directories" => config.no_directories = false,
+        "host-directories" => config.no_host_directories = false,
+        "remove-listing" => config.ftp.remove_listing = true,
+        "glob" => config.ftp.glob = true,
+        "passive-ftp" => config.ftp.passive = false,
+        "check-certificate" => config.tls.check_certificate = ut_core::types::CheckCertMode::On,
+        "iri" => config.iri.enabled = false,
+        "netrc" => config.use_netrc = false,
+        "dns-cache" => config.no_dns_cache = false,
+        "http-keep-alive" => config.http.keep_alive = false,
+        "adjust-extension" | "html-extension" => config.adjust_extension = false,
+        "block-private-redirects" => config.block_private_redirects = false,
+        "force-html" => config.force_html = false,
+        "ftps-implicit" => config.ftp.ftps_implicit = false,
+        "ftps-resume-ssl" => config.ftp.ftps_resume_ssl = false,
+        "ftps-clear-data-connection" => config.ftp.ftps_clear_data = false,
+        "ftps-fallback-to-ftp" => config.ftp.ftps_fallback = false,
+        "htmlify" => config.ftp.htmlify = false,
+        "http1.1" => config.http.force_http1_1 = false,
+        "http2" => config.http.force_http2 = false,
+        "ignore-case" => config.ignore_case = false,
+        "ignore-length" => config.ignore_length = false,
+        "inet4-only" => config.force_ipv4 = false,
+        "inet6-only" => config.force_ipv6 = false,
+        "keep-badhash" => config.metalink.keep_badhash = false,
+        "metalink" => config.metalink.enabled = false,
+        "metalink-over-http" => config.metalink.over_http = false,
+        "random-wait" => config.random_wait = false,
+        "server-response" => config.server_response = false,
+        "warc-cdx" => config.warc.cdx = false,
+        "ask-password" | "help" | "version" | "mirror" | "show-progress" => {}
+        _ => {}
+    }
 }
 
 /// Apply `--execute` commands to a configuration object.

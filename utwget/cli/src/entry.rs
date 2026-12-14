@@ -162,15 +162,10 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
     result.extend(urls);
 
     // clap only accepts the --no-FOO forms we explicitly declared in args.rs.
-    // For all other boolean options, preprocess --no-FOO → a hidden
-    // --_no-foo flag that apply_args recognizes and converts to config.foo=false.
-    // This avoids having to declare 35+ separate clap fields.
-    //
-    // Arch 6.3-11: both lists below are DERIVED from clap's own Args
-    // definition (single source of truth). The hardcoded copies drifted
-    // from args.rs twice — once omitting '-j' (breaking `-j 2`) and once
-    // storing prefixed names in existing_no_opts (inverting the meaning of
-    // every declared --no-FOO that also appeared in the boolean list).
+    // For every other boolean option, preprocess `--no-FOO` into a hidden
+    // `--_no=FOO` entry that apply_args recognizes and converts to
+    // config.foo=false. Both lists below are DERIVED from clap's own Args
+    // definition (single source of truth) so they cannot drift from args.rs.
     let boolean_opts: std::collections::HashSet<String> =
         crate::args::boolean_option_names().into_iter().collect();
 
@@ -197,9 +192,10 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
                 if declared_no_form {
                     return arg.clone();
                 }
-                // If --FOO is a known boolean option, convert to hidden flag
+                // If --FOO is a known boolean option, collect it as a
+                // negation entry for apply_args.
                 if boolean_opts.contains(opt_name) {
-                    return format!("--_no-{}", opt_name);
+                    return format!("--_no={}", opt_name);
                 }
             }
             arg.clone()
