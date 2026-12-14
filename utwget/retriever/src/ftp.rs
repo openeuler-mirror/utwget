@@ -168,7 +168,7 @@ impl Retriever {
         user: &str,
         password: &str,
     ) -> Option<crate::ftp::FtpSession> {
-        let mut cached = self.ftp_session.take()?;
+        let mut cached = self.ftp.session.take()?;
         if cached.matches(ftps, host, port, user, password) && cached.is_alive() {
             Some(cached)
         } else {
@@ -177,7 +177,7 @@ impl Retriever {
     }
 
     pub(crate) fn store_ftp_session(&mut self, session: crate::ftp::FtpSession) {
-        self.ftp_session = Some(session);
+        self.ftp.session = Some(session);
     }
 }
 
@@ -212,7 +212,7 @@ impl Retriever {
 
         let mut total = 0u64;
         let mut worst: Option<RetrieveError> = None;
-        let depth = self.ftp_dir_depth.get();
+        let depth = self.ftp.dir_depth.get();
         for e in entries {
             if e.name == "." || e.name == ".." {
                 continue;
@@ -832,9 +832,9 @@ impl Retriever {
             .map(|p| p.to_path_buf())
             .unwrap_or_else(|| std::path::PathBuf::from("."));
         crate::utils::create_dir_all_nofollow(&local_dir).map_err(RetrieveError::Io)?;
-        self.ftp_dir_depth.set(self.ftp_dir_depth.get() + 1);
+        self.ftp.dir_depth.set(self.ftp.dir_depth.get() + 1);
         let result = self.download_ftp_listing(url, &entries, &raw_listing, &local_dir);
-        self.ftp_dir_depth.set(self.ftp_dir_depth.get() - 1);
+        self.ftp.dir_depth.set(self.ftp.dir_depth.get() - 1);
         let total = result?;
         Ok(RetrieveOutcome::Success(BodyResult {
             bytes_read: total,
