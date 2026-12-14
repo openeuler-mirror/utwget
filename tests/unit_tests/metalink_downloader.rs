@@ -299,3 +299,43 @@ fn preferred_location_does_not_drop_higher_preference_remote() {
     );
     assert_eq!(ordered[1].url, "http://cn.example.com/f");
 }
+
+// Protocol allow-list enforcement
+
+fn res(url: &str) -> ut_metalink::parser::MetalinkResource {
+    ut_metalink::parser::MetalinkResource {
+        url: url.to_string(),
+        type_: None,
+        preference: None,
+        max_connections: None,
+        location: None,
+    }
+}
+
+#[test]
+fn protocol_allow_list_never_falls_back_to_disallowed() {
+    use ut_metalink::downloader::MetalinkDownloader;
+
+    let dl = MetalinkDownloader::new(|_u: &str, _o: &std::path::Path| Ok(()))
+        .with_protocols(vec!["https".to_string()]);
+    let resources = vec![res("ftp://mirror1/f.bin"), res("http://mirror2/f.bin")];
+    let err = dl
+        .select_best_resources(&resources)
+        .expect_err("no allowed-protocol mirror must fail, not fall back");
+    assert!(
+        matches!(err, ut_metalink::MetalinkError::NoResources),
+        "got {err:?}"
+    );
+}
+
+#[test]
+fn protocol_allow_list_keeps_only_allowed_schemes() {
+    use ut_metalink::downloader::MetalinkDownloader;
+
+    let dl = MetalinkDownloader::new(|_u: &str, _o: &std::path::Path| Ok(()))
+        .with_protocols(vec!["https".to_string()]);
+    let resources = vec![res("ftp://mirror1/f.bin"), res("https://mirror2/f.bin")];
+    let selected = dl.select_best_resources(&resources).unwrap();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0].url, "https://mirror2/f.bin");
+}
