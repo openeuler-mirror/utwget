@@ -57,8 +57,7 @@ mod host_header_tests {
 
 #[cfg(test)]
 mod absolute_uri_tests {
-    use super::is_absolute_uri;
-    use ut_core::*;
+    use super::*;
 
     #[test]
     fn is_absolute_uri_rfc3986_scheme() {
