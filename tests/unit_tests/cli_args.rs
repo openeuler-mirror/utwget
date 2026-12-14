@@ -592,3 +592,44 @@ fn execute_commands_apply_at_position() {
     apply_cli_positional(&mut config, &argv, &full).unwrap();
     assert_eq!(config.tries, 5);
 }
+
+#[test]
+fn execute_option_does_not_reset_earlier_defaulted_options() {
+    use utwget_cli::entry::apply_cli_positional;
+
+    let argv: Vec<String> = ["utwget", "-j", "5", "-e", "waitretry=3", "-c"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let full = utwget_cli::args::Args::try_parse_from(&argv).unwrap();
+    let mut config = Config::default();
+    apply_cli_positional(&mut config, &argv, &full).unwrap();
+    assert_eq!(
+        config.concurrent_downloads, 5,
+        "an -e command between options must not reset --concurrency"
+    );
+    assert!(config.continue_download);
+}
+
+#[test]
+fn attached_execute_form_is_applied() {
+    use utwget_cli::entry::apply_cli_positional;
+
+    let argv: Vec<String> = ["utwget", "-etries=5"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let full = utwget_cli::args::Args::try_parse_from(&argv).unwrap();
+    let mut config = Config::default();
+    apply_cli_positional(&mut config, &argv, &full).unwrap();
+    assert_eq!(config.tries, 5);
+}
+
+#[test]
+fn x_is_a_declared_short_option() {
+    let args = utwget_cli::args::Args::try_parse_from(["utwget", "-x"]).unwrap();
+    assert!(args.force_directories);
+    // Combined with another short flag must not error.
+    let args = utwget_cli::args::Args::try_parse_from(["utwget", "-xV"]).unwrap();
+    assert!(args.force_directories && args.version);
+}

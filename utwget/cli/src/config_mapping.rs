@@ -261,7 +261,9 @@ fn apply_basic_download_options(config: &mut ut_core::Config, args: &Args) -> Re
     if args.auth_no_challenge {
         config.auth_without_challenge = true;
     }
-    config.concurrent_downloads = args.concurrency;
+    if let Some(concurrency) = args.concurrency {
+        config.concurrent_downloads = concurrency;
+    }
 
     if args.no_netrc {
         config.use_netrc = false;

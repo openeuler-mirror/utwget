@@ -56,19 +56,10 @@ pub fn rearrange_args_from(argv: &[String]) -> Result<Vec<String>, String> {
     .copied()
     .collect();
 
-    // Also keep the old-style compound map for backward compat (e.g. -x)
-    let compound_short_opts: std::collections::HashMap<&str, &str> =
-        [("x", "force-directories")].iter().copied().collect();
-
     let mut args: Vec<String> = Vec::new();
     for arg in original_args {
         if arg.starts_with('-') && !arg.starts_with("--") && arg.len() > 1 {
             let short = &arg[1..];
-            // Check the old-style compound map first (e.g. -x)
-            if let Some(long_opt) = compound_short_opts.get(short) {
-                args.push(format!("--{}", long_opt));
-                continue;
-            }
             // and multi-char forms like -nHcp into individual --no-XXX flags.
             if short.starts_with('n') && short.len() > 1 {
                 let mut expanded = Vec::new();
@@ -332,9 +323,12 @@ pub fn apply_cli_positional(
     let long_opts_with_value: Vec<String> = crate::args::long_options_with_value();
 
     // 快速路径：无 -e/--execute 命令 → 复用全量解析（零重 parse）。
-    let has_execute = argv
-        .iter()
-        .any(|a| a == "-e" || a == "--execute" || a.starts_with("--execute="));
+    let has_execute = argv.iter().any(|a| {
+        a == "-e"
+            || a == "--execute"
+            || a.starts_with("--execute=")
+            || (a.starts_with("-e") && a.len() > 2)
+    });
     if !has_execute {
         crate::app::apply_args(config, parsed_full)?;
         return Ok(());
@@ -355,9 +349,15 @@ pub fn apply_cli_positional(
                 i += 1;
                 continue;
             }
-            let is_execute = arg == "-e" || arg == "--execute" || arg.starts_with("--execute=");
+            let is_execute = arg == "-e"
+                || arg == "--execute"
+                || arg.starts_with("--execute=")
+                || (arg.starts_with("-e") && arg.len() > 2);
             if is_execute {
                 let cmd = if let Some(rest) = arg.strip_prefix("--execute=") {
+                    rest.to_string()
+                } else if let Some(rest) = arg.strip_prefix("-e").filter(|r| !r.is_empty()) {
+                    // Attached form `-eKEY=VALUE`.
                     rest.to_string()
                 } else {
                     // `-e X` / `--execute X`：下一 token 是值。
@@ -913,7 +913,7 @@ fn print_wget_help() {
         t("utwget.help_timestamping")
     );
     safe_println!(
-        "  -E,  --html-extension            {}",
+        "       --html-extension            {}",
         t("utwget.help_html_extension")
     );
     safe_println!(
@@ -1056,7 +1056,7 @@ fn print_wget_help() {
         t("utwget.help_clobber")
     );
     safe_println!(
-        "  -x,  --directories               {}",
+        "       --directories               {}",
         t("utwget.help_directories_opt")
     );
     safe_println!(
