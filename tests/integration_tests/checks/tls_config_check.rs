@@ -164,3 +164,15 @@ fn empty_custom_ca_directory_fails_closed() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cached_config_reuses_identical_tls_settings() {
+    use std::sync::Arc;
+    let cfg = TlsConfig::from_core(&CoreTlsConfig::default());
+    let a = RustlsConnector::cached_config(&cfg).expect("cache build");
+    let b = RustlsConnector::cached_config(&cfg).expect("cache hit");
+    assert!(
+        Arc::ptr_eq(&a, &b),
+        "identical TLS settings must reuse the cached ClientConfig"
+    );
+}

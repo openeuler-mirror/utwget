@@ -18,6 +18,7 @@ use std::io::{self, Read, Write};
 use std::net::TcpStream;
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -53,13 +54,22 @@ use ut_core::SecureProtocol;
 /// the config on every TLS connection when the same TLS settings are reused.
 ///
 /// The cache is bounded to prevent memory exhaustion from crafted configurations.
-static CONFIG_CACHE: OnceLock<Mutex<std::collections::HashMap<String, Arc<ClientConfig>>>> =
+static CONFIG_CACHE: OnceLock<Mutex<std::collections::HashMap<String, ConfigCacheEntry>>> =
     OnceLock::new();
+
+/// Monotonic tick used to track the least-recently-used cache entry.
+static CONFIG_CACHE_TICK: AtomicU64 = AtomicU64::new(0);
+
+/// A cached `ClientConfig` together with the tick of its last use.
+struct ConfigCacheEntry {
+    config: Arc<ClientConfig>,
+    last_used: u64,
+}
 
 /// Maximum number of cached TLS configurations.
 const MAX_CONFIG_CACHE_SIZE: usize = 32;
 
-fn config_cache() -> &'static Mutex<std::collections::HashMap<String, Arc<ClientConfig>>> {
+fn config_cache() -> &'static Mutex<std::collections::HashMap<String, ConfigCacheEntry>> {
     CONFIG_CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
 }
 
@@ -110,33 +120,46 @@ impl RustlsConnector {
     /// - `ca_directory` 以**路径**参与键：目录**内容**在进程存续期间
     ///   的变化不可见（重建 ClientConfig 才会重扫目录）。对长驻进程
     ///   运行中加 CA 的场景需重启进程——此为已知且已文档化的折衷
-    /// - 容量满时按插入序淘汰最旧条目（近似 LRU），不再全清。
+    /// - 容量满时按最近使用时间淘汰最久未用条目（真实 LRU）。
     pub fn cached_config(config: &TlsConfig) -> Result<Arc<ClientConfig>, TlsError> {
         let key = Self::config_signature(config);
+        let tick = CONFIG_CACHE_TICK.fetch_add(1, Ordering::Relaxed);
         let cache = config_cache();
-        // Fast path: config already cached
-        if let Ok(map) = cache.lock() {
-            if let Some(c) = map.get(&key) {
-                return Ok(Arc::clone(c));
+
+        // Fast path: config already cached. Refresh its LRU position.
+        {
+            let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = map.get_mut(&key) {
+                entry.last_used = tick;
+                return Ok(Arc::clone(&entry.config));
             }
         }
-        // Slow path: build and cache
+
+        // Slow path: build outside the lock, then insert.
         let built = Arc::new(Self::build_config(config)?);
-        if let Ok(mut map) = cache.lock() {
-            // Evict at capacity: 插入序近似 LRU（缓存键是稳定字符串，
-            // TTL 均匀），此前 map.clear() 全清驱逐会让热路径配置
-            // 偶发冷启动重建。
-            while map.len() >= MAX_CONFIG_CACHE_SIZE {
-                let oldest = map.keys().next().cloned();
-                match oldest {
-                    Some(k) => {
-                        map.remove(&k);
-                    }
-                    None => break,
-                }
-            }
-            map.insert(key, built.clone());
+        let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
+        // Another thread may have built the same config while we were unlocked.
+        if let Some(entry) = map.get_mut(&key) {
+            entry.last_used = tick;
+            return Ok(Arc::clone(&entry.config));
         }
+        // Evict the least-recently-used entry (by last-use tick).
+        if map.len() >= MAX_CONFIG_CACHE_SIZE {
+            if let Some(oldest) = map
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(k, _)| k.clone())
+            {
+                map.remove(&oldest);
+            }
+        }
+        map.insert(
+            key,
+            ConfigCacheEntry {
+                config: built.clone(),
+                last_used: tick,
+            },
+        );
         Ok(built)
     }
 
