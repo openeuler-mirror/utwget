@@ -114,3 +114,27 @@ pub const URL_ATTR_MAP: &[(&str, &str)] = &[
     ("meta", "content"),
     ("base", "href"),
 ];
+
+/// CSS selector matching every element the extractor and the `-k` converter
+/// must visit: every (tag, attribute) pair in [`URL_ATTR_MAP`] plus the
+/// attributes that carry URLs conditionally or in embedded CSS
+/// (`srcset` on `img`/`source`, and any `style` attribute).
+///
+/// Both the download-side extractor and the rewrite-side converter use this
+/// single selector so a resource that is downloaded is also converted.
+pub fn url_attr_selector() -> String {
+    let mut pairs: Vec<String> = Vec::new();
+    for (tag, attr) in URL_ATTR_MAP {
+        let pair = format!("{}[{}]", tag, attr);
+        if !pairs.contains(&pair) {
+            pairs.push(pair);
+        }
+    }
+    for extra in ["img[srcset]", "source[srcset]", "[style]"] {
+        let extra = extra.to_string();
+        if !pairs.contains(&extra) {
+            pairs.push(extra);
+        }
+    }
+    pairs.join(", ")
+}

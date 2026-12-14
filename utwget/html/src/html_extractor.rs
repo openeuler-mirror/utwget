@@ -29,24 +29,6 @@ const INLINE_TAGS: &[&str] = &[
 
 use crate::types::URL_ATTR_MAP;
 
-/// CSS selector for all elements with URL attributes.
-///
-/// This selector matches all elements that have URL-containing attributes
-/// and should be processed during URL extraction.
-/// Also matches elements with `srcset` or `style` attributes, and
-/// `<style>` blocks for CSS URL extraction.
-const SELECTOR: &str = concat![
-    "a[href], area[href], link[href], img[src], script[src], ",
-    "iframe[src], frame[src], embed[src], embed[href], object[data], ",
-    "source[src], track[src], video[src], video[poster], ",
-    "audio[src], audio[poster], bgsound[src], fig[src], ",
-    "form[action], input[src], layer[src], overlay[src], ",
-    "table[background], td[background], th[background], ",
-    "applet[code], applet[codebase], img[lowsrc], img[href], ",
-    "body[background], meta[content], base[href], ",
-    "img[srcset], source[srcset], [style]",
-];
-
 /// Parses a `srcset` attribute value and extracts individual URLs.
 ///
 /// The srcset format is a comma-separated list of URL-descriptor pairs:
@@ -325,11 +307,12 @@ impl ContentExtractor for HtmlExtractor {
             None => lol_html::AsciiCompatibleEncoding::utf_8(),
         };
 
+        let selector = crate::types::url_attr_selector();
         let mut rewriter = HtmlRewriter::new(
             Settings {
                 encoding: html_encoding,
                 element_content_handlers: vec![
-                    element!(SELECTOR, move |el| {
+                    element!(selector.as_str(), move |el| {
                         let tag = el.tag_name().to_lowercase();
                         let tag_str = tag.as_str();
 
