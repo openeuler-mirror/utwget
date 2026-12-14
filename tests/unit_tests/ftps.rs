@@ -169,3 +169,16 @@ fn mdtm_timestamp_strict_parse_rejects_garbage() {
     assert!(parse_ftp_timestamp("20261311041531").is_none()); // month 13
     assert!(parse_ftp_timestamp("").is_none());
 }
+
+#[test]
+fn parses_non_utf8_banner() {
+    // A Latin-1 byte (0xE9) in the banner is not valid UTF-8 but the response
+    // is complete; parsing must not stall waiting for more data.
+    let mut data = b"220 Caf".to_vec();
+    data.push(0xE9);
+    data.extend_from_slice(b" ready\r\n");
+    let (resp, consumed) =
+        parse_complete_response(&data).expect("non-UTF-8 banner must still parse");
+    assert_eq!(resp.code, 220);
+    assert_eq!(consumed, data.len());
+}
