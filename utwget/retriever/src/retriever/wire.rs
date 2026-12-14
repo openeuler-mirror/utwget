@@ -181,12 +181,14 @@ impl Retriever {
         let auth_header = if opts.auth_without_challenge {
             if let Some(ref c) = creds {
                 let method = opts.method.as_str();
-                self.auth_dispatcher
+                self.auth
+                    .dispatcher
                     .preemptive_auth(c, &url.full_path(), method)
             } else {
                 None
             }
         } else if self
+            .auth
             .basic_authed_hosts
             .contains(&basic_auth_host_key(&url.host, url.port))
         {

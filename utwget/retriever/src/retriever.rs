@@ -153,8 +153,9 @@ pub struct Retriever {
     /// dedupe URLs across workers. Access through `registry()` which
     /// transparently handles the shared/inlined distinction.
     download_registry: std::sync::Arc<std::sync::Mutex<DownloadRegistry>>,
-    /// Dispatcher for handling HTTP authentication challenges (Basic, Digest, NTLM).
-    auth_dispatcher: AuthDispatcher,
+    /// Per-session HTTP authentication state (challenge dispatcher + the
+    /// hosts that completed a Basic exchange).
+    auth: AuthState,
     /// Session download accounting (per-retriever + optional cross-worker
     /// shared counter) used for quota enforcement.
     policy: DownloadPolicy,
@@ -177,9 +178,6 @@ pub struct Retriever {
     /// registry's visited-check breaks *cycles*; this caps absolute depth.
     pub(crate) ftp_dir_depth: std::cell::Cell<u32>,
     pub(crate) ftp_session: Option<crate::ftp::FtpSession>,
-    /// Hosts (host:port) that completed a successful Basic 401 exchange.
-    /// Later requests to these hosts send Basic credentials preemptively,
-    basic_authed_hosts: std::collections::HashSet<String>,
 }
 
 /// State scoped to a single redirect chain.
@@ -267,6 +265,17 @@ impl DownloadPolicy {
             shared.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
         }
     }
+}
+
+/// Per-session HTTP authentication state.
+#[derive(Default)]
+pub(crate) struct AuthState {
+    /// Dispatcher for handling HTTP authentication challenges (Basic, Digest,
+    /// NTLM).
+    dispatcher: AuthDispatcher,
+    /// Hosts (host:port) that completed a successful Basic 401 exchange.
+    /// Later requests to these hosts send Basic credentials preemptively.
+    basic_authed_hosts: std::collections::HashSet<String>,
 }
 
 /// Engine-scoped, injectable shared resources.
@@ -514,14 +523,14 @@ impl Retriever {
             ctx,
             url_filter,
             download_registry: std::sync::Arc::new(std::sync::Mutex::new(DownloadRegistry::new())),
-            auth_dispatcher: AuthDispatcher::new(),
+            auth: AuthState::default(),
             policy: DownloadPolicy::default(),
             #[cfg(feature = "warc")]
             warc: None,
             #[cfg(feature = "warc")]
             last_request_id: None,
             transfer: TransferState::default(),
-            basic_authed_hosts: std::collections::HashSet::new(),
+
             ftp_dir_depth: std::cell::Cell::new(0),
             ftp_session: None,
         };

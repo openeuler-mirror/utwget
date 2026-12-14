@@ -826,7 +826,7 @@ impl Retriever {
                     );
                 }
                 if let Some(c) = creds {
-                    if let Ok(Some(auth_val)) = self.auth_dispatcher.authenticate(
+                    if let Ok(Some(auth_val)) = self.auth.dispatcher.authenticate(
                         challenge,
                         c,
                         opts.method.as_str(),
@@ -867,7 +867,8 @@ impl Retriever {
                         // in a session/recursive crawl repeats the 401
                         // round-trip.
                         if challenge.scheme == AuthScheme::Basic {
-                            self.basic_authed_hosts
+                            self.auth
+                                .basic_authed_hosts
                                 .insert(basic_auth_host_key(&url.host, url.port));
                         }
                         break; // try next auth round (may be another 401 for NTLM)
