@@ -226,7 +226,7 @@ pub(super) fn run_worker_loop(
             }
         };
         // 被过滤/robots 拒绝的 URL 不检索，不消耗节拍。
-        shared.throttle.acquire();
+        shared.throttle.acquire(&retriever.ctx.stop);
         match retriever.retrieve_new_chain_with_retry(&url_str) {
             Ok(RetrieveOutcome::Success(body_result)) => {
                 shared.any_downloaded.store(true, Ordering::Relaxed);

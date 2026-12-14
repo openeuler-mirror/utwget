@@ -25,7 +25,14 @@ mod quota_mid_transfer_tests {
                 Ok(())
             }
         };
-        let err = match read_until_eof(&mut reader, &mut writer, &mut progress, 0, Some(&quota)) {
+        let err = match read_until_eof(
+            &mut reader,
+            &mut writer,
+            &mut progress,
+            0,
+            Some(&quota),
+            &ut_retriever::stop::StopToken::process_global(),
+        ) {
             Err(RetrieveError::Quota) => true,
             _ => panic!("must abort mid-transfer with Quota, got a different outcome"),
         };
@@ -43,7 +50,15 @@ mod quota_mid_transfer_tests {
         let mut reader = std::io::Cursor::new(data.clone());
         let mut writer: Vec<u8> = Vec::new();
         let mut progress = NoopProgress;
-        let result = read_until_eof(&mut reader, &mut writer, &mut progress, 0, None).unwrap();
+        let result = read_until_eof(
+            &mut reader,
+            &mut writer,
+            &mut progress,
+            0,
+            None,
+            &ut_retriever::stop::StopToken::process_global(),
+        )
+        .unwrap();
         assert_eq!(result.bytes as usize, data.len());
         assert_eq!(writer, data);
     }

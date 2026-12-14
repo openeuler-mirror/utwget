@@ -52,6 +52,7 @@ impl Retriever {
         addrs: &[std::net::SocketAddr],
         connect_timeout: Option<std::time::Duration>,
         bind_addr: Option<&str>,
+        stop: &crate::stop::StopToken,
     ) -> Result<(std::net::TcpStream, std::net::SocketAddr), Option<std::io::Error>> {
         use std::sync::mpsc;
         const CONNECTION_ATTEMPT_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
@@ -60,7 +61,7 @@ impl Retriever {
             mpsc::channel::<Result<(std::net::TcpStream, std::net::SocketAddr), std::io::Error>>();
         let mut spawned = 0usize;
         for (i, addr) in addrs.iter().enumerate() {
-            if crate::stop::stop_requested() {
+            if stop.is_requested() {
                 break;
             }
             let tx = tx.clone();
@@ -121,7 +122,7 @@ impl Retriever {
             return Ok(conn);
         }
 
-        if crate::stop::stop_requested() {
+        if self.ctx.stop.is_requested() {
             return Err(RetrieveError::Interrupted);
         }
 
@@ -142,6 +143,7 @@ impl Retriever {
                 &sorted_addresses,
                 connect_timeout,
                 self.config.bind_address.as_deref(),
+                &self.ctx.stop,
             ) {
                 Ok((stream, addr)) => {
                     self.last_server_ip.set(Some(addr.ip().to_string()));
@@ -158,7 +160,7 @@ impl Retriever {
             }
         }
 
-        if crate::stop::stop_requested() {
+        if self.ctx.stop.is_requested() {
             return Err(RetrieveError::Interrupted);
         }
 

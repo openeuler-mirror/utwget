@@ -236,6 +236,9 @@ pub struct EngineContext {
     pub(crate) warc_registry: WarcRegistry,
     /// Shared session state (cookie jar / .netrc / HSTS).
     pub(crate) session: SessionContext,
+    /// Stop token: process-global by default (signalled by the CLI handler);
+    /// injectable so embedded runs/tests get an isolated flag.
+    pub(crate) stop: crate::stop::StopToken,
 }
 
 impl EngineContext {
@@ -262,7 +265,14 @@ impl EngineContext {
             #[cfg(feature = "warc")]
             warc_registry: process_warc_registry().clone(),
             session,
+            stop: crate::stop::StopToken::process_global(),
         }
+    }
+
+    /// Use an explicit stop token instead of the process-global one.
+    pub fn with_stop_token(mut self, stop: crate::stop::StopToken) -> Self {
+        self.stop = stop;
+        self
     }
 }
 

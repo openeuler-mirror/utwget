@@ -44,8 +44,8 @@ pub(crate) fn classify_read_error(e: &std::io::Error, context: &str) -> WgetErro
 /// Returns an error if a stop was requested (SIGINT/SIGTERM), so long body
 /// transfers stop promptly instead of running to completion or until the
 /// read timeout fires.
-fn check_stopped() -> Result<(), RetrieveError> {
-    if crate::stop::stop_requested() {
+fn check_stopped(stop: &crate::stop::StopToken) -> Result<(), RetrieveError> {
+    if stop.is_requested() {
         Err(RetrieveError::Interrupted)
     } else {
         Ok(())
@@ -76,6 +76,7 @@ pub struct BodyReadResult {
 ///
 /// When `ignore_length` is `true` (set by `--ignore-length`), the
 /// Content-Length header is ignored and the body is read until EOF.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
     reader: &mut R,
     writer: &mut W,
@@ -84,6 +85,7 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
     resume_from: u64,
     ignore_length: bool,
     quota_check: Option<&dyn Fn(u64) -> Result<(), RetrieveError>>,
+    stop: &crate::stop::StopToken,
 ) -> Result<BodyReadResult, RetrieveError> {
     let start = std::time::Instant::now();
 
@@ -107,7 +109,7 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
         while let Some(chunk) = chunked.read_next_chunk().map_err(|e| {
             RetrieveError::Protocol(classify_read_error(&e, "chunked body read error"))
         })? {
-            check_stopped()?;
+            check_stopped(stop)?;
             writer.write_all(&chunk).map_err(RetrieveError::Io)?;
             received += chunk.len() as u64;
             progress.update(resume_from + received, start.elapsed());
@@ -127,7 +129,7 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
             let mut received = 0u64;
             let mut tmp = [0u8; IO_BUFFER_SIZE];
             while received < len {
-                check_stopped()?;
+                check_stopped(stop)?;
                 let want = ((len - received) as usize).min(tmp.len());
                 let n = reader.read(&mut tmp[..want]).map_err(|e| {
                     RetrieveError::Protocol(classify_read_error(&e, "body read error"))
@@ -160,10 +162,10 @@ pub(crate) fn stream_response_body<R: Read, W: Write + ?Sized>(
                 over_send_unverified: true,
             })
         } else {
-            read_until_eof(reader, writer, progress, resume_from, quota_check)
+            read_until_eof(reader, writer, progress, resume_from, quota_check, stop)
         }
     } else {
-        read_until_eof(reader, writer, progress, resume_from, quota_check)
+        read_until_eof(reader, writer, progress, resume_from, quota_check, stop)
     }
 }
 
@@ -178,12 +180,13 @@ pub fn read_until_eof<R: Read, W: Write + ?Sized>(
     progress: &mut dyn ProgressDisplay,
     resume_from: u64,
     quota_check: Option<&dyn Fn(u64) -> Result<(), RetrieveError>>,
+    stop: &crate::stop::StopToken,
 ) -> Result<BodyReadResult, RetrieveError> {
     let start = std::time::Instant::now();
     let mut received = 0u64;
     let mut tmp = [0u8; IO_BUFFER_SIZE];
     loop {
-        check_stopped()?;
+        check_stopped(stop)?;
         let n = reader
             .read(&mut tmp)
             .map_err(|e| RetrieveError::Protocol(classify_read_error(&e, "body read error")))?;

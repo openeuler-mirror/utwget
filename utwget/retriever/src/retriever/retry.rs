@@ -78,7 +78,7 @@ impl Retriever {
                         }
                         let wait = self.calculate_backoff(attempt);
                         info!("retry {} after {:?}: {}", attempt + 1, wait, e);
-                        if crate::stop::interruptible_sleep(wait) {
+                        if self.ctx.stop.interruptible_sleep(wait) {
                             last_error = Some(e);
                             break;
                         }
