@@ -5,14 +5,12 @@
 
 #[path = "integration_tests/auth.rs"]
 mod auth;
-#[path = "integration_tests/basic_download.rs"]
-mod basic_download;
+#[path = "integration_tests/e2e_basic.rs"]
+mod e2e_basic;
 #[path = "integration_tests/ftp_proxy_e2e.rs"]
 mod ftp_proxy_e2e;
 #[path = "integration_tests/ftps_e2e.rs"]
 mod ftps_e2e;
-#[path = "integration_tests/recursive.rs"]
-mod recursive;
 #[path = "integration_tests/redirect.rs"]
 mod redirect;
 #[path = "integration_tests/resume.rs"]
