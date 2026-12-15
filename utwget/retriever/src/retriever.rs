@@ -157,16 +157,14 @@ pub struct Retriever {
     /// Session download accounting (per-retriever + optional cross-worker
     /// shared counter) used for quota enforcement.
     policy: DownloadPolicy,
-    /// Optional WARC writer for archiving downloaded content.
+    /// Per-run WARC writer handle + request-id linking (see [`WarcSink`]).
     ///
     /// 因此 writer 放入进程级共享注册表（`shared_warc_writer`），同一
     /// base 路径全进程仅一个实例，`Arc<Mutex<>>` 跨 worker 共享、
     /// 序列化写入；注册表持 `Weak` 以保留 `Drop → close()` 的
     /// close-once 语义（元数据/CDX 记录仍只在最后一个引用释放时写）。
     #[cfg(feature = "warc")]
-    warc: Option<Arc<std::sync::Mutex<WarcWriterImpl>>>,
-    #[cfg(feature = "warc")]
-    last_request_id: Option<String>,
+    pub(crate) warc_sink: warc_sink::WarcSink,
     /// Per-transfer scratch state: the in-flight response, resume
     /// bookkeeping and the redirect chain.
     pub(crate) transfer: TransferState,
@@ -534,9 +532,7 @@ impl Retriever {
             auth: AuthState::default(),
             policy: DownloadPolicy::default(),
             #[cfg(feature = "warc")]
-            warc: None,
-            #[cfg(feature = "warc")]
-            last_request_id: None,
+            warc_sink: warc_sink::WarcSink::new(),
             transfer: TransferState::default(),
 
             ftp: FtpState::default(),
@@ -586,7 +582,7 @@ impl Retriever {
                                 }
                             }
                         }
-                        retriever.warc = Some(shared);
+                        retriever.warc_sink.set_writer(Some(shared));
                     }
                     Err(e) => warn!("failed to initialize WARC writer: {}", e),
                 }
