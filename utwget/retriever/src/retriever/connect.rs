@@ -146,7 +146,8 @@ impl Retriever {
                 &self.ctx.stop,
             ) {
                 Ok((stream, addr)) => {
-                    self.transfer
+                    self.request
+                        .transfer
                         .last_server_ip
                         .set(Some(addr.ip().to_string()));
                     self.ctx
@@ -175,7 +176,8 @@ impl Retriever {
             .map_err(RetrieveError::Protocol)?;
 
         // Record the reached server IP for WARC-IP-Address (8.1-2).
-        self.transfer
+        self.request
+            .transfer
             .last_server_ip
             .set(Some(addr.ip().to_string()));
         Ok(stream)

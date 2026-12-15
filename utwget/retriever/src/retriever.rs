@@ -142,12 +142,11 @@ pub struct Retriever {
     /// the TLS/HTTP-2 connection pools, the WARC writer registry and the
     /// shared session state (cookies / .netrc / HSTS).
     pub(crate) ctx: EngineContext,
-    /// Per-session HTTP authentication state (challenge dispatcher + the
-    /// hosts that completed a Basic exchange).
-    auth: AuthState,
-    /// Session download accounting (per-retriever + optional cross-worker
-    /// shared counter) used for quota enforcement.
-    policy: DownloadPolicy,
+    /// Session-scoped mutable state (HTTP auth + download accounting).
+    pub(crate) session: SessionState,
+    /// Per-transfer mutable state (in-flight response / resume / redirect
+    /// chain + FTP recursion/session).
+    pub(crate) request: RequestState,
     /// Per-run WARC writer handle + request-id linking (see [`WarcSink`]).
     ///
     /// 因此 writer 放入进程级共享注册表（`shared_warc_writer`），同一
@@ -156,11 +155,25 @@ pub struct Retriever {
     /// close-once 语义（元数据/CDX 记录仍只在最后一个引用释放时写）。
     #[cfg(feature = "warc")]
     pub(crate) warc_sink: warc_sink::WarcSink,
-    /// Per-transfer scratch state: the in-flight response, resume
-    /// bookkeeping and the redirect chain.
+}
+
+/// Session-scoped mutable state.
+///
+/// Lives across the requests of one session: HTTP authentication state and
+/// the download accounting used for quota enforcement.
+#[derive(Default)]
+pub(crate) struct SessionState {
+    pub(crate) auth: AuthState,
+    pub(crate) policy: DownloadPolicy,
+}
+
+/// Per-transfer mutable state.
+///
+/// The scratch state of the current transfer (`TransferState`) plus the FTP
+/// recursion guard and cached control connection (`FtpState`).
+#[derive(Default)]
+pub(crate) struct RequestState {
     pub(crate) transfer: TransferState,
-    /// FTP-specific session state (directory-recursion guard and the cached
-    /// control connection).
     pub(crate) ftp: FtpState,
 }
 
@@ -527,13 +540,10 @@ impl Retriever {
             config,
             progress,
             ctx,
-            auth: AuthState::default(),
-            policy: DownloadPolicy::default(),
+            session: SessionState::default(),
+            request: RequestState::default(),
             #[cfg(feature = "warc")]
             warc_sink: warc_sink::WarcSink::new(),
-            transfer: TransferState::default(),
-
-            ftp: FtpState::default(),
         };
 
         #[cfg(feature = "warc")]
@@ -610,8 +620,8 @@ impl Retriever {
         // Independent download: the redirect chain (counter, output path and
         // method-downgrade set) starts fresh. Redirect follow-ups go through
         // `retrieve_with_retry`, which preserves this state across hops.
-        self.transfer.chain.redirect_count = 0;
-        self.transfer.chain.output_path = None;
+        self.request.transfer.chain.redirect_count = 0;
+        self.request.transfer.chain.output_path = None;
         self.clear_redirect_state();
         let parsed = ParsedUrl::parse(url).map_err(RetrieveError::Protocol)?;
         self.retrieve_parsed(&parsed, None)
@@ -734,11 +744,11 @@ impl Retriever {
             url
         };
 
-        let output_path = match self.transfer.chain.output_path.clone() {
+        let output_path = match self.request.transfer.chain.output_path.clone() {
             Some(p) => p,
             None => {
                 let p = self.determine_output_path(path_source_url)?;
-                self.transfer.chain.output_path = Some(p.clone());
+                self.request.transfer.chain.output_path = Some(p.clone());
                 p
             }
         };
@@ -751,7 +761,7 @@ impl Retriever {
             return Ok(RetrieveOutcome::SpiderOnly);
         }
 
-        let resume_pos = match self.transfer.retry_resume_from.take() {
+        let resume_pos = match self.request.transfer.retry_resume_from.take() {
             Some(pos) => pos,
             None => self.compute_resume_position(&output_path)?,
         };
@@ -878,7 +888,7 @@ impl Retriever {
 
     /// Get the total number of bytes downloaded so far (this retriever only).
     pub fn total_downloaded(&self) -> u64 {
-        self.policy.total_downloaded()
+        self.session.policy.total_downloaded()
     }
 
     /// Share a bytes counter across workers (parallel recursion): after this
@@ -889,7 +899,7 @@ impl Retriever {
     /// monotonic. Local `total_downloaded` still tracks per-retriever bytes
     /// for reporting only.
     pub fn set_shared_downloaded(&mut self, counter: std::sync::Arc<std::sync::atomic::AtomicU64>) {
-        self.policy.set_shared_downloaded(counter);
+        self.session.policy.set_shared_downloaded(counter);
     }
 
     /// Quota-facing total: the shared cross-worker counter when sharing is
@@ -897,18 +907,18 @@ impl Retriever {
     /// carry-over), otherwise the local count. Reading only the shared
     /// counter avoids double-counting, since `add_downloaded` feeds both.
     pub fn session_downloaded(&self) -> u64 {
-        self.policy.session_downloaded()
+        self.session.policy.session_downloaded()
     }
 
     pub(crate) fn session_counter(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
-        self.policy.session_counter()
+        self.session.policy.session_counter()
     }
 
     /// Record `bytes` downloaded: into the local counter (reporting) and,
     /// when sharing is enabled, into the shared session counter (quota).
     #[doc(hidden)]
     pub fn add_downloaded(&mut self, bytes: u64) {
-        self.policy.add(bytes);
+        self.session.policy.add(bytes);
     }
 
     /// `Some(err)` when the session total exceeds `--quota`. `>= u64::MAX`
@@ -1018,8 +1028,8 @@ impl Retriever {
     /// redirect follow-up) to prevent the `redirect_get_method_urls` set
     /// from a previous download bleeding into a new one.
     pub fn clear_redirect_state(&mut self) {
-        self.transfer.chain.get_method_urls.clear();
-        self.transfer.chain.method_suspended = false;
+        self.request.transfer.chain.get_method_urls.clear();
+        self.request.transfer.chain.method_suspended = false;
     }
 
     /// Get a reference to the application configuration.
@@ -1028,7 +1038,7 @@ impl Retriever {
     }
 
     pub(crate) fn chain_output_path(&self) -> Option<std::path::PathBuf> {
-        self.transfer.chain.output_path.clone()
+        self.request.transfer.chain.output_path.clone()
     }
 
     /// Temporarily override `output_document` for an internal sub-fetch

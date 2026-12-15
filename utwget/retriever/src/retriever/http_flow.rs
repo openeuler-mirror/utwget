@@ -340,7 +340,7 @@ impl Retriever {
         };
 
         self.progress.reset();
-        self.transfer.transfer_resume_for_bar = Some(effective_resume_pos);
+        self.request.transfer.transfer_resume_for_bar = Some(effective_resume_pos);
         self.progress.begin_with_output_path(
             &url.display(),
             &output_path.to_string_lossy(),
@@ -364,7 +364,7 @@ impl Retriever {
         }
 
         let mut body_bytes_read = 0u64;
-        if let Some(mut inflight) = self.transfer.inflight.take() {
+        if let Some(mut inflight) = self.request.transfer.inflight.take() {
             let Some((leftover, mut source)) = inflight.body.take() else {
                 return self.finalize_success(
                     url,
@@ -395,7 +395,7 @@ impl Retriever {
                 let encoding = response.headers.get("Content-Encoding");
                 #[cfg(feature = "compression")]
                 {
-                    self.transfer.transfer_was_decompressed = matches!(encoding, Some(e)
+                    self.request.transfer.transfer_was_decompressed = matches!(encoding, Some(e)
                     if crate::utils::should_decompress_gzip(
                         Some(e),
                         self.config.compression,
@@ -404,7 +404,7 @@ impl Retriever {
                 }
                 #[cfg(not(feature = "compression"))]
                 {
-                    self.transfer.transfer_was_decompressed = false;
+                    self.request.transfer.transfer_was_decompressed = false;
                 }
                 let mut sink = match encoding {
                     #[cfg(feature = "compression")]
@@ -655,7 +655,7 @@ impl Retriever {
             } else {
                 0
             };
-            self.transfer.chain.output_path = Some(output_path.to_path_buf());
+            self.request.transfer.chain.output_path = Some(output_path.to_path_buf());
         }
 
         Ok((output_path, effective_resume_pos))
@@ -809,7 +809,7 @@ impl Retriever {
                     );
                 }
                 if let Some(c) = creds {
-                    if let Ok(Some(auth_val)) = self.auth.dispatcher.authenticate(
+                    if let Ok(Some(auth_val)) = self.session.auth.dispatcher.authenticate(
                         challenge,
                         c,
                         opts.method.as_str(),
@@ -833,7 +833,7 @@ impl Retriever {
                         response = {
                             let (r, leftover, source, return_info) =
                                 self.do_http_request(&retry_req, url)?;
-                            self.transfer.inflight = Some(InFlightResponse::from_head(
+                            self.request.transfer.inflight = Some(InFlightResponse::from_head(
                                 &r,
                                 leftover,
                                 source,
@@ -850,7 +850,8 @@ impl Retriever {
                         // in a session/recursive crawl repeats the 401
                         // round-trip.
                         if challenge.scheme == AuthScheme::Basic {
-                            self.auth
+                            self.session
+                                .auth
                                 .basic_authed_hosts
                                 .insert(basic_auth_host_key(&url.host, url.port));
                         }
@@ -882,9 +883,9 @@ impl Retriever {
         // below previously never accumulated; chain_redirect_count
         // survives across retrieve_with_retry calls within one chain
         // (reset only at chain start in retrieve()).
-        self.transfer.chain.redirect_count += 1;
-        if self.transfer.chain.redirect_count > self.config.max_redirect {
-            self.transfer.chain.redirect_count = 0; // next independent download starts clean
+        self.request.transfer.chain.redirect_count += 1;
+        if self.request.transfer.chain.redirect_count > self.config.max_redirect {
+            self.request.transfer.chain.redirect_count = 0; // next independent download starts clean
             return Err(RetrieveError::Response(WgetError::TooManyRedirects {
                 max: self.config.max_redirect,
             }));
@@ -905,24 +906,26 @@ impl Retriever {
                     "{} redirect for POST: follow-up will use GET without body",
                     response.status_code
                 );
-                self.transfer
+                self.request
+                    .transfer
                     .chain
                     .get_method_urls
                     .insert(redirect_url.display());
                 // the session flag so the downgrade survives an HSTS
                 // scheme rewrite of the target URL between hops.
-                self.transfer.chain.method_suspended = true;
+                self.request.transfer.chain.method_suspended = true;
             }
             // For non-POST methods with 303, also downgrade to GET.
             if opts.method != ut_core::types::HttpMethod::Get
                 && opts.method != ut_core::types::HttpMethod::Head
                 && response.status_code == 303
             {
-                self.transfer
+                self.request
+                    .transfer
                     .chain
                     .get_method_urls
                     .insert(redirect_url.display());
-                self.transfer.chain.method_suspended = true;
+                self.request.transfer.chain.method_suspended = true;
             }
 
             // Security: block HTTPS -> HTTP downgrade when --https-only is set
@@ -1216,7 +1219,7 @@ impl Retriever {
     fn read_spider_body(&mut self, response: &HttpResponse) -> Result<Vec<u8>, RetrieveError> {
         const MAX_SPIDER_BODY: usize = 32 * 1024 * 1024;
         let mut body_mem: Vec<u8> = Vec::new();
-        if let Some(mut inflight) = self.transfer.inflight.take() {
+        if let Some(mut inflight) = self.request.transfer.inflight.take() {
             if let Some((leftover, mut source)) = inflight.body.take() {
                 let mut reader = io::Cursor::new(leftover).chain(&mut source);
                 let mut capped =

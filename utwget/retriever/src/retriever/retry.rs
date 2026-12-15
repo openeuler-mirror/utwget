@@ -22,17 +22,18 @@ impl Retriever {
         reset_chain: bool,
     ) -> Result<RetrieveOutcome, RetrieveError> {
         if reset_chain {
-            self.transfer.chain.redirect_count = 0;
-            self.transfer.chain.output_path = None;
-            self.transfer.chain.method_suspended = false;
+            self.request.transfer.chain.redirect_count = 0;
+            self.request.transfer.chain.output_path = None;
+            self.request.transfer.chain.method_suspended = false;
             // 4096 host 后按插入序淘汰，递归爬取的冷 host 被淘汰可
             // 接受：最坏是多一次 401 往返）。
-            self.transfer.chain.get_method_urls.clear();
+            self.request.transfer.chain.get_method_urls.clear();
             const MAX_BASIC_AUTHED_HOSTS: usize = 4096;
-            if self.auth.basic_authed_hosts.len() >= MAX_BASIC_AUTHED_HOSTS {
+            if self.session.auth.basic_authed_hosts.len() >= MAX_BASIC_AUTHED_HOSTS {
                 // HashSet 无序——淘汰任一半数（递归场景冷 host 居多）。
-                let to_drop = self.auth.basic_authed_hosts.len() / 2;
+                let to_drop = self.session.auth.basic_authed_hosts.len() / 2;
                 let evict: Vec<String> = self
+                    .session
                     .auth
                     .basic_authed_hosts
                     .iter()
@@ -40,7 +41,7 @@ impl Retriever {
                     .cloned()
                     .collect();
                 for h in evict {
-                    self.auth.basic_authed_hosts.remove(&h);
+                    self.session.auth.basic_authed_hosts.remove(&h);
                 }
             }
         }
@@ -67,12 +68,12 @@ impl Retriever {
                 Err(e) => {
                     let retryable = is_retryable(&e, &self.config);
                     if retryable && attempt + 1 < max_tries {
-                        if !self.transfer.transfer_was_decompressed {
-                            if let Some(ref out) = self.transfer.chain.output_path {
+                        if !self.request.transfer.transfer_was_decompressed {
+                            if let Some(ref out) = self.request.transfer.chain.output_path {
                                 if let Ok(md) = std::fs::metadata(out) {
                                     if md.len() > 0 {
                                         debug!("retry resumes from {} bytes", md.len());
-                                        self.transfer.retry_resume_from = Some(md.len());
+                                        self.request.transfer.retry_resume_from = Some(md.len());
                                     }
                                 }
                             }
