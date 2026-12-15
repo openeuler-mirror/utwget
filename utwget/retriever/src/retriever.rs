@@ -3,7 +3,7 @@
 //! This module provides the main `Retriever` struct for downloading files
 //! from HTTP, HTTPS, FTP, and FTPS URLs.
 
-use crate::ProgressDisplay;
+use crate::{FinishStatus, ProgressDisplay};
 use log::{debug, info, warn};
 use std::fs::{self, File};
 #[cfg(feature = "warc")]
@@ -917,6 +917,38 @@ impl Retriever {
     #[doc(hidden)]
     pub fn add_downloaded(&mut self, bytes: u64) {
         self.policy.add(bytes);
+    }
+
+    /// `Some(err)` when the session total exceeds `--quota`. `>= u64::MAX`
+    /// means no quota is configured.
+    pub(crate) fn quota_exceeded_after_transfer(&self) -> Option<RetrieveError> {
+        if self.session_downloaded() > self.config.quota.unwrap_or(u64::MAX) {
+            return Some(RetrieveError::Protocol(WgetError::QuotaExceeded {
+                downloaded: self.session_downloaded(),
+                quota: self.config.quota.unwrap_or(0),
+            }));
+        }
+        None
+    }
+
+    /// Shared transfer-end accounting for the HTTP and FTP single-file paths:
+    /// finish the progress bar (with the display-only `progress_downloaded`),
+    /// record the freshly read `bytes_read` and enforce `--quota`.
+    pub(crate) fn finalize_transfer_accounting(
+        &mut self,
+        progress_downloaded: u64,
+        bytes_read: u64,
+        elapsed: std::time::Duration,
+    ) -> Result<(), RetrieveError> {
+        self.progress.finish(FinishStatus::Success {
+            downloaded: progress_downloaded,
+            elapsed,
+        });
+        self.add_downloaded(bytes_read);
+        if let Some(err) = self.quota_exceeded_after_transfer() {
+            return Err(err);
+        }
+        Ok(())
     }
 
     ///
