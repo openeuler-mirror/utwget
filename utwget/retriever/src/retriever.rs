@@ -142,8 +142,6 @@ pub struct Retriever {
     /// the TLS/HTTP-2 connection pools, the WARC writer registry and the
     /// shared session state (cookies / .netrc / HSTS).
     pub(crate) ctx: EngineContext,
-    /// Composite filter for URL inclusion/exclusion rules.
-    url_filter: CompositeFilter,
     /// Per-session HTTP authentication state (challenge dispatcher + the
     /// hosts that completed a Basic exchange).
     auth: AuthState,
@@ -301,6 +299,8 @@ pub struct EngineContext {
     pub(crate) warc_registry: WarcRegistry,
     /// Shared session state (cookie jar / .netrc / HSTS).
     pub(crate) session: SessionContext,
+    /// Composite URL include/exclude filter (derived from `config`).
+    pub(crate) url_filter: ut_core::CompositeFilter,
     /// Registry tracking downloaded files and URL redirections.
     ///
     /// Shared behind `Arc<Mutex<>>` so parallel recursive workers can dedupe
@@ -328,6 +328,7 @@ impl EngineContext {
             #[cfg(feature = "hsts")]
             hsts: std::sync::Arc::new(std::sync::Mutex::new(load_hsts(&config))),
         };
+        let url_filter = build_url_filter(&config);
         Self {
             connector: ut_net::Connector::from_config(config),
             connection_pool,
@@ -336,6 +337,7 @@ impl EngineContext {
             #[cfg(feature = "warc")]
             warc_registry: process_warc_registry().clone(),
             session,
+            url_filter,
             download_registry: std::sync::Arc::new(std::sync::Mutex::new(DownloadRegistry::new())),
             stop: crate::stop::StopToken::process_global(),
         }
@@ -521,13 +523,10 @@ impl Retriever {
         progress: Box<dyn ProgressDisplay>,
         ctx: EngineContext,
     ) -> Self {
-        let url_filter = build_url_filter(&config);
-
         let mut retriever = Retriever {
             config,
             progress,
             ctx,
-            url_filter,
             auth: AuthState::default(),
             policy: DownloadPolicy::default(),
             #[cfg(feature = "warc")]
@@ -1010,7 +1009,7 @@ impl Retriever {
 
     /// Get a reference to the URL filter.
     pub fn url_filter(&self) -> &CompositeFilter {
-        &self.url_filter
+        &self.ctx.url_filter
     }
 
     /// Clear per-download redirect state.
