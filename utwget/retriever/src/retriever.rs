@@ -6,9 +6,7 @@
 use crate::{FinishStatus, ProgressDisplay};
 use log::{debug, info, warn};
 use std::fs::{self, File};
-#[cfg(feature = "warc")]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ut_core::url::ParsedUrl;
 #[cfg(feature = "hsts")]
@@ -18,7 +16,7 @@ use ut_http::auth::AuthDispatcher;
 
 use crate::download_registry::DownloadRegistry;
 use crate::tls_pool::TlsConnectionPool;
-use crate::types::{ProtocolState, RetrieveError, RetrieveOutcome};
+use crate::types::{BodyResult, ProtocolState, RetrieveError, RetrieveOutcome};
 use crate::utils::{is_url_proxied, rotate_backups};
 
 #[cfg(feature = "warc")]
@@ -949,6 +947,48 @@ impl Retriever {
             return Err(err);
         }
         Ok(())
+    }
+
+    /// Shared transfer-end suffix for the HTTP and FTP single-file paths:
+    /// note the (absent) permission metadata, honor `--delete-after` and build
+    /// the final [`BodyResult`]. `output_path` is the *final* local path (after
+    /// any `--adjust-extension` rename).
+    pub(crate) fn finalize_local_file(
+        &self,
+        output_path: &Path,
+        bytes_read: u64,
+        link_headers: Vec<String>,
+        digest_headers: Vec<String>,
+        elapsed: std::time::Duration,
+        content_type: Option<String>,
+    ) -> BodyResult {
+        // Neither HTTP responses nor single-file FTP RETR carry permission
+        // metadata, so applying a default mode would only widen a restrictive
+        // umask.
+        if self.config.preserve_permissions {
+            log::debug!(
+                "no permission metadata on this transfer; skipping apply_permissions for {}",
+                output_path.display()
+            );
+        }
+        if self.config.delete_after {
+            if let Err(e) = fs::remove_file(output_path) {
+                warn!("failed to delete file after download: {}", e);
+            }
+        }
+        BodyResult {
+            bytes_read,
+            link_headers,
+            digest_headers,
+            elapsed,
+            local_file: if self.config.delete_after {
+                None
+            } else {
+                Some(output_path.to_path_buf())
+            },
+            content_type,
+            body_mem: None,
+        }
     }
 
     ///

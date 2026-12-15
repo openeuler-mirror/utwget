@@ -6,11 +6,9 @@
 //! accessible without widening visibility.
 
 use super::Retriever;
-use crate::types::{BodyResult, ProtocolState, ResponseMeta, RetrieveError, RetrieveOutcome};
+use crate::types::{ProtocolState, ResponseMeta, RetrieveError, RetrieveOutcome};
 use crate::utils::adjust_file_extension;
 use chrono::Local;
-use log::warn;
-use std::fs;
 use std::path::Path;
 use ut_core::url::ParsedUrl;
 use ut_http::request::HttpRequest;
@@ -287,36 +285,14 @@ impl Retriever {
             }
         }
 
-        // Preserve permissions if enabled：HTTP 响应
-        // 没有权限元数据，此前无条件 set_permissions(0644)——umask 077
-        // HTTP 路径跳过 apply_permissions。
-        if self.config.preserve_permissions {
-            log::debug!(
-                "HTTP responses carry no permission metadata; skipping apply_permissions for {}",
-                final_output_path.display()
-            );
-        }
-
-        // Delete file after download if --delete-after is set
-        if self.config.delete_after {
-            if let Err(e) = fs::remove_file(&final_output_path) {
-                warn!("failed to delete file after download: {}", e);
-            }
-        }
-
-        let result = BodyResult {
-            bytes_read: body_bytes_read,
-            link_headers: resp_meta.link_headers.clone(),
-            digest_headers: resp_meta.digest_headers.clone(),
+        let result = self.finalize_local_file(
+            &final_output_path,
+            body_bytes_read,
+            resp_meta.link_headers.clone(),
+            resp_meta.digest_headers.clone(),
             elapsed,
-            local_file: if self.config.delete_after {
-                None
-            } else {
-                Some(final_output_path)
-            },
-            content_type: resp_meta.content_type.clone(),
-            body_mem: None,
-        };
+            resp_meta.content_type.clone(),
+        );
 
         Ok(RetrieveOutcome::Success(result))
     }

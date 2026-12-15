@@ -940,38 +940,14 @@ impl Retriever {
             }
         }
 
-        // Preserve permissions if enabled：单文件
-        // RETR 路径没有 LIST 权限串，此前写死 RemotePermissions::default()
-        //（0644）——umask 077 建出的 0600 文件被静默放宽。默认模式
-        // 没有信息量，应用（放宽）只会破坏用户 umask；目录递归路径
-        // 已用 LIST 权限串（F12）。
-        if self.config.preserve_permissions {
-            log::debug!(
-                "single-file FTP RETR has no permission metadata; skipping apply_permissions for {}",
-                output_path.display()
-            );
-        }
-
-        // Delete file after download if --delete-after is set
-        if self.config.delete_after {
-            if let Err(e) = fs::remove_file(output_path) {
-                warn!("failed to delete file after download: {}", e);
-            }
-        }
-
-        let result = BodyResult {
-            bytes_read: total_bytes,
-            link_headers: Vec::new(),
-            digest_headers: Vec::new(),
+        let result = self.finalize_local_file(
+            output_path,
+            total_bytes,
+            Vec::new(),
+            Vec::new(),
             elapsed,
-            local_file: if self.config.delete_after {
-                None
-            } else {
-                Some(output_path.to_path_buf())
-            },
-            content_type: None,
-            body_mem: None,
-        };
+            None,
+        );
 
         Ok(RetrieveOutcome::Success(result))
     }
