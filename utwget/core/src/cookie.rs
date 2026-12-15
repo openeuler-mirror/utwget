@@ -418,6 +418,13 @@ impl CookieJar {
             expires_from_header
         };
 
+        // RFC 6265bis §5.4: `SameSite=None` is only valid together with
+        // `Secure`. Without it, drop the None assertion instead of keeping an
+        // unusable cross-site cookie policy.
+        if samesite == SameSite::None && !secure {
+            samesite = SameSite::Unspecified;
+        }
+
         let cookie = Cookie {
             domain,
             path,
@@ -626,9 +633,21 @@ impl CookieJar {
         for line_result in buf.lines() {
             let line = line_result?;
             let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
+            if line.is_empty() {
                 continue;
             }
+            // curl/Netscape mark HttpOnly cookies with a `#HttpOnly_` prefix on
+            // the domain field; strip it and mark the cookie HttpOnly. Other
+            // `#` lines are comments.
+            let (line, httponly_prefix) = match line.strip_prefix("#HttpOnly_") {
+                Some(rest) => (rest, true),
+                None => {
+                    if line.starts_with('#') {
+                        continue;
+                    }
+                    (line, false)
+                }
+            };
             let fields: Vec<&str> = line.split('\t').collect();
             if fields.len() < 7 {
                 continue;
@@ -654,7 +673,7 @@ impl CookieJar {
             };
             let name = fields[5].to_string();
             let value = fields[6].to_string();
-            let httponly = fields.len() > 7 && fields[7] == "TRUE";
+            let httponly = httponly_prefix || (fields.len() > 7 && fields[7] == "TRUE");
 
             let cookie = Cookie {
                 domain,
@@ -756,6 +775,14 @@ impl CookieJar {
                 .map(|e| e.timestamp().to_string())
                 .unwrap_or_else(|| "0".to_string());
             let secure = if c.secure { "TRUE" } else { "FALSE" };
+            // `#HttpOnly_` prefix on the domain field preserves HttpOnly across
+            // save/load (curl/Netscape convention; the 7-column format has no
+            // dedicated HttpOnly column).
+            let domain_field = if c.httponly {
+                format!("#HttpOnly_{}", domain_field)
+            } else {
+                domain_field
+            };
             // 7-column Netscape format (cookies.c:1406-1410): no httponly column.
             writeln!(
                 writer,
